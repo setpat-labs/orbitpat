@@ -17,7 +17,7 @@ This repository contains none of these files. `install.sh` downloads them from t
 
 - **Hermes Agent** is installed by its own installer, which downloads uv, Python, Node.js, FFmpeg and many packages under their own licences. Its licence file adds that the MIT terms do not cover Nous Research's Google OAuth client. Orbitpat does not use it.
 - **Colibri's** LICENSE, NOTICE and THIRD_PARTY_NOTICES.md are kept in its folder after installation.
-- **espeak-ng** is downloaded as a library and its data, not included here. The build comes from the [espeakng-loader](https://github.com/thewh1teagle/espeakng-loader) package 0.2.4. Its source is at [espeak-ng 1.52.0](https://github.com/espeak-ng/espeak-ng/tree/1.52.0). Orbitpat loads it in a separate process that only produces speech. The licence text is stored next to it.
+- **espeak-ng** (GPL-3.0) is a separate component. The installer downloads its library and its data after you agree to the licence. Neither is part of this repository, and Orbitpat itself stays under the MIT licence. The build comes from the [espeakng-loader](https://github.com/thewh1teagle/espeakng-loader) package 0.2.4, and its source is at [espeak-ng 1.52.0](https://github.com/espeak-ng/espeak-ng/tree/1.52.0). Orbitpat loads it in a separate process that only produces speech. The licence text is stored next to it.
 - The **Piper** program (GPL-3.0) is not used. sherpa-onnx runs the Piper voices.
 
 ## Language models
