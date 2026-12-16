@@ -36,6 +36,7 @@ This repository contains only Orbitpat's own code. The installer downloads the m
 | `--skip ID` | Leave a component out, for example `--skip qwen-deep` to save 5.7 GB |
 | `--with ID` | Add an optional one, such as `adi-everyday` |
 | `--only ID` | Install just this one |
+| `--no-launcher` | Add no `orbitpat` command and no menu entry |
 | `--accept-licenses` | Agree to all selected licences at once, for use without a terminal |
 
 You can stop and run it again at any time. Finished parts are kept. Keep the cloned folder, because the `orbitpat` command runs from it. After a system update that changes the Python version, run `./install.sh` again.
@@ -69,13 +70,31 @@ ORBITPAT_VOICE=alba ORBITPAT_THREADS=6 ~/.local/bin/orbitpat
 
 Any GGUF model that llama.cpp can run will work. To use the Creative tab, put a model in `~/.local/share/orbitpat/models` and set `creative` to its file name. Check that model's licence yourself.
 
+### A separate test copy
+
+Everything can live in one folder, apart from any other installation. Write a config file with its own `data_dir`, and name that file each time:
+
+```sh
+mkdir -p ~/orbitpat-test
+echo 'data_dir = "~/orbitpat-test/data"' > ~/orbitpat-test/config.toml
+export ORBITPAT_CONFIG=~/orbitpat-test/config.toml
+./install.sh --no-launcher
+python3 -m orbitpat
+```
+
+Run the last two commands from the Orbitpat folder.
+
+### When something fails
+
+Start with `--log FILE` to collect the messages of every program and the time of each step, for example `orbitpat --log ~/orbitpat.log`. No log is written without it. Read the file before you share it, because it can contain parts of a conversation.
+
 ## Privacy
 
 Once installed, Orbitpat works without a network connection and sends nothing anywhere.
 
 - The speech and language models, Hermes and the voices run inside [bubblewrap](https://github.com/containers/bubblewrap) sandboxes with **no network access**. They cannot see your files either, only their own program files, read-only.
 - The parts outside the sandbox are the window, the tools that record and play sound, and `ffmpeg` for the sample questions. Orbitpat's code there opens no connections.
-- Recordings and chats stay in memory and are never written to disk. **Clear chat** or closing the window removes them.
+- Recordings and chats stay in memory and are not written to disk, unless you ask for a log with `--log`. **Clear chat** or closing the window removes them.
 - Hermes' home folder is hidden from Hermes while it runs. Anything it writes goes to a temporary folder that disappears with the process.
 
 Three things to know:

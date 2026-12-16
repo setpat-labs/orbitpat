@@ -290,6 +290,7 @@ def main(arguments=None):
     parser.add_argument("--accept-licenses", action="store_true", help="agree to every selected licence at once")
     parser.add_argument("--only", action="append", default=[], metavar="ID", help="install just this component")
     parser.add_argument("--with", action="append", default=[], metavar="ID", dest="extra", help="add an optional one")
+    parser.add_argument("--no-launcher", action="store_true", help="add no command and no menu entry")
     parser.add_argument("--skip", action="append", default=[], metavar="ID", help="leave this component out")
     options = parser.parse_args(arguments)
     try:
@@ -313,7 +314,10 @@ def main(arguments=None):
             else:
                 declined.append(component["name"])
         import_models(settings)
-        write_launcher()
+        if options.no_launcher:
+            print("\nInstalled without a command or menu entry.")
+        else:
+            write_launcher()
         if declined:
             print("Not installed, because you did not agree: " + ", ".join(declined))
         return 0

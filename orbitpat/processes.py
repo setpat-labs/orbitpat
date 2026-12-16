@@ -2,13 +2,27 @@
 
 import subprocess as sp
 import threading
+import time
 
 children = set()
 closing = threading.Event()
+log_file = None
+
+
+def open_log(path):
+    """Collects program messages and timings in a file. Off unless the user asks for it."""
+    global log_file
+    log_file = open(path, "ab", buffering=0)  # Stays open until the app ends.
+    note("log opened")
+
+
+def note(message):
+    if log_file:
+        log_file.write(f"{time.strftime('%H:%M:%S')} {time.monotonic():.1f}  {message}\n".encode())
 
 
 def start(cmd, **options):
-    options.setdefault("stderr", sp.DEVNULL)
+    options.setdefault("stderr", log_file or sp.DEVNULL)
     process = sp.Popen(cmd, start_new_session=True, **options)
     children.add(process)
     return process

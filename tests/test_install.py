@@ -1,6 +1,7 @@
 import contextlib
 import hashlib
 import io
+import os
 import re
 import tarfile
 import tempfile
@@ -8,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import config, install
+from orbitpat import APP_SLUG, ENV_PREFIX, config, install
 
 TEXT_FIELDS = ("id", "name", "purpose", "revision", "homepage", "licence", "licence_url", "attribution", "decision")
 
@@ -152,6 +153,25 @@ class DownloadTest(unittest.TestCase):
             writable = [cmd[i + 1] for i, word in enumerate(cmd) if word == "--bind"]
             self.assertEqual(writable, [str(bundle)])
             self.assertEqual(bundle.exists(), code == 0, "a failed import must not look finished")
+
+    def test_a_test_copy_stays_in_its_own_folder(self):
+        home, copy = self.data / "home", self.data / "copy"
+        for folder in (home, copy):
+            folder.mkdir()
+        (copy / "config.toml").write_text(f'data_dir = "{copy}/data"')
+        env = {"HOME": str(home), "PATH": os.environ["PATH"], ENV_PREFIX + "CONFIG": str(copy / "config.toml")}
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(install, "check_system"),
+            mock.patch.object(install, "check_space"),
+            mock.patch.object(install, "is_ready", return_value=True),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(install.main(["--no-launcher"]), 0)
+            self.assertEqual(list(home.iterdir()), [])
+            self.assertTrue((copy / "data").is_dir())
+            self.assertEqual(install.main([]), 0)
+            self.assertTrue((home / ".local/bin" / APP_SLUG).is_file())
 
     def test_selection(self):
         components = install.load_manifest()

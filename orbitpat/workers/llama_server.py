@@ -18,7 +18,7 @@ def start(folder, model, threads, context):
         "--alias", ALIAS, "-ngl", "0", "-t", str(threads), "-np", "1", "-c", str(context),
         "--jinja", "--reasoning", "off",
     ]  # fmt: skip
-    server = sp.Popen(cmd, env=env, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    server = sp.Popen(cmd, env=env, stdin=sp.DEVNULL, stdout=sp.DEVNULL)
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         if server.poll() is not None:

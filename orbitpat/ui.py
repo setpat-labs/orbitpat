@@ -173,6 +173,7 @@ class App:
 
     def show(self, state, title, body):
         self.state = state
+        processes.note(f"{state}: {title}")
         self.text(self.heading, title)
         for size in range(22, 12, -1):
             self.cv.itemconfig(self.body, text=body, font=("Noto Sans", -size))
@@ -394,7 +395,8 @@ class App:
         def job():
             try:
                 self.events.put((turn, key, function()))
-            except Exception:  # Any failure becomes a message on screen.
+            except Exception as error:  # Any failure becomes a message on screen.
+                processes.note(f"{key} failed: {type(error).__name__}: {error}")
                 self.events.put((turn, "fail", key))
 
         threading.Thread(target=job, daemon=True).start()
@@ -507,6 +509,7 @@ class App:
             style = "Answer in one sentence, naming both."
             if self.source != "sample":
                 style = "Reply briefly, in at most two short sentences."
+            processes.note(f"asking {self.config.label(slot)}")
             self.show("thinking", "On it.", words)
             temperature = 0.6 if slot == "creative" else 0.0
             self.work("answer", lambda: self.ask_model(slot, f"{words} {style}", temperature))
@@ -516,6 +519,7 @@ class App:
             tier, reason = "balanced", "Selected model unavailable"
         self.turn_tier, self.route_reason = tier, reason
         recent = list(self.history)
+        processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
         self.show("thinking", "Hermes is thinking", words)
         self.work("answer", lambda: self.hermes_reply(words, recent, tier))
 

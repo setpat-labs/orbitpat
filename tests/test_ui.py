@@ -6,7 +6,7 @@ import time
 import unittest
 from pathlib import Path
 
-from orbitpat import SCREEN_NAME, ui
+from orbitpat import SCREEN_NAME, processes, ui
 from orbitpat.config import Config
 
 TURNS = (
@@ -190,6 +190,31 @@ class WindowTest(unittest.TestCase):
             self.assertLessEqual(box(tab.box)[2], 1150)
             self.assertLessEqual(box(tab.title)[2], box(tab.box)[2])
         self.assertLessEqual(box(self.app.group_hermes)[2] + 12, box(self.app.group_once)[0])
+
+    def test_log_has_steps_and_errors_but_no_words(self):
+        app, path = self.app, self.data / "log"
+        processes.open_log(path)
+        self.addCleanup(setattr, processes, "log_file", None)
+        self.addCleanup(processes.log_file.close)
+        self.ask("What is the capital of China?")
+
+        def broken(words, history, tier):
+            raise RuntimeError("exit 127")
+
+        app.hermes_reply = broken
+        self.review("What is the capital of Brazil?")
+        app.ask()
+        self.wait_for(lambda: app.state == "error", "the failure")
+        log = path.read_text()
+        for expected in (
+            "asking Hermes with Qwen 0.8B",
+            "thinking: ",
+            "done: ",
+            "answer failed: RuntimeError: exit 127",
+        ):
+            self.assertIn(expected, log)
+        self.assertNotIn("capital", log)
+        self.assertNotIn("Synthetic", log)
 
     def test_name_is_on_screen(self):
         self.assertTrue(self.app.root.title().startswith(SCREEN_NAME))

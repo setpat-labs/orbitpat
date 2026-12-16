@@ -3,8 +3,9 @@
 import argparse
 import os
 import sys
+import time
 
-from . import APP_NAME, APP_SLUG, __version__, agent, audio, config, models
+from . import APP_NAME, APP_SLUG, __version__, agent, audio, config, models, processes
 from .speech import HERMES_SAMPLES, MOON_SAMPLE, Speech
 
 
@@ -26,8 +27,9 @@ def check(settings):
     ask = models.backend(settings).ask
     for slot in config.TIERS:
         if settings.model_path(slot).is_file():
+            start = time.monotonic()
             answer = ask(slot, heard + " Answer in one sentence, naming both.")
-            print(f"{settings.label(slot)}: {answer}", flush=True)
+            print(f"{settings.label(slot)}: {answer} ({time.monotonic() - start:.1f} s)", flush=True)
 
 
 def check_hermes(settings):
@@ -51,12 +53,15 @@ def main(arguments=None):
     parser = argparse.ArgumentParser(prog=APP_SLUG, description=f"{APP_NAME}, an offline voice assistant.")
     parser.add_argument("--check", action="store_true", help="test speech and the ask-once models, then stop")
     parser.add_argument("--check-hermes", action="store_true", help="test a two-turn Hermes chat, then stop")
+    parser.add_argument("--log", metavar="FILE", help="write program messages and timings to a file")
     parser.add_argument("--version", action="version", version=f"{APP_NAME} {__version__}")
     options = parser.parse_args(arguments)
     os.umask(0o077)
     try:
         settings = config.load()
-    except config.ConfigError as error:
+        if options.log:
+            processes.open_log(options.log)
+    except (config.ConfigError, OSError) as error:
         print(f"{APP_NAME}: {error}", file=sys.stderr)
         return 2
     if options.check or options.check_hermes:
