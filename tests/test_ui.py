@@ -124,6 +124,14 @@ class WindowTest(unittest.TestCase):
         app.audio_check()
         self.assertEqual(menu_state(), "normal")
 
+    def test_model_button_uses_the_tab_names(self):
+        app = self.app
+        for choice, name in (("fast", "Quick"), ("balanced", "Everyday"), ("deep", "Deep"), ("auto", "Auto")):
+            app.set_policy(choice)
+            self.assertEqual(app.cv.itemcget(app.route_button.title, "text"), f"Model: {name} ▾")
+            title, box = app.cv.bbox(app.route_button.title), app.cv.bbox(app.route_button.box)
+            self.assertTrue(box[0] < title[0] and title[2] < box[2], "the name must fit on the button")
+
     def test_audio_check_never_reaches_a_model(self):
         app = self.app
         app.audio_check()

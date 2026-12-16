@@ -370,7 +370,8 @@ class App:
         self.route_button.show(visible)
         if not visible:
             return
-        self.route_button.set(f"Model: {self.policy.title()} ▾", False, not self.can_select())
+        choice = "Auto" if self.policy == "auto" else self.tier_names(self.policy)[0]
+        self.route_button.set(f"Model: {choice} ▾", False, not self.can_select())
         title = "HERMES   /   ON DEVICE"
         if self.state == "review":
             preview = pick_tier(self.words, self.history, self.last_tier, self.policy)[0]
