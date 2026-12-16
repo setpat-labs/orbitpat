@@ -1,0 +1,186 @@
+"""The window and the turn-by-turn logic behind it.
+
+Slow work runs in a thread through work(). Its result comes back through a queue that pump() reads
+on the Tk thread. `turn` numbers every request, so a result that arrives after the user has moved
+on is dropped.
+"""
+
+import queue
+import textwrap
+import threading
+import time
+import tkinter as tk
+
+from .. import SCREEN_NAME, agent, audio, models, processes
+from ..scene import BG, Scene
+from ..speech import Speech
+from .audio_check import AudioCheck
+from .common import AUTO_SESSION_SECONDS, AUTO_TURN_SECONDS, MAX_QUESTION, MIC_SECONDS
+from .hands_free import HandsFree
+from .layout import Layout
+from .menus import Menus
+from .talk import Talk
+
+
+class App(Layout, Menus, Talk, HandsFree, AudioCheck):
+    def __init__(self, config):
+        self.config = config
+        self.speech_engine = Speech(config)
+        self.hermes = agent.Hermes(config)
+        self.ask_model = models.backend(config).ask
+        self.hermes_reply = self.hermes.reply
+        self.mic_status = audio.mic_status
+        self.muted = audio.muted
+        processes.closing.clear()
+
+        # Tabs, left to right: Hermes first, then the models that answer one question.
+        slots = ["quick", "everyday", "deep"]
+        if config.model_path("creative"):
+            slots.append("creative")
+        self.slots = slots
+        self.modes = [*slots, "hermes"]
+
+        self.events = queue.Queue()
+        self.mode = "hermes"
+        self.state = "idle"
+        self.speech = True
+        self.voices = config.installed_voices()
+        self.voice_name = config.voice if config.voice in self.voices else self.voices[0]
+        self.history = []
+        self.words = self.source = self.response = ""
+        self.wav = b""
+        self.turn = 0
+        self.mic = None
+        self.mic_level = 0.0
+        self.started = 0.0
+        self.was_muted = False
+        self.levels = []
+        self.voice_start = 0.0
+        self.policy = "auto"
+        self.last_tier = self.turn_tier = None
+        self.route_reason = ""
+        self.checking = False
+        self.saved_view = None
+        self.auto = False
+        self.auto_started = 0.0
+        self.auto_handle = None
+        self.voice_menu = self.policy_menu = None
+
+        self.root = tk.Tk(className=SCREEN_NAME)
+        self.root.title(f"{SCREEN_NAME}   •   Local ship computer")
+        self.root.geometry("1184x680+42+26")
+        self.root.resizable(False, False)
+        self.cv = tk.Canvas(self.root, width=1184, height=680, highlightthickness=0, bg=BG)
+        self.cv.pack()
+        self.scene = Scene(self.cv)
+        self._build()
+        self._bind()
+        self.clear()
+        self.set_mode("hermes")
+        self.timers = {}
+        self.pump()
+        self.animate()
+
+    def work(self, key, function):
+        turn = self.turn
+
+        def job():
+            try:
+                self.events.put((turn, key, function()))
+            except Exception as error:  # Any failure becomes a message on screen.
+                processes.note(f"{key} failed: {type(error).__name__}: {error}")
+                self.events.put((turn, "fail", key))
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def pump(self):
+        while not self.events.empty():
+            turn, key, data = self.events.get()
+            if turn == self.turn and not (self.auto and self.auto_event(key, data)):
+                self.handle(key, data)
+        self.timers["pump"] = self.root.after(70, self.pump)
+
+    def handle(self, key, data):
+        if key == "test_voice" and self.checking:
+            if self.muted():
+                self.show("error", "Speakers muted", "Unmute the output and choose Play test again.")
+                return
+            self.levels, self.voice_start = audio.envelope(data), time.monotonic()
+            self.show("playing", "Playing a test", f"{SCREEN_NAME} is ready.")
+            self.work("test_played", lambda: audio.play(data))
+        elif key == "test_played" and self.checking:
+            advice = (
+                f"If you heard “{SCREEN_NAME} is ready”, hold the mic button and say “What is the capital of China?” "
+                "Otherwise check the output in Audio Settings."
+            )
+            self.show("idle", f"Did you hear {SCREEN_NAME}?", advice)
+        elif key == "fail" and data in ("test_voice", "test_played"):
+            self.show("error", "Sound test failed", "Check your speaker output and the local voice files.")
+        elif key == "pcm":
+            if len(data) < 9600 or max(memoryview(data).cast("h"), default=0) < 140:
+                self.show("error", "I didn’t catch that.", "Hold a little longer, or check your input level.")
+                return
+            self.show("hearing", "Turning speech into text", "Whisper is working on this device.")
+            self.work("heard", lambda: self.speech_engine.hear(data))
+        elif key == "heard":
+            self.heard(data)
+        elif key == "answer" and not self.checking:
+            self.response = textwrap.shorten(data, width=250, placeholder="…")
+            if self.mode == "hermes":
+                self.last_tier = self.turn_tier
+                self.history.append({"role": "user", "content": self.words})
+                self.history.append({"role": "assistant", "content": self.response})
+                del self.history[:-8]
+            if self.speech:
+                self.speak(self.speaker_name())
+            else:
+                self.reply_ready()
+        elif key == "voice":
+            self.wav = data
+            self.playback()
+        elif key == "played":
+            self.reply_ready()
+        elif key == "fail" and data in ("voice", "played"):
+            self.show("done", SCREEN_NAME, self.response)
+            self.text(self.topline, "Speech unavailable. You can still read the reply.")
+        else:
+            advice = "Check the input and model files. Nothing was sent online."
+            self.show("error", "Let’s try that again.", advice)
+
+    def heard(self, words):
+        if not audio.valid_words(words):
+            advice = (
+                "Check the microphone level. Hold until the last word and try again. " "Nothing was sent to the model."
+            )
+            self.show("error", "No clear speech", advice)
+        elif len(words) > MAX_QUESTION:
+            self.show("error", "Try a shorter question", "Please keep it under 250 characters.")
+        elif self.checking:
+            self.show("idle", "I heard", words)
+        else:
+            self.words = words
+            self.show("review", "You asked", words)
+
+    def animate(self):
+        delay = self.scene.tick(self.state, self.levels, self.voice_start, self.mic_level)
+        now = time.monotonic()
+        if self.auto and now - self.auto_started >= AUTO_SESSION_SECONDS:
+            self.stop_auto("Time limit reached", "The microphone is off. Start Auto to continue.")
+        if self.state == "recording" and self.auto:
+            left = max(0, AUTO_TURN_SECONDS - int(now - self.started))
+            self.text(self.topline, f"Mic live   •   Pause to send   •   {left} s remaining")
+        elif self.state == "recording":
+            self.text(self.topline, f"Recording    {min(MIC_SECONDS, now - self.started):.1f} / 12 s")
+        self.timers["animate"] = self.root.after(delay, self.animate)
+
+    def close(self):
+        processes.closing.set()
+        self.release()
+        self.hermes.stop()
+        processes.kill_all()
+        for timer in self.timers.values():
+            self.root.after_cancel(timer)
+        self.root.destroy()
+
+    def run(self):
+        self.root.mainloop()

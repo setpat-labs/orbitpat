@@ -1,0 +1,161 @@
+"""Push to talk, samples, questions and replies."""
+
+import array
+import math
+import os
+import select
+import subprocess as sp
+import time
+
+from .. import audio, processes
+from ..router import TIERS, pick_tier
+from ..speech import HERMES_SAMPLES, MOON_SAMPLE
+from .common import MIC_SECONDS
+
+
+class Talk:
+    def action(self):
+        if self.auto:
+            self.stop_auto()
+            return
+        if self.state == "review":
+            self.ask()
+            return
+        if self.state == "done":
+            if self.mode != "hermes":
+                self.clear()
+                return
+            if self.source == "sample" and len(self.history) == 2:
+                self.sample_start()
+                return
+        if self.state in ("idle", "error", "done"):
+            self.record()
+
+    def record(self):
+        self.turn += 1
+        self.words, self.wav = "", b""
+        self.source = "check" if self.checking else "mic"
+        device, message = self.mic_status()
+        if message:
+            self.show("error", "Check the microphone", message)
+            return
+        self.mic_level = 0.0
+        try:
+            recorder = processes.start([*audio.CAPTURE, "--device=" + device], stdout=sp.PIPE)
+        except OSError:
+            self.show("error", "No microphone available", "Check your input device in Audio Settings.")
+            return
+        self.mic, self.started = recorder, time.monotonic()
+        deadline = self.started + MIC_SECONDS
+        advice = "The bars show your mic level. Hold through the last word, then release."
+        self.show("recording", "I’m listening.", advice)
+        self.work("pcm", lambda: self._collect(recorder, deadline))
+
+    def _collect(self, recorder, deadline):
+        limit = MIC_SECONDS * audio.RATE * 2
+        raw = bytearray()
+        try:
+            while len(raw) < limit and not processes.closing.is_set() and time.monotonic() < deadline:
+                if not select.select([recorder.stdout], [], [], 0.08)[0]:
+                    continue
+                chunk = os.read(recorder.stdout.fileno(), min(3200, limit - len(raw)))
+                if not chunk:
+                    break
+                raw.extend(chunk)
+                pcm = array.array("h", chunk[: len(chunk) // 2 * 2])
+                if pcm:
+                    rms = (sum(x * x for x in pcm) / len(pcm)) ** 0.5
+                    self.mic_level = min(1.0, max(0.0, (20 * math.log10(max(1, rms) / 32768) + 60) / 54))
+            return bytes(raw[: len(raw) // 2 * 2])
+        finally:
+            if recorder.poll() is None:
+                recorder.terminate()
+            try:
+                recorder.wait(timeout=0.4)
+            except sp.TimeoutExpired:
+                recorder.kill()
+                recorder.wait()
+            recorder.stdout.close()
+            self.mic_level = 0.0
+            processes.children.discard(recorder)
+
+    def release(self):
+        if not self.auto and self.mic is not None and self.mic.poll() is None:
+            self.mic.terminate()
+
+    def hermes_sample(self, index):
+        return audio.to_pcm(self.speech_engine.voice(HERMES_SAMPLES[index], self.voice_name))
+
+    def moon_sample(self):
+        return audio.to_pcm(self.speech_engine.voice(MOON_SAMPLE, self.voice_name))
+
+    def sample_start(self):
+        self.clear()
+        self.source = "sample"
+        note = "Whisper is transcribing a synthetic recording. Your microphone stays off."
+        self.show("hearing", "Listening to a sample", note)
+        hear = self.speech_engine.hear
+        if self.mode == "hermes":
+            index = 1 if self.history else 0
+            self.work("heard", lambda: hear(self.hermes_sample(index)))
+        else:
+            self.work("heard", lambda: hear(self.moon_sample()))
+
+    def secondary(self):
+        if self.auto:
+            return
+        if self.checking:
+            self.check_speakers()
+        elif self.state in ("idle", "error"):
+            self.sample_start()
+        elif self.state == "review":
+            self.clear()
+        elif self.state == "done" and self.wav:
+            self.playback()
+
+    def ask(self):
+        if self.checking or self.state != "review" or not audio.valid_words(self.words):
+            return
+        words = self.words
+        if self.mode != "hermes":
+            slot = self.mode
+            style = "Answer in one sentence, naming both."
+            if self.source != "sample":
+                style = "Reply briefly, in at most two short sentences."
+            processes.note(f"asking {self.config.label(slot)}")
+            self.show("thinking", "On it.", words)
+            temperature = 0.6 if slot == "creative" else 0.0
+            self.work("answer", lambda: self.ask_model(slot, f"{words} {style}", temperature))
+            return
+        tier, reason = pick_tier(words, self.history, self.last_tier, self.policy)
+        if self.policy == "auto" and not self._has_model(tier) and self._has_model("balanced"):
+            tier, reason = "balanced", "Selected model unavailable"
+        self.turn_tier, self.route_reason = tier, reason
+        recent = list(self.history)
+        processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
+        self.show("thinking", "Hermes is thinking", words)
+        self.work("answer", lambda: self.hermes_reply(words, recent, tier))
+
+    def _has_model(self, tier):
+        return self.config.model_path(TIERS[tier]).is_file()
+
+    def speak(self, title):
+        response, name = self.response, self.voice_name
+        self.show("talking", title, response)
+        self.work("voice", lambda: self.speech_engine.voice(response, name))
+
+    def playback(self):
+        self.was_muted = self.muted()
+        if self.was_muted:
+            if self.auto:
+                self.stop_auto("Speakers muted", self.response)
+            else:
+                self.reply_ready()
+            return
+        wav = self.wav
+        self.levels, self.voice_start = audio.envelope(wav), time.monotonic()
+        self.show("playing", self.speaker_name(), self.response)
+        self.work("played", lambda: audio.play(wav))
+
+    def reply_ready(self):
+        self.show("done", self.speaker_name(), self.response)

@@ -23,7 +23,7 @@ Every release also needs a test on a Steam Deck. [RELEASING.md](RELEASING.md) ha
 
 | Path | Contents |
 |---|---|
-| `orbitpat/ui.py`, `scene.py` | The window and the picture |
+| `orbitpat/ui/`, `scene.py` | The window and the picture |
 | `orbitpat/speech.py`, `audio.py` | Speech models, microphone and speakers |
 | `orbitpat/models.py`, `agent.py`, `router.py` | Ask-once models, Hermes, and the choice of model |
 | `orbitpat/sandbox.py` | What a model process may see |
