@@ -53,7 +53,11 @@ def main(arguments=None):
     parser = argparse.ArgumentParser(prog=APP_SLUG, description=f"{APP_NAME}, an offline voice assistant.")
     parser.add_argument("--check", action="store_true", help="test speech and the ask-once models, then stop")
     parser.add_argument("--check-hermes", action="store_true", help="test a two-turn Hermes chat, then stop")
-    parser.add_argument("--log", metavar="FILE", help="write program messages and timings to a file")
+    parser.add_argument(
+        "--log",
+        metavar="FILE",
+        help="write program messages and timings to a file; it can contain parts of a conversation",
+    )
     parser.add_argument("--version", action="version", version=f"{APP_NAME} {__version__}")
     options = parser.parse_args(arguments)
     os.umask(0o077)
