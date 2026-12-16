@@ -1,0 +1,73 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a security problem, do not use this form. Open the **Security** tab and choose **Report a vulnerability**.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Say what you did, what you expected, and what you saw or heard instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start Orbitpat
+        2. Choose …
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and operating system
+      placeholder: Steam Deck OLED, SteamOS 3.7, Desktop Mode
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Orbitpat version
+      description: The output of `~/.local/bin/orbitpat --version`, or the commit you cloned.
+    validations:
+      required: true
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: How did you install it?
+      options:
+        - ./install.sh with every default component
+        - ./install.sh with --skip, --with or --only
+        - A separate test copy with its own config file
+        - Other (say how in the steps above)
+        - The installation itself fails
+    validations:
+      required: true
+  - type: dropdown
+    id: tab
+    attributes:
+      label: Which tab were you using?
+      multiple: true
+      options:
+        - Hermes
+        - Quick
+        - Everyday
+        - Deep
+        - Creative
+        - None, or it happens in all of them
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Start with `~/.local/bin/orbitpat --log FILE`, repeat the problem, and paste the part that matters.
+        **A log can contain parts of your conversation, and this issue is public.** Read the log first, and remove anything private, including your user name in file paths.
+      render: text

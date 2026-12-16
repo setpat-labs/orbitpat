@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/setpat-labs/orbitpat/security
+    about: Please report it privately. Open the Security tab and choose "Report a vulnerability".
