@@ -1,0 +1,60 @@
+"""Runs in the sandbox with Hermes' own Python. Keeps one model loaded between turns.
+
+Reads one JSON object per line, {"words": ..., "history": [...]}, and answers each with one
+line, {"answer": ...}. Hermes gets no tools, no memory store and no files: only these words.
+"""
+
+import json
+import os
+import sys
+
+folder, model, threads, hermes_source = sys.argv[1:5]
+sys.path[:0] = [hermes_source, os.path.dirname(os.path.abspath(__file__))]
+
+# This comes first: importing Hermes can restart this script in another Python, with the same
+# arguments. Nothing may have been started, read or redirected by then.
+from run_agent import AIAgent  # noqa: E402, I001
+
+import llama_server  # noqa: E402
+
+# Keep the answer channel clean: anything Hermes prints goes to stderr instead.
+answers = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
+os.dup2(2, 1)
+server = llama_server.start(folder, model, threads, 65536)  # Hermes needs a 64K context window.
+
+STYLE = (
+    "You are a voice assistant running entirely on this device. "
+    "Answer in at most two short sentences of plain text, because your answer is read aloud."
+)
+
+
+def reply(words, history):
+    agent = AIAgent(
+        model=llama_server.ALIAS,
+        provider="custom",
+        base_url=llama_server.URL + "/v1",
+        api_key="local",
+        enabled_toolsets=[],
+        max_iterations=1,
+        max_tokens=120,
+        quiet_mode=True,
+        ephemeral_system_prompt=STYLE,
+        skip_memory=True,
+        skip_context_files=True,
+        skip_background_review=True,
+        save_trajectories=False,
+    )
+    if getattr(agent, "tools", None):
+        raise RuntimeError("Hermes was started with tools")
+    return agent.run_conversation(words, conversation_history=history)["final_response"]
+
+
+try:
+    for line in sys.stdin:
+        request = json.loads(line)
+        answer = reply(request["words"], request["history"])
+        if not answer or not answer.strip():
+            raise RuntimeError("empty answer")
+        print(json.dumps({"answer": " ".join(answer.replace("**", "").split())}), file=answers)
+finally:
+    server.kill()

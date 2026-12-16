@@ -1,0 +1,150 @@
+"""Settings. Built-in defaults, then config.toml, then environment variables."""
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import APP_SLUG, ENV_PREFIX
+
+TIERS = ("quick", "everyday", "deep")
+BACKENDS = ("auto", "llama", "colibri")
+# Menu name -> (Piper voice, region). Only installed voices are offered.
+VOICES = {
+    "joe": ("en_US-joe-medium", "US"),
+    "alba": ("en_GB-alba-medium", "UK"),
+}
+MODEL_LABELS = {
+    "quick": "Qwen 0.8B",
+    "everyday": "Qwen 4B",
+    "deep": "Qwen 9B",
+    "creative": "Your model",
+}
+
+
+class ConfigError(ValueError):
+    """The config file or an environment variable holds something unusable."""
+
+
+def _xdg(variable, fallback):
+    # The XDG specification says a relative value must be ignored.
+    value = os.environ.get(variable, "")
+    return Path(value) if value.startswith("/") else Path.home() / fallback
+
+
+def default_config_file():
+    return _xdg("XDG_CONFIG_HOME", ".config") / APP_SLUG / "config.toml"
+
+
+def default_data_dir():
+    return _xdg("XDG_DATA_HOME", ".local/share") / APP_SLUG
+
+
+@dataclass(frozen=True)
+class Config:
+    data_dir: Path = field(default_factory=default_data_dir)
+    backend: str = "auto"
+    threads: int = 4
+    voice: str = "joe"
+    models: dict = field(default_factory=dict)
+    labels: dict = field(default_factory=dict)
+
+    def model_path(self, name):
+        """Path of a model file, or None when the slot is empty (only Creative can be)."""
+        value = self.models.get(name, "" if name == "creative" else name + ".gguf")
+        return self.data_dir / "models" / Path(value).expanduser() if value else None
+
+    def label(self, name):
+        return self.labels.get(name) or MODEL_LABELS[name]
+
+    @property
+    def speech_python(self):
+        return self.data_dir / "speech/bin/python"
+
+    @property
+    def whisper_dir(self):
+        return self.data_dir / "whisper"
+
+    @property
+    def vad_model(self):
+        return self.data_dir / "vad/silero_vad.onnx"
+
+    @property
+    def espeak_dir(self):
+        return self.data_dir / "espeak-ng"
+
+    @property
+    def llama_dir(self):
+        return self.data_dir / "llama"
+
+    @property
+    def colibri_dir(self):
+        return self.data_dir / "colibri"
+
+    @property
+    def hermes_home(self):
+        return self.data_dir / "hermes/.hermes"
+
+    def voice_dir(self, name):
+        return self.data_dir / "voices" / VOICES[name][0]
+
+    def installed_voices(self):
+        found = [v for v in VOICES if (self.voice_dir(v) / (VOICES[v][0] + ".onnx")).is_file()]
+        return found or [self.voice]
+
+
+def _read_file(path, required):
+    try:
+        with path.open("rb") as handle:
+            return tomllib.load(handle)
+    except FileNotFoundError:
+        if required:
+            raise ConfigError(f"Config file not found: {path}") from None
+        return {}
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigError(f"{path}: {error}") from None
+
+
+def load(environ=None):
+    env = os.environ if environ is None else environ
+    chosen = env.get(ENV_PREFIX + "CONFIG")
+    path = Path(chosen).expanduser() if chosen else default_config_file()
+    data = _read_file(path, required=bool(chosen))
+
+    unknown = set(data) - {"data_dir", "backend", "threads", "voice", "models", "labels"}
+    if unknown:
+        raise ConfigError(f"{path}: unknown setting {', '.join(sorted(unknown))}")
+    slots = (*TIERS, "creative")
+    for table in ("models", "labels"):
+        values = data.setdefault(table, {})
+        if not isinstance(values, dict) or set(values) - set(slots):
+            raise ConfigError(f"{path}: [{table}] accepts only {', '.join(slots)}")
+        if not all(isinstance(value, str) for value in values.values()):
+            raise ConfigError(f"{path}: values in [{table}] must be text")
+
+    for key in ("data_dir", "backend", "threads", "voice"):
+        if env.get(ENV_PREFIX + key.upper()):
+            data[key] = env[ENV_PREFIX + key.upper()]
+    for slot in slots:
+        # An empty variable is meaningful here: it switches Creative off.
+        if ENV_PREFIX + "MODEL_" + slot.upper() in env:
+            data["models"][slot] = env[ENV_PREFIX + "MODEL_" + slot.upper()]
+
+    if "data_dir" in data:
+        data["data_dir"] = Path(str(data["data_dir"])).expanduser()
+        if not data["data_dir"].is_absolute():
+            raise ConfigError("data_dir must be an absolute path")
+    try:
+        data["threads"] = int(data.get("threads", 4))
+    except (TypeError, ValueError):
+        raise ConfigError("threads must be a number") from None
+    if not 1 <= data["threads"] <= 256:
+        raise ConfigError("threads must be between 1 and 256")
+    if data.get("backend", "auto") not in BACKENDS:
+        raise ConfigError(f"backend must be one of {', '.join(BACKENDS)}")
+    if data.get("voice", "joe") not in VOICES:
+        raise ConfigError(f"voice must be one of {', '.join(VOICES)}")
+    for tier in TIERS:
+        if data["models"].get(tier) == "":
+            raise ConfigError(f"models.{tier} cannot be empty")
+    return Config(**data)

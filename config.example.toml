@@ -1,0 +1,23 @@
+# Copy to ~/.config/orbitpat/config.toml and keep only what you change.
+# Every value below is the default. Environment variables win over this file.
+
+# data_dir = "~/.local/share/orbitpat"   # ORBITPAT_DATA_DIR
+# threads = 4                            # ORBITPAT_THREADS
+# voice = "joe"                          # ORBITPAT_VOICE: joe or alba
+
+# Runs the ask-once models. "auto" uses Colibri when it is installed and llama.cpp otherwise.
+# backend = "auto"                       # ORBITPAT_BACKEND: auto, colibri or llama
+
+# GGUF files. A plain name is looked up in <data_dir>/models.
+[models]
+# quick = "quick.gguf"                   # ORBITPAT_MODEL_QUICK
+# everyday = "everyday.gguf"             # ORBITPAT_MODEL_EVERYDAY
+# deep = "deep.gguf"                     # ORBITPAT_MODEL_DEEP
+# creative = ""                          # ORBITPAT_MODEL_CREATIVE: empty hides the Creative tab
+
+# Names shown on screen. Change them when you change a model.
+[labels]
+# quick = "Qwen 0.8B"
+# everyday = "Qwen 4B"
+# deep = "Qwen 9B"
+# creative = "Your model"
