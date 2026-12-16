@@ -1,0 +1,116 @@
+# Orbitpat
+
+An offline voice assistant for a Linux handheld, made for Steam Deck. Hold a button, ask a question, and hear the answer. Speech recognition, the language models and the voices all run on the device.
+
+Orbitpat (Orbit on screen) has two ways to answer:
+
+- **Hermes** is an agent, [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research. It remembers the last four exchanges, can run hands-free, and picks a small or large model for each question. It has no tools here: it can talk, but it cannot open files or run commands.
+- **Ask once** sends one question to one model and forgets it. Quick, Everyday and Deep are three sizes of Qwen3.5. A fourth tab, Creative, appears if you choose a model for it.
+
+Small models make things up. In our own test the smallest one said that Mars has no moons. Check anything that matters.
+
+## What you need
+
+- 64-bit x86 Linux with PulseAudio or PipeWire, and a screen of at least 1184 × 680
+- 16 GB of memory for the Deep model
+- About 13 GB of free storage
+- Python 3.11 or newer with tkinter, plus `bubblewrap`, `curl`, `ffmpeg`, `git` and the PulseAudio tools (`pactl`, `parec`, `paplay`)
+
+The installer checks for these and names what is missing. It never asks for root.
+
+## Install
+
+On a Steam Deck, do this in Desktop Mode.
+
+```sh
+git clone https://github.com/setpat-labs/orbitpat.git
+cd orbitpat
+./install.sh --list    # every component, its licence and its size
+./install.sh
+```
+
+This repository contains only Orbitpat's own code. The installer downloads the models, voices and programs from their publishers. Before each one it shows the licence and a link, and continues only if you type `yes`. Every download has a fixed version and a SHA-256 checksum.
+
+| Option | Effect |
+|---|---|
+| `--skip ID` | Leave a component out, for example `--skip qwen-deep` to save 5.7 GB |
+| `--with ID` | Add an optional one, such as `adi-everyday` |
+| `--only ID` | Install just this one |
+| `--accept-licenses` | Agree to all selected licences at once, for use without a terminal |
+
+You can stop and run it again at any time. Finished parts are kept. Keep the cloned folder, because the `orbitpat` command runs from it. After a system update that changes the Python version, run `./install.sh` again.
+
+Then test it. Neither command needs a microphone:
+
+```sh
+~/.local/bin/orbitpat --check          # speech and the ask-once models
+~/.local/bin/orbitpat --check-hermes   # a two-turn Hermes chat
+```
+
+## Use
+
+Start Orbitpat from the application menu, or with `~/.local/bin/orbitpat`.
+
+1. Choose **Check audio** the first time, to hear a test sentence and try the microphone.
+2. Hold **Hold to talk**, ask a question, and release.
+3. Read what was recognised. Choose **Ask Hermes** to send it or **Discard** to drop it.
+
+**Start Auto** makes Hermes hands-free. Wait for "Listening", speak, and pause. Auto sends your words without asking first. Say "stop listening" to finish. It also stops after five minutes, after 20 seconds without a question, or when the window loses focus.
+
+**Model** picks the model Hermes uses. Auto chooses by question, with simple rules on the device. **Voice** switches between Joe (US), Alba (UK) and text only. Escape stops Auto, or closes the window. Orbitpat understands and speaks English only.
+
+## Settings
+
+Copy [config.example.toml](config.example.toml) to `~/.config/orbitpat/config.toml`. It lists every setting with its default. Each one also has an environment variable, which wins over the file:
+
+```sh
+ORBITPAT_VOICE=alba ORBITPAT_THREADS=6 ~/.local/bin/orbitpat
+```
+
+Any GGUF model that llama.cpp can run will work. To use the Creative tab, put a model in `~/.local/share/orbitpat/models` and set `creative` to its file name. Check that model's licence yourself.
+
+## Privacy
+
+Once installed, Orbitpat works without a network connection and sends nothing anywhere.
+
+- The speech and language models, Hermes and the voices run inside [bubblewrap](https://github.com/containers/bubblewrap) sandboxes with **no network access**. They cannot see your files either, only their own program files, read-only.
+- The parts outside the sandbox are the window, the tools that record and play sound, and `ffmpeg` for the sample questions. Orbitpat's code there opens no connections.
+- Recordings and chats stay in memory and are never written to disk. **Clear chat** or closing the window removes them.
+- Hermes' home folder is hidden from Hermes while it runs. Anything it writes goes to a temporary folder that disappears with the process.
+
+Three things to know:
+
+- The **installer** does use the network. It contacts GitHub, Hugging Face and PyPI, and Hermes' own installer contacts the services it needs.
+- Hermes Agent includes optional usage metrics. Inside Orbitpat they have no network to use. If you start the `hermes` command from Orbitpat's data folder yourself, you are outside the sandbox and Hermes' own settings apply.
+- If your default speaker or microphone is a network device, your sound system sends audio to it.
+
+## Remove
+
+```sh
+rm -rf ~/.local/share/orbitpat ~/.config/orbitpat
+rm ~/.local/bin/orbitpat ~/.local/share/applications/orbitpat.desktop
+```
+
+## Third-party parts
+
+None of these are in this repository. [THIRD_PARTY.md](THIRD_PARTY.md) has the full credits and notes.
+
+| Part | Used for | Licence |
+|---|---|---|
+| [Hermes Agent](https://github.com/NousResearch/hermes-agent) | The agent | [MIT](https://github.com/NousResearch/hermes-agent/blob/3158e0779add50282a6fa69e16e4eb2a26a9a623/LICENSE) |
+| [Qwen3.5](https://huggingface.co/Qwen) 0.8B, 4B and 9B | Language models | [Apache-2.0](https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/LICENSE) |
+| [ADI Qwen3.5 4B](https://huggingface.co/AdvancedDataIntelligence/adi-qwen3.5-4b-glm5.2-general-GGUF) (optional) | Language model | [Apache-2.0](https://huggingface.co/AdvancedDataIntelligence/adi-qwen3.5-4b-glm5.2-general-GGUF) |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) | Runs the models | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE) |
+| [Colibri](https://github.com/JustVugg/colibri) | Runs the ask-once models | [Apache-2.0](https://github.com/JustVugg/colibri/blob/3f367b9bd0b426db1856948c0df94219e1b1a0b7/LICENSE) |
+| [Whisper base.en](https://github.com/openai/whisper) | Speech to text | [MIT](https://github.com/openai/whisper/blob/main/LICENSE) |
+| [Silero VAD](https://github.com/snakers4/silero-vad) | Finds speech and pauses | [MIT](https://github.com/snakers4/silero-vad/blob/master/LICENSE) |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and [NumPy](https://numpy.org) | Run the speech models | [Apache-2.0](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.4/LICENSE), [BSD-3-Clause](https://github.com/numpy/numpy/blob/v2.5.5/LICENSE.txt) |
+| [espeak-ng](https://github.com/espeak-ng/espeak-ng) | Text to phonemes | [GPL-3.0](https://github.com/espeak-ng/espeak-ng/blob/1.52.0/COPYING) |
+| [Joe voice](https://github.com/OHF-Voice/voice-datasets) | Speaks (default) | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [Alba voice](https://datashare.ed.ac.uk/handle/10283/3270) | Speaks | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
+## Licence
+
+Orbitpat's code is under the [MIT licence](LICENSE). The parts above keep their own.
+
+Steam Deck is a trademark of Valve Corporation. This project is not affiliated with or endorsed by Valve.

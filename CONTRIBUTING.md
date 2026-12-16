@@ -1,0 +1,36 @@
+# Contributing
+
+Bug reports and small pull requests are welcome. For a larger change, open an issue first.
+
+## Run the tests
+
+The tests need no models, microphone or speakers. In a Debian or Ubuntu container:
+
+```sh
+docker run --rm -it --privileged -v "$PWD":/src -w /src debian:trixie-slim \
+  sh -c 'sh tests/setup-debian.sh && REQUIRE_SANDBOX=1 tests/run.sh'
+```
+
+`--privileged` lets bubblewrap create its sandbox inside the container. On a Linux desktop with `xvfb` installed, `tests/run.sh` is enough. `tests/run.sh 10` repeats the suite, which helps to find timing problems. In tests, wait for a condition with a deadline, never for a fixed time.
+
+Format and check Python with `ruff format .` and `ruff check .`.
+
+If you change speech, models or Hermes, also run `orbitpat --check` and `orbitpat --check-hermes` on a real installation.
+
+## Where things are
+
+| Path | Contents |
+|---|---|
+| `orbitpat/ui.py`, `scene.py` | The window and the picture |
+| `orbitpat/speech.py`, `audio.py` | Speech models, microphone and speakers |
+| `orbitpat/models.py`, `agent.py`, `router.py` | Ask-once models, Hermes, and the choice of model |
+| `orbitpat/sandbox.py` | What a model process may see |
+| `orbitpat/workers/` | Small programs that run inside the sandbox |
+| `orbitpat/install.py`, `components.toml` | The installer and its list of downloads |
+
+## Rules
+
+- Never commit models, voices or other people's binaries.
+- A new download needs an entry in `components.toml` and in `THIRD_PARTY.md`, with a fixed version and a SHA-256. Set `cleared = false` until a maintainer has checked the licence.
+- Anything that handles a model or its output runs in the sandbox, without network access.
+- Contributions are accepted under the MIT licence.
