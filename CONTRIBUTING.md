@@ -17,6 +17,8 @@ Format and check Python with `ruff format .` and `ruff check .`.
 
 If you change speech, models or Hermes, also run `orbitpat --check` and `orbitpat --check-hermes` on a real installation.
 
+Every release also needs a test on a Steam Deck. [RELEASING.md](RELEASING.md) has the steps.
+
 ## Where things are
 
 | Path | Contents |
