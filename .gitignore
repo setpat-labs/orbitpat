@@ -1,0 +1,32 @@
+# Models, voices and programs come from install.sh and are never committed.
+*.gguf
+*.onnx
+*.onnx.json
+*.colibri/
+*.safetensors
+*.bin
+*.so
+*.so.*
+*.whl
+*.tar.*
+*.tgz
+*.zip
+*.part
+models/
+voices/
+downloads/
+
+# Recordings
+*.wav
+*.mp3
+*.mp4
+
+# Python and local settings
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.venv/
+venv/
+.env
+config.toml
+.DS_Store
