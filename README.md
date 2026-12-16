@@ -2,6 +2,8 @@
 
 An offline voice assistant for a Linux handheld, made for Steam Deck. Hold a button, ask a question, and hear the answer. Speech recognition, the language models and the voices all run on the device.
 
+![The Orbit window after a sample question to Hermes: a smiling planet on the left, the reply “You called it Apollo” and the Hold to reply button on the right](docs/screenshot.png)
+
 Orbitpat (Orbit on screen) has two ways to answer:
 
 - **Hermes** is an agent, [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research. It remembers the last four exchanges, can run hands-free, and picks a small or large model for each question. It has no tools here: it can talk, but it cannot open files or run commands.
