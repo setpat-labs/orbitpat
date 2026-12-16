@@ -1,0 +1,64 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from orbitpat import APP_SLUG, ENV_PREFIX, config
+
+
+class ConfigTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name)
+        clean = {"HOME": str(self.home), "PATH": os.environ["PATH"]}
+        patch = mock.patch.dict(os.environ, clean, clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def write(self, text):
+        path = self.home / ".config" / APP_SLUG / "config.toml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def test_defaults_follow_xdg(self):
+        settings = config.load()
+        self.assertEqual(settings.data_dir, self.home / ".local/share" / APP_SLUG)
+        self.assertEqual((settings.backend, settings.voice, settings.threads), ("auto", "joe", 4))
+        self.assertEqual(settings.model_path("quick"), settings.data_dir / "models/quick.gguf")
+        self.assertIsNone(settings.model_path("creative"), "Creative is off until a model is chosen")
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": "/data", "XDG_CONFIG_HOME": "relative"}):
+            self.assertEqual(config.load().data_dir, Path("/data") / APP_SLUG)
+            self.assertEqual(config.default_config_file().parent, self.home / ".config" / APP_SLUG)
+
+    def test_environment_overrides_the_file(self):
+        self.write('threads = 2\nvoice = "alba"\n[models]\ndeep = "/models/big.gguf"\ncreative = "c.gguf"\n')
+        settings = config.load()
+        self.assertEqual((settings.threads, settings.voice), (2, "alba"))
+        self.assertEqual(settings.model_path("deep"), Path("/models/big.gguf"))
+        self.assertEqual(settings.model_path("creative"), settings.data_dir / "models/c.gguf")
+        overrides = {"THREADS": "6", "BACKEND": "llama", "DATA_DIR": "~/elsewhere", "MODEL_CREATIVE": ""}
+        with mock.patch.dict(os.environ, {ENV_PREFIX + k: v for k, v in overrides.items()}):
+            settings = config.load()
+        self.assertEqual((settings.threads, settings.voice, settings.backend), (6, "alba", "llama"))
+        self.assertEqual(settings.data_dir, self.home / "elsewhere")
+        self.assertIsNone(settings.model_path("creative"))
+
+    def test_mistakes_are_reported(self):
+        for text in (
+            "thread = 4",
+            'threads = "many"',
+            "threads = 0",
+            'backend = "cloud"',
+            'voice = "nobody"',
+            'data_dir = "relative"',
+            "[models]\nhuge = 'x'",
+            "[models]\nquick = ''",
+            "not toml",
+        ):
+            with self.subTest(text):
+                self.write(text)
+                self.assertRaises(config.ConfigError, config.load)
+        with mock.patch.dict(os.environ, {ENV_PREFIX + "CONFIG": "/missing.toml"}):
+            self.assertRaises(config.ConfigError, config.load)

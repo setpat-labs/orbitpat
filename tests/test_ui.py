@@ -1,0 +1,187 @@
+"""The real window on a virtual screen, with stand-ins for the models and the sound system."""
+
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from orbitpat import SCREEN_NAME, ui
+from orbitpat.config import Config
+
+TURNS = (
+    ("fast", "What is the capital of China?"),
+    ("fast", "What city did you just name?"),
+    ("balanced", "Explain why the sky is blue."),
+    ("deep", "Compare solar and wind power for a remote island."),
+    ("deep", "Why?"),
+    ("balanced", "Describe a sunset."),
+    ("fast", "What is seven plus five?"),
+)
+TAB_OF = {"fast": "QUICK", "balanced": "EVERYDAY", "deep": "DEEP"}
+
+
+@unittest.skipUnless(os.environ.get("DISPLAY"), "needs a display, use tests/run.sh")
+class WindowTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.data = Path(folder.name)
+        self.open(Config(data_dir=self.data))
+
+    def open(self, config):
+        app = self.app = ui.App(config)
+        self.addCleanup(app.close)
+        app.muted = lambda: False
+        app.mic_status = lambda: ("microphone", "")
+        app.speech = False
+        self.asked = []
+
+        def reply(words, history, tier):
+            self.asked.append((words, history, tier))
+            return f"Synthetic turn {len(self.asked)}"
+
+        app.hermes_reply = reply
+        app.ask_model = lambda slot, question, temperature: f"{slot} {temperature} {question}"
+        app.root.geometry("1184x680+0+0")
+        app.root.focus_force()
+        app.refresh()
+        app.root.update()
+
+    def wait_for(self, condition, what, seconds=20):
+        """Runs the window until the condition holds. The deadline is only a safety net."""
+        deadline = time.monotonic() + seconds
+        while not condition():
+            if time.monotonic() > deadline:
+                self.fail(f"Timed out waiting for {what}. State {self.app.state}, title {self.text('heading')!r}")
+            self.app.root.update()
+            time.sleep(0.005)
+
+    def text(self, name):
+        return self.app.cv.itemcget(getattr(self.app, name), "text")
+
+    def review(self, words):
+        self.app.words = words
+        self.app.show("review", "You asked", words)
+        self.app.root.update()
+        self.assertLess(self.app.cv.bbox(self.app.badge)[2], 927, "the badge must not reach the model menu")
+
+    def ask(self, words):
+        self.review(words)
+        self.app.ask()
+        self.wait_for(lambda: self.app.state == "done", "the reply")
+
+    def test_eleven_hermes_turns(self):
+        app = self.app
+        for i, (tier, words) in enumerate(TURNS):
+            self.review(words)
+            self.assertIn(TAB_OF[tier], self.text("badge"), words)
+            app.ask()
+            app.set_policy("deep")
+            self.assertEqual(app.policy, "auto", "the model cannot change while Hermes is busy")
+            self.wait_for(lambda: app.state == "done", "the reply")
+            self.assertEqual(app.last_tier, tier)
+            history = self.asked[-1][1]
+            self.assertEqual((len(history), len(app.history)), (min(8, 2 * i), min(8, 2 * i + 2)))
+            if i:
+                self.assertEqual(history[-1]["content"], f"Synthetic turn {i}")
+        for choice in ("fast", "balanced", "deep", "auto"):
+            self.review("What is the capital of China?")
+            app.set_policy(choice)
+            app.ask()
+            self.wait_for(lambda: app.state == "done", "the reply")
+            self.assertEqual(self.asked[-1][2], "fast" if choice == "auto" else choice)
+            self.assertEqual(len(self.asked[-1][1]), 8)
+        self.assertEqual(len(self.asked), 11)
+        app.reset_chat()
+        self.assertFalse(app.history or app.last_tier)
+
+    def test_missing_model_falls_back_to_everyday(self):
+        (self.data / "models").mkdir()
+        (self.data / "models/everyday.gguf").touch()
+        self.ask("What is the capital of China?")
+        self.assertEqual(self.asked[-1][2], "balanced")
+
+    def test_ask_once_keeps_no_memory(self):
+        app = self.app
+        app.set_mode("quick")
+        self.ask("How many moons does Mars have?")
+        self.assertTrue(app.response.startswith("quick 0.0 How many moons does Mars have? Reply briefly"))
+        self.assertFalse(app.history or self.asked)
+
+    def test_model_menu_only_shows_in_hermes(self):
+        app = self.app
+
+        def menu_state():
+            return app.cv.itemcget(app.route_button.box, "state")
+
+        app.set_mode("quick")
+        self.assertEqual(menu_state(), "hidden")
+        app.set_mode("hermes")
+        self.assertEqual(menu_state(), "normal")
+        app.audio_check()
+        self.assertEqual(menu_state(), "hidden")
+        app.audio_check()
+        self.assertEqual(menu_state(), "normal")
+
+    def test_audio_check_never_reaches_a_model(self):
+        app = self.app
+        app.audio_check()
+        app.handle("heard", "What is the capital of China?")
+        self.assertEqual((self.text("heading"), app.words), ("I heard", ""))
+        app.audio_check()
+        self.assertFalse(self.asked or app.history)
+
+    def test_hands_free_turn_and_spoken_stop(self):
+        app = self.app
+        app.auto, app.auto_started = True, time.monotonic()
+        app.set_policy("deep")
+        self.assertEqual(app.policy, "auto")
+        app.auto_event("heard", "What is the capital of China?")
+        self.wait_for(lambda: app.last_tier == "fast" and app.state == "done", "the hands-free reply")
+        app.auto_event("heard", "Stop listening.")
+        self.assertEqual((app.auto, app.state), (False, "idle"))
+
+    def test_late_results_are_dropped(self):
+        app = self.app
+        self.review("What is the capital of China?")
+        app.ask()
+        app.state = "idle"
+        app.clear()
+        self.wait_for(lambda: self.asked, "the model call")
+        app.events.put((app.turn, "fail", "marker"))
+        self.wait_for(lambda: app.state == "error", "the marker")
+        self.assertFalse(app.history or app.response)
+
+    def test_start_auto_explains_hermes(self):
+        app = self.app
+        app.set_mode("deep")
+        self.assertEqual(self.text("auto_hint"), "Auto works in Hermes")
+        self.assertTrue(self.text("badge").startswith("ASK ONCE"))
+        self.assertIn("No memory", self.text("footnote"))
+        app.toggle_auto()
+        self.assertFalse(app.auto)
+        self.assertEqual(self.text("heading"), "Start Auto needs Hermes")
+        app.set_mode("hermes")
+        self.assertEqual(self.text("auto_hint"), "")
+
+    def test_creative_is_optional_and_tabs_fit(self):
+        self.assertNotIn("creative", self.app.tabs)
+        self.check_layout()
+        self.app.root.withdraw()
+        self.open(Config(data_dir=self.data, models={"creative": "mine.gguf"}))
+        self.assertIn("creative", self.app.tabs)
+        self.check_layout()
+        self.app.set_mode("creative")
+        self.ask("Tell me a story.")
+        self.assertTrue(self.app.response.startswith("creative 0.6"))
+
+    def check_layout(self):
+        box = self.app.cv.bbox
+        for tab in self.app.tabs.values():
+            self.assertLessEqual(box(tab.box)[2], 1150)
+            self.assertLessEqual(box(tab.title)[2], box(tab.box)[2])
+        self.assertLessEqual(box(self.app.group_hermes)[2] + 12, box(self.app.group_once)[0])
+
+    def test_name_is_on_screen(self):
+        self.assertTrue(self.app.root.title().startswith(SCREEN_NAME))
