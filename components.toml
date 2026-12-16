@@ -1,0 +1,314 @@
+# Everything the installer can download. This repository ships none of these files.
+#
+# cleared   true once a person has checked the licence. Change it here and nowhere else.
+# decision  where that check is recorded.
+# default   installed unless the user skips it. Others need --with <id>.
+#
+# Every file is pinned by address and sha256. An unpacked archive is checked before unpacking.
+
+[[component]]
+id = "llama-cpp"
+name = "llama.cpp"
+purpose = "Runs the language models"
+revision = "b13361"
+homepage = "https://github.com/ggml-org/llama.cpp"
+licence = "MIT"
+licence_url = "https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE"
+attribution = "Copyright (c) 2023-2026 The ggml authors"
+default = true
+cleared = true
+decision = "licence report 2026-12-16"
+
+[[component.file]]
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b13361/llama-b13361-bin-ubuntu-x64.tar.gz"
+sha256 = "873e899923e62c25cf0619b2ce06af144f1442c0ebc6d80501e91a9e1f6066bb"
+size = 24399106
+path = "llama"
+unpack = "tar"
+strip = 1
+
+[[component]]
+id = "qwen-quick"
+name = "Qwen3.5 0.8B (Q4_K_M)"
+purpose = "Quick model"
+revision = "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0"
+homepage = "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF"
+licence = "Apache-2.0"
+licence_url = "https://huggingface.co/Qwen/Qwen3.5-0.8B/blob/main/LICENSE"
+attribution = "Qwen3.5 by the Qwen team, Alibaba Cloud. GGUF conversion by Unsloth."
+default = true
+cleared = true
+decision = "licence report 2026-12-16"
+
+[[component.file]]
+url = "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf"
+sha256 = "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517"
+size = 532517120
+path = "models/quick.gguf"
+
+[[component]]
+id = "qwen-everyday"
+name = "Qwen3.5 4B (Q4_K_M)"
+purpose = "Everyday model"
+revision = "e87f176479d0855a907a41277aca2f8ee7a09523"
+homepage = "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF"
+licence = "Apache-2.0"
+licence_url = "https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/LICENSE"
+attribution = "Qwen3.5 by the Qwen team, Alibaba Cloud. GGUF conversion by Unsloth."
+default = true
+cleared = true
+decision = "licence report 2026-12-16"
+
+[[component.file]]
+url = "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf"
+sha256 = "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+size = 2740937888
+path = "models/everyday.gguf"
+
+[[component]]
+id = "qwen-deep"
+name = "Qwen3.5 9B (Q4_K_M)"
+purpose = "Deep model"
+revision = "3885219b6810b007914f3a7950a8d1b469d598a5"
+homepage = "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF"
+licence = "Apache-2.0"
+licence_url = "https://huggingface.co/Qwen/Qwen3.5-9B/blob/main/LICENSE"
+attribution = "Qwen3.5 by the Qwen team, Alibaba Cloud. GGUF conversion by Unsloth."
+default = true
+cleared = true
+decision = "licence report 2026-12-16"
+
+[[component.file]]
+url = "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf"
+sha256 = "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+size = 5680522464
+path = "models/deep.gguf"
+
+[[component]]
+id = "adi-everyday"
+name = "ADI Qwen3.5 4B GLM-5.2 general (Q4_K_M)"
+purpose = "Alternative Everyday model"
+revision = "596391bf15a4656047788215b24000144650e28f"
+homepage = "https://huggingface.co/AdvancedDataIntelligence/adi-qwen3.5-4b-glm5.2-general-GGUF"
+licence = "Apache-2.0"
+licence_url = "https://huggingface.co/AdvancedDataIntelligence/adi-qwen3.5-4b-glm5.2-general-GGUF"
+attribution = "Advanced Data Intelligence, based on Qwen3.5-4B"
+note = "Trained on answers written by GLM-5.2 to prompts from Dolly-15k (CC BY-SA 3.0). See THIRD_PARTY.md."
+default = false
+cleared = true
+decision = "licence report 2026-12-16"
+
+[[component.file]]
+url = "https://huggingface.co/AdvancedDataIntelligence/adi-qwen3.5-4b-glm5.2-general-GGUF/resolve/596391bf15a4656047788215b24000144650e28f/adi-qwen3.5-4b-glm5.2-general-q4_k_m.gguf"
+sha256 = "d1cf87186bdb71d43ea89266fc737a2991eb4fd00faba3e8f0aa099f8d732c76"
+size = 2708804064
+path = "models/adi-everyday.gguf"
+
+[[component]]
+id = "colibri"
+name = "Colibri"
+purpose = "Runs the ask-once models; llama.cpp takes over without it"
+revision = "v2.4.0 (3f367b9bd0b426db1856948c0df94219e1b1a0b7)"
+homepage = "https://github.com/JustVugg/colibri"
+licence = "Apache-2.0"
+licence_url = "https://github.com/JustVugg/colibri/blob/3f367b9bd0b426db1856948c0df94219e1b1a0b7/LICENSE"
+attribution = "Copyright 2026 Vincenzo Fornaro"
+default = true
+cleared = true
+decision = "licence report 2026-12-16"
+
+[[component.file]]
+url = "https://github.com/JustVugg/colibri/releases/download/v2.4.0/colibri-v2.4.0-linux-x86_64.tar.gz"
+sha256 = "0391c357e8100bdc45c31dfa90aca9968a8012fd359171c6fd174b49ce105a76"
+size = 18855381
+path = "colibri"
+unpack = "tar"
+strip = 0
+
+[[component.file]]
+url = "https://raw.githubusercontent.com/JustVugg/colibri/3f367b9bd0b426db1856948c0df94219e1b1a0b7/NOTICE"
+sha256 = "c8a3ae98b85c30294ac8adeea94360dc25264dea0786a3d1ab0b48a4bc31b001"
+size = 673
+path = "colibri/NOTICE"
+
+[[component.file]]
+url = "https://raw.githubusercontent.com/JustVugg/colibri/3f367b9bd0b426db1856948c0df94219e1b1a0b7/THIRD_PARTY_NOTICES.md"
+sha256 = "d7fa8b80993fb9265de3a3ee8e9b67c6d56ea0a2499458b88791181cfd982973"
+size = 4883
+path = "colibri/THIRD_PARTY_NOTICES.md"
+
+[[component]]
+id = "whisper"
+name = "Whisper base.en (sherpa-onnx export)"
+purpose = "Speech to text"
+revision = "59eea950fc76df2453efb57e6c0fd334548e8ffe"
+homepage = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base.en"
+licence = "MIT"
+licence_url = "https://github.com/openai/whisper/blob/main/LICENSE"
+attribution = "Copyright (c) 2022 OpenAI"
+note = "The licence is that of the original Whisper weights. The converted copy states none of its own."
+default = true
+cleared = true
+decision = "licence report 2026-12-16"
+
+[[component.file]]
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base.en/resolve/59eea950fc76df2453efb57e6c0fd334548e8ffe/base.en-encoder.int8.onnx"
+sha256 = "ef6b936f4c9b1d90a3b68634b60c4ed8576b26172b33c2535ec0e933c9edb823"
+size = 29120534
+path = "whisper/base.en-encoder.int8.onnx"
+
+[[component.file]]
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base.en/resolve/59eea950fc76df2453efb57e6c0fd334548e8ffe/base.en-decoder.int8.onnx"
+sha256 = "f7162ad6db2dbef16cfaeaa7f945b9d7dd9c1b8d472f6aca82f2273d185e4d41"
+size = 130669978
+path = "whisper/base.en-decoder.int8.onnx"
+
+[[component.file]]
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base.en/resolve/59eea950fc76df2453efb57e6c0fd334548e8ffe/base.en-tokens.txt"
+sha256 = "306cd27f03c1a714eca7108e03d66b7dc042abe8c258b44c199a7ed9838dd930"
+size = 835554
+path = "whisper/base.en-tokens.txt"
+
+[[component]]
+id = "silero-vad"
+name = "Silero VAD"
+purpose = "Detects when you speak and pause"
+revision = "sherpa-onnx asr-models release"
+homepage = "https://github.com/snakers4/silero-vad"
+licence = "MIT"
+licence_url = "https://github.com/snakers4/silero-vad/blob/master/LICENSE"
+attribution = "Copyright (c) 2020-present Silero Team"
+default = true
+cleared = true
+decision = "licence report 2026-12-16"
+
+[[component.file]]
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
+sha256 = "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+size = 643854
+path = "vad/silero_vad.onnx"
+
+[[component]]
+id = "speech-packages"
+name = "sherpa-onnx and NumPy"
+purpose = "Runs the speech models"
+revision = "sherpa-onnx 2.0.4, hashes in requirements-speech.txt"
+homepage = "https://github.com/k2-fsa/sherpa-onnx"
+licence = "Apache-2.0 and BSD-3-Clause"
+licence_url = "https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.4/LICENSE"
+attribution = "sherpa-onnx by the k2-fsa project. Copyright (c) 2005-2025, NumPy Developers."
+note = "NumPy is not in that report. Its BSD-3-Clause licence was read in its own repository: https://github.com/numpy/numpy/blob/v2.5.5/LICENSE.txt"
+default = true
+cleared = true
+decision = "licence report 2026-12-16"
+
+[[component]]
+id = "espeak-ng"
+name = "espeak-ng and espeak-ng-data"
+purpose = "Turns text into phonemes for the voices"
+revision = "1.52.0 (espeakng-loader 0.2.4)"
+homepage = "https://github.com/espeak-ng/espeak-ng"
+licence = "GPL-3.0"
+licence_url = "https://github.com/espeak-ng/espeak-ng/blob/1.52.0/COPYING"
+attribution = "espeak-ng by Jonathan Duddington, Reece H. Dunn and contributors. Packaged by espeakng-loader."
+note = "Source code: https://github.com/espeak-ng/espeak-ng/tree/1.52.0"
+default = true
+cleared = true
+decision = "licence report 2026-12-16"
+
+[[component.file]]
+url = "https://files.pythonhosted.org/packages/de/1e/25ec5ab07528c0fbb215a61800a38eca05c8a99445515a02d7fa5debcb32/espeakng_loader-0.2.4-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "08721baf27d13d461f6be6eed9a65277e70d68234ff484fd8b9897b222cdcb6d"
+size = 10078484
+path = "espeak-ng"
+unpack = "zip"
+strip = 1
+member = "espeakng_loader/"
+
+[[component.file]]
+url = "https://raw.githubusercontent.com/espeak-ng/espeak-ng/1.52.0/COPYING"
+sha256 = "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+size = 35147
+path = "espeak-ng/COPYING"
+
+[[component]]
+id = "voice-joe"
+name = "Piper voice en_US-joe-medium"
+purpose = "Joe voice"
+revision = "58a8b9408e89ae616f72cdef2df05ebce43aa58d"
+homepage = "https://github.com/OHF-Voice/voice-datasets"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+attribution = "Open Home Foundation voice datasets. Finetuned from the rdh voice (CC0)."
+default = true
+cleared = true
+decision = "licence report 2026-12-16"
+
+[[component.file]]
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_US/joe/medium/en_US-joe-medium.onnx"
+sha256 = "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2"
+size = 63221984
+path = "voices/en_US-joe-medium/en_US-joe-medium.onnx"
+
+[[component.file]]
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_US/joe/medium/en_US-joe-medium.onnx.json"
+sha256 = "9b91a652090ffa8a49e36569afa9acc8ead2b3a22a950e8e6ca11914f3e85d56"
+size = 6284
+path = "voices/en_US-joe-medium/en_US-joe-medium.onnx.json"
+
+[[component.file]]
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_US/joe/medium/MODEL_CARD"
+sha256 = "4b319248135916e8f5433ce7a9fe5271026b05cb598bab05807b22cb17fd129b"
+size = 423
+path = "voices/en_US-joe-medium/MODEL_CARD"
+
+[[component]]
+id = "voice-alba"
+name = "Piper voice en_GB-alba-medium"
+purpose = "Alba voice"
+revision = "58a8b9408e89ae616f72cdef2df05ebce43aa58d"
+homepage = "https://datashare.ed.ac.uk/handle/10283/3270"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "Alba speech corpus by Cassia Valentini-Botinhao and Junichi Yamagishi, University of Edinburgh, 2019, https://doi.org/10.7488/ds/2506. Base voice trained on the Hi-Fi Multi-Speaker English TTS Dataset by Evelina Bakhturina, Vitaly Lavrukhin, Boris Ginsburg and Yang Zhang, NVIDIA, 2021, https://www.openslr.org/109/. Both CC BY 4.0. Voice trained by the Piper project."
+default = true
+cleared = true
+decision = "licence report 2026-12-16"
+
+[[component.file]]
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_GB/alba/medium/en_GB-alba-medium.onnx"
+sha256 = "1f9da809b6da1ef4190bb5dd6cce4f4af803274539e9cf9e0693085150bac3d7"
+size = 63221984
+path = "voices/en_GB-alba-medium/en_GB-alba-medium.onnx"
+
+[[component.file]]
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_GB/alba/medium/en_GB-alba-medium.onnx.json"
+sha256 = "ed4b1f015a8aae5eb26d4bdeed7b712c660f5698a0dd954aa6df9c8be60b900b"
+size = 6295
+path = "voices/en_GB-alba-medium/en_GB-alba-medium.onnx.json"
+
+[[component.file]]
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_GB/alba/medium/MODEL_CARD"
+sha256 = "0190e1016a03c46c23f8e920f395a83fc82705ed1b49ba1ded185d7d8357dd6a"
+size = 501
+path = "voices/en_GB-alba-medium/MODEL_CARD"
+
+[[component]]
+id = "hermes-agent"
+name = "Hermes Agent"
+purpose = "The agent behind the Hermes tab"
+revision = "3158e0779add50282a6fa69e16e4eb2a26a9a623"
+homepage = "https://github.com/NousResearch/hermes-agent"
+licence = "MIT"
+licence_url = "https://github.com/NousResearch/hermes-agent/blob/3158e0779add50282a6fa69e16e4eb2a26a9a623/LICENSE"
+attribution = "Copyright (c) 2025 Nous Research"
+note = "Runs Hermes' own installer, pinned to this commit. It downloads uv, Python, Node.js, FFmpeg and Python packages (about 3 GB on disk), each under its own licence."
+default = true
+cleared = true
+decision = "licence report 2026-12-16"
+
+[[component.file]]
+url = "https://raw.githubusercontent.com/NousResearch/hermes-agent/3158e0779add50282a6fa69e16e4eb2a26a9a623/scripts/install.sh"
+sha256 = "834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39"
+size = 71922
+path = "hermes/install.sh"
