@@ -59,6 +59,7 @@ class AskOnceTest(Fixture):
         answer, (cmd,) = self.run_backend(auto, ["\x1b[1mColibri\n────────────\nTwo **moons**.\n".encode()])
         self.assertEqual(answer, "Two moons.")
         self.assertIn(str(self.data / "colibri/coli"), cmd)
+        self.assertNotIn("How many moons?", cmd, "the question must not show up in the process list")
 
     def test_auto_falls_back_to_llama(self):
         (self.data / "models/quick.colibri").mkdir()

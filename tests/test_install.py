@@ -138,6 +138,21 @@ class DownloadTest(unittest.TestCase):
         with self.assertRaises(install.InstallError):
             install.target(self.data, {"path": "../outside"})
 
+    def test_colibri_import_writes_only_its_own_folder(self):
+        settings = config.Config(data_dir=self.data.resolve())
+        model, bundle = settings.model_path("quick"), settings.model_path("quick").with_suffix(".colibri")
+        for path in (settings.colibri_dir / "coli", model):
+            path.parent.mkdir()
+            path.touch()
+        for code in (1, 0):
+            with mock.patch.object(install.sp, "run", return_value=mock.Mock(returncode=code)) as run:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    install.import_models(settings)
+            cmd = run.call_args.args[0]
+            writable = [cmd[i + 1] for i, word in enumerate(cmd) if word == "--bind"]
+            self.assertEqual(writable, [str(bundle)])
+            self.assertEqual(bundle.exists(), code == 0, "a failed import must not look finished")
+
     def test_selection(self):
         components = install.load_manifest()
 

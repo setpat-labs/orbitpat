@@ -55,13 +55,14 @@ class ColibriBackend:
         bundle = model.with_suffix(".colibri").resolve(strict=True)
         colibri = self.config.colibri_dir.resolve(strict=True)
         cmd = sandbox.command(
-            [colibri, bundle, model],
+            [colibri, bundle, model, WORKERS],
             environment={"COLI_PREFIX_STORE": "0"},
             threads=self.config.threads,
         )
-        cmd += [str(colibri / "coli"), "run", "--model", str(bundle), "--gpu", "none", "--ctx", "2048"]
-        cmd += ["--temp", str(temperature), "--no-think", "--ngen", "72", "--", question]
-        raw = processes.run(processes.low_priority(cmd), timeout=100)
+        cmd += ["/usr/bin/python3", str(WORKERS / "colibri_once.py"), str(colibri / "coli")]
+        cmd += ["--model", str(bundle), "--gpu", "none", "--ctx", "2048"]
+        cmd += ["--temp", str(temperature), "--no-think", "--ngen", "72"]
+        raw = processes.run(processes.low_priority(cmd), question.encode(), 100)
         return self.parse(raw.decode(errors="replace"))
 
 

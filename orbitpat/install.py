@@ -188,16 +188,27 @@ def install_hermes(settings, revision):
 
 
 def import_models(settings):
-    """Lets Colibri read the GGUF files. Runs in the sandbox, so without network."""
+    """Lets Colibri read the GGUF files. Runs in the sandbox and can write only its own new folder."""
     coli = settings.colibri_dir / "coli"
     if not coli.is_file():
         return
     for slot in (*config.TIERS, "creative"):
         model = settings.model_path(slot)
-        if model is None or not model.is_file() or model.with_suffix(".colibri").exists():
+        if model is None or not model.is_file():
             continue
-        box = sandbox.command([settings.colibri_dir], writable=[model.parent], threads=settings.threads)
-        if sp.run([*box, str(coli.resolve()), "import", str(model.resolve())]).returncode:
+        bundle = model.with_suffix(".colibri")
+        if bundle.exists():
+            continue
+        bundle.mkdir()
+        try:
+            box = sandbox.command([settings.colibri_dir, model], writable=[bundle], threads=settings.threads)
+            cmd = [*box, str(coli.resolve()), "import", str(model.resolve()), "--out", str(bundle.resolve())]
+            worked = sp.run(cmd).returncode == 0
+        except BaseException:
+            shutil.rmtree(bundle)
+            raise
+        if not worked:
+            shutil.rmtree(bundle)
             print(f"Colibri cannot read {model.name}. {APP_NAME} will use llama.cpp for it.")
 
 
