@@ -52,7 +52,7 @@ Then test it. Neither command needs a microphone:
 
 ## Use
 
-Start Orbitpat from the application menu, or with `~/.local/bin/orbitpat`.
+Start Orbitpat from the application menu, or with `~/.local/bin/orbitpat`. The [user guide](docs/guide.md) shows each feature with pictures.
 
 1. Choose **Check audio** the first time, to hear a test sentence and try the microphone.
 2. Hold **Hold to talk**, ask a question, and release.
