@@ -418,14 +418,35 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(app.cv.itemcget(app.left.title, "text"), "Tell me")
         for words, answer in (
             ("What do you know about me?", "You told me: your name is Ana; you like tea; you ski."),
-            ("Forget that.", "I forgot that you ski."),
             ("Forget that I like tea.", "I forgot that you like tea."),
-            ("Forget my dog.", "I have nothing like that in my notes about you."),
+            ("Forget my dog.", "I have nothing like that in my notes."),
+            ("Forget that I have a name.", "Do you mean: your name is Ana?"),
         ):
             self.ask(words)
-            self.assertEqual(app.response, answer)
-        self.assertEqual(lines, ["2026-12-17: My name is Ana"])
+            self.assertIn(answer, app.response)
+        self.assertEqual(lines, ["2026-12-17: My name is Ana", "2026-12-17: I ski"])
         self.assertEqual(self.asked, [], "no model is needed")
+
+    def test_forget_that_means_what_was_just_saved(self):
+        app, lines = self.app, ["2026-12-17: I am allergic to peanuts"]
+
+        def save(text):
+            app.notes.saved = f"2026-12-17 14:32 {text}"
+            lines.append(app.notes.saved)
+
+        app.notes.save, app.notes.facts = save, lambda: list(lines)
+        app.notes.unlearn = lambda gone: [lines.remove(line) for line in gone]
+        self.ask("Forget that.")
+        self.assertIn("What should I forget?", app.response)
+        self.ask("Remember that my locker is 42.")
+        self.ask("Forget that.")
+        self.assertEqual(app.response, "I forgot that your locker is 42.")
+        self.ask("Remember that my locker is 43.")
+        self.ask("What is the capital of China?")
+        self.ask("Forget that.")
+        self.assertIn("What should I forget?", app.response, "that was something else")
+        self.assertEqual(len(lines), 2)
+        self.assertIn("peanuts", lines[0])
 
     def test_notes_are_in_the_model_menu(self):
         app = self.app

@@ -16,15 +16,15 @@ class Wish:
 
 
 class Remember:
+    just_saved = that = ()  # The lines that the last exchange saved, and the same when the next one began.
+
     def wish(self):
         """What the words ask of the notes, if anything. Works in every tab, because no model is needed."""
         if not self.notes.on:
             return None
         note = note_in(self.words)
         if note:
-            return Wish(
-                "Save note", "Saving your note", lambda: self.notes.save(note) and "I saved that in today’s note."
-            )
+            return Wish("Save note", "Saving your note", lambda: self._save(note))
         kind, thing = facts.request(self.words) or ("", "")
         if kind == "tell":
             return Wish("Tell me", "Looking in your notes", lambda: facts.told(self.notes.facts()))
@@ -32,9 +32,26 @@ class Remember:
             return Wish("Forget it", "Looking in your notes", lambda: self._forget(thing))
         return None
 
+    def new_exchange(self):
+        """Only what was saved just before can be "that"."""
+        self.that, self.just_saved = self.just_saved, ()
+
+    def _save(self, note):
+        self.notes.save(note)
+        self.just_saved = (self.notes.saved,)
+        return "I saved that in today’s note."
+
     def _forget(self, thing):
-        line = facts.matching(self.notes.facts(), thing)
-        if not line:
-            return "I have nothing like that in my notes about you."
-        self.notes.unlearn([line])
-        return f"I forgot that {facts.spoken(line)}."
+        lines = self.notes.facts()
+        if thing:
+            gone, maybe = facts.choose(lines, thing)
+        else:
+            gone, maybe = [line for line in lines if line in self.that], []
+        if gone:
+            self.notes.unlearn(gone)
+            return facts.forgotten(gone)
+        if maybe:
+            return facts.which(maybe)
+        if thing:
+            return "I have nothing like that in my notes."
+        return "What should I forget? Say the whole sentence, for example: forget that I like tea."

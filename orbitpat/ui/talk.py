@@ -125,6 +125,7 @@ class Talk:
         turn = Turn(words, self.speaker_name(), self.source == "sample")
         self.turns.append(turn)
         self.start_reply()
+        self.new_exchange()
         wish = self.wish()
         if wish:
             self.turn_tier = None

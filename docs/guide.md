@@ -151,8 +151,9 @@ Notes are Markdown files in `~/Documents/Orbitpat Vault`. The **Model** menu sho
 
 The note `Orbitpat/About me.md` in your notes folder is for facts about you, one list entry each, such as "- My name is Ana".
 
-- "What do you know about me?" reads them to you.
-- "Forget that I'm vegetarian" removes the one you name. "Forget that" removes the newest one that starts with a date. Check the words, then choose **Forget it**.
+- "What do you know about me?" reads them to you, together with what you asked Orbit to remember about yourself.
+- "Forget that", right after "Remember that …", removes what was just saved.
+- "Forget that I'm vegetarian" removes the fact you name. Say the whole sentence. If Orbit is not sure which one you mean, it asks and removes nothing. Check the words, then choose **Forget it**.
 
 ## Wikipedia
 

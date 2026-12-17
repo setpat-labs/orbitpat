@@ -1,10 +1,13 @@
 """Facts about the user, in a note of their own: what "forget that" and similar requests mean, and the answers."""
 
 import re
+import textwrap
 
 NOTE = "About me"
 MOST_SPOKEN = 200  # Characters of facts in one spoken answer.
 
+MINE = re.compile(r"\b(?:i|my|we|our)\b", re.IGNORECASE)
+CLOCK = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d ")  # A line of a daily note.
 OPENING = r"(?:(?:and|but|so|well|oh|okay|ok|hey|hi|hello|please|then|because|orbit)\b[, ]*)*"
 # How questions, requests and things that are not so begin. Whisper does not always write the question mark.
 ASKING = re.compile(
@@ -29,7 +32,7 @@ QUESTION = re.compile(r"(?:what|when|where|who|why|how|which|is|are|can|could|do
 
 SMALL = frozenset(
     "a about an and am are at be been do does everything fact for have has i in is it its me my of on our s so "
-    "that the thing to was we were with".split()
+    "that the thing to we with".split()
 )
 NEGATIONS = frozenset("not no never none without cannot".split())
 YOU = {
@@ -56,8 +59,21 @@ def terms(text):
 
 
 def bare(line):
-    """A line of the note without its date."""
-    return re.sub(r"^\d{4}-\d\d-\d\d:?\s+", "", line)
+    """A line without its date and time."""
+    return re.sub(r"^\d{4}-\d\d-\d\d(?::| \d\d:\d\d)?\s+", "", line)
+
+
+def day(line):
+    """The date, or nothing for a line that the user wrote."""
+    return line[:10] if bare(line) != line else ""
+
+
+def subject(text):
+    """Who or what it is about: "i", or the word after "my", such as "sister". Otherwise nothing."""
+    first, _, rest = plain(text).lower().partition(" ")
+    if first.partition("'")[0] in ("i", "we"):
+        return "i"
+    return re.match(r"\w*", rest)[0].rstrip("s") if first in ("my", "our") else ""
 
 
 def request(words):
@@ -75,11 +91,21 @@ def request(words):
     return None
 
 
-def matching(lines, thing):
-    """The line to forget: the last one with a date, or the newest of those that mention the thing."""
-    wanted = terms(thing)
-    fits = [line for line in lines if (wanted <= terms(bare(line)) if thing else bare(line) != line)]
-    return fits[-1] if fits else ""
+def choose(lines, thing):
+    """(the lines that are clearly meant, those that may be meant). At least one of them is empty.
+
+    Nobody else's fact and never the opposite: "I like tea" does not mean "I don't like tea".
+    """
+    wanted, whose = terms(thing), subject(thing)
+    fits = [line for line in lines if wanted <= terms(bare(line)) and ("not" in wanted) == ("not" in terms(bare(line)))]
+    same = [line for line in fits if subject(bare(line)) == whose]
+    equal = [line for line in same if terms(bare(line)) == wanted]
+    if equal:
+        return equal, []
+    if whose == "i":
+        return [], fits  # A whole sentence, but not this one.
+    likely = same if whose else fits
+    return (likely, []) if len(likely) == 1 else ([], fits)
 
 
 def spoken(line):
@@ -91,6 +117,7 @@ def spoken(line):
 
 def told(lines):
     """What Orbit answers to "What do you know about me?" The newest facts count most."""
+    lines = [line for line in lines if CLOCK.match(line) is None or MINE.search(bare(line))]
     chosen = []
     for line in reversed(lines):
         if chosen and len("; ".join([*chosen, spoken(line)])) > MOST_SPOKEN:
@@ -99,4 +126,17 @@ def told(lines):
     if not chosen:
         return "I do not know anything about you yet."
     more = len(lines) - len(chosen)
-    return f"You told me: {'; '.join(chosen)}." + (f" The note “{NOTE}” has {more} more." if more else "")
+    return f"You told me: {'; '.join(chosen)}." + (f" Your vault has {more} more." if more else "")
+
+
+def forgotten(lines):
+    """What Orbit says after removing them."""
+    if all(MINE.search(bare(line)) for line in lines):
+        return f"I forgot that {'; '.join(dict.fromkeys(map(spoken, lines)))}."
+    return f"I removed this from your notes: {'; '.join(dict.fromkeys(map(bare, lines)))}."
+
+
+def which(lines):
+    """Asks which of the lines is meant."""
+    some = "; ".join(textwrap.shorten(spoken(line), 50, placeholder="…") for line in lines[-3:])
+    return f"I have not forgotten anything yet. Do you mean: {some}? Say “forget that” and then the whole sentence."

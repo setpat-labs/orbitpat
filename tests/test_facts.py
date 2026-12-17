@@ -3,6 +3,7 @@
 import os
 import sqlite3
 import unittest
+from unittest import mock
 
 from orbitpat.config import Config
 from orbitpat.notes import FOLDER, Notes, facts, worker
@@ -32,12 +33,37 @@ class RequestTest(unittest.TestCase):
             self.assertEqual(facts.request(words), asked, words)
 
     def test_which_line_to_forget(self):
-        lines = ["2026-12-16: I have a dog", "2026-12-17: My dogs are called Rex and Bo", "I like tea"]
-        self.assertEqual(facts.matching(lines, ""), lines[1], "lines without a date were written by hand")
-        self.assertEqual(facts.matching(lines, "my dog"), lines[1])
-        self.assertEqual(facts.matching(lines, "that I like tea"), lines[2])
-        self.assertEqual(facts.matching(lines, "I don't like tea"), "")
-        self.assertEqual(facts.matching([], ""), "")
+        for lines, thing, gone, maybe in (
+            # What the thing names, never the opposite and nobody else's.
+            (["I like coffee", "I don't like coffee"], "I like coffee", [0], []),
+            (["I like coffee", "I don't like coffee"], "I do not like coffee", [1], []),
+            (["I don't like coffee"], "I like coffee", [], []),
+            (["I live in Ghent", "My sister lives in Ghent"], "I live in Ghent", [0], []),
+            (["My sister lives in Ghent"], "I live in Ghent", [], [0]),
+            (["I have a son who has a dog"], "I have a dog", [], [0]),
+            (["My name is Ana", "My dog's name is Rex"], "my name", [0], []),
+            (["My dog's name is Rex"], "my name", [], [0]),
+            # Part of a sentence is enough when it can only mean one of them.
+            (["My sister Laura lives in Ghent", "I ski"], "my sister", [0], []),
+            (["I have a dog", "The dog is called Rex"], "the dog", [], [0, 1]),
+            (["the gate code is 7", "I ski"], "the gate code", [0], []),
+            (["I am allergic to nuts", "I am allergic to cats"], "I am allergic", [], [0, 1]),
+            (["I'm vegetarian", "I am a vegetarian"], "I'm vegetarian", [0, 1], []),
+            (["I was a nurse"], "I am a nurse", [], [0]),
+            ([], "my dog", [], []),
+        ):
+            lines = [f"2026-12-17: {line}" for line in lines]
+            with self.subTest(lines=lines, thing=thing):
+                self.assertEqual(facts.choose(lines, thing), ([lines[i] for i in gone], [lines[i] for i in maybe]))
+
+    def test_daily_notes_count_when_they_are_about_the_user(self):
+        lines = ["2026-12-16 14:32 I am vegetarian", "2026-12-17 09:00 call Ana", "2026-12-17: I ski"]
+        self.assertEqual(facts.told(lines), "You told me: you are vegetarian; you ski.")
+        self.assertEqual(facts.choose(lines, "I'm a vegetarian")[0], lines[:1])
+        self.assertEqual(facts.forgotten(lines[:1]), "I forgot that you are vegetarian.")
+        self.assertEqual(facts.forgotten(lines[1:2]), "I removed this from your notes: call Ana.")
+        self.assertEqual([facts.day(line) for line in [*lines, "I ski"]], ["2026-12-16", *["2026-12-17"] * 2, ""])
+        self.assertLessEqual(len(facts.which([f"2026-12-17: I like {'long ' * 30}words"] * 5)), 250)
 
     def test_spoken_answers(self):
         self.assertEqual(facts.spoken("2026-12-17: My name is Ana"), "your name is Ana")
@@ -75,6 +101,26 @@ class NoteTest(VaultFixture):
         self.assertEqual(index.find("What is my name?"), [], "the index forgets it too")
         self.assertEqual([p.name for p in path.parent.iterdir()], ["About me.md"])
 
+    def test_an_edit_during_the_removal_is_kept(self):
+        db = sqlite3.connect(self.home / "index.db")
+        self.addCleanup(db.close)
+        index = worker.Index(str(self.vault), FOLDER, db)
+        path = self.write(f"{FOLDER}/About me.md", "- I ski\n- I like tea\n")
+        sync, edits = os.fsync, ["- I ski\n- I like tea\n- I swim\n"]
+
+        def edit(handle):  # Obsidian saves while the copy is written.
+            sync(handle)
+            if edits:
+                path.write_text(edits.pop())
+
+        with mock.patch.object(worker.os, "fsync", edit):
+            index.drop("About me", ["I ski"])
+        self.assertEqual(path.read_text(), "- I like tea\n- I swim\n")
+        with mock.patch.object(worker.os, "fsync", lambda handle: path.write_text(path.read_text() + "more\n")):
+            self.assertRaises(OSError, index.drop, "About me", ["I swim"])
+        self.assertIn("- I swim\n", path.read_text())
+        self.assertEqual([p.name for p in path.parent.iterdir()], ["About me.md"])
+
     def test_in_the_sandbox(self):
         if not bubblewrap_works():
             if os.environ.get("REQUIRE_SANDBOX"):
@@ -90,3 +136,10 @@ class NoteTest(VaultFixture):
         notes.unlearn(lines[:1])
         self.assertEqual(notes.facts(), lines[1:])
         self.assertEqual(notes.find("What is my name?"), [])
+        notes.save("that I am  vegetarian")
+        self.write(f"{FOLDER}/2026-01-02.md", "- 10:00 my locker is 42\n- not saved by Orbitpat\n")
+        found = ["2026-01-02 10:00 my locker is 42", lines[1], notes.saved]
+        self.assertEqual(notes.facts(), found, "oldest first")
+        notes.unlearn([found[0], found[2]])
+        self.assertEqual(notes.facts(), lines[1:])
+        self.assertEqual((self.vault / FOLDER / "2026-01-02.md").read_text(), "- not saved by Orbitpat\n")
