@@ -30,7 +30,7 @@ class Reply:
 
         def make_clips():
             voice("", name)  # Loads it while the model thinks.
-            while (sentence := sentences.get()) is not None:
+            while (sentence := sentences.get()) is not None and self.sentences is sentences:
                 self.events.put((turn, "clip", voice(sentence, name)))
 
         self.work("voiced", make_clips)

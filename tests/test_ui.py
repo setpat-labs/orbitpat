@@ -2,6 +2,7 @@
 
 import gc
 import os
+import signal
 import subprocess as sp
 import tempfile
 import threading
@@ -10,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import SCREEN_NAME, config, context, processes, ui
+from orbitpat import SCREEN_NAME, audio, config, context, processes, ui
 from orbitpat.config import Config
 from orbitpat.skins import SKINS
 
@@ -304,7 +305,7 @@ class WindowTest(unittest.TestCase):
     def test_name_is_on_screen(self):
         self.assertTrue(self.app.root.title().startswith(SCREEN_NAME))
 
-    def stream(self, *pieces):
+    def stream(self, *pieces, gate=None):
         """Hermes writes the first piece, and each other one after a call to the function this returns."""
         app, more, self.said = self.app, threading.Semaphore(0), []
         self.addCleanup(more.release, 99)
@@ -322,6 +323,8 @@ class WindowTest(unittest.TestCase):
         def voice(text, name):
             if text:
                 self.said.append(text)
+                if gate:
+                    gate.wait(20)
             return clip(text.encode() * 2) if text else b""
 
         app.speech, app.hermes_reply, app.speech_engine.voice = True, reply, voice
@@ -417,6 +420,30 @@ class WindowTest(unittest.TestCase):
         self.wait_for(lambda: app.state == "done", "the text")
         self.assertEqual(app.response, "One. Two.")
         self.assertIn("Speech unavailable", self.text("topline"))
+
+    def test_a_stuck_player_does_not_lock_the_window(self):
+        app = self.app
+        go_on = self.stream("One. T", "wo.")
+        with mock.patch.object(audio, "LONGEST_CLIP", 0.5):
+            self.wait_for(lambda: self.sound(), "the first sentence")
+            app.player.process.send_signal(signal.SIGSTOP)
+            go_on()
+            self.wait_for(lambda: app.state == "done", "the end of the wait")
+        self.assertFalse(app.left.disabled or app.menu_button.disabled)
+        self.assertEqual(app.response, "One. Two.")
+
+    def test_after_a_stop_no_more_sentences_are_prepared(self):
+        app, gate = self.app, threading.Event()
+        self.addCleanup(gate.set)
+        self.stream("One. Two. Three.", gate=gate)
+        self.wait_for(lambda: self.said and not app.writing, "the first sentence")
+        app.hush()
+        gate.set()
+        deadline = time.monotonic() + 20
+        while not any(key == "voiced" for _, key, _ in list(app.events.queue)):  # The window must not take it.
+            self.assertLess(time.monotonic(), deadline, "the voice goes on")
+            time.sleep(0.005)
+        self.assertEqual(self.said, ["One."])
 
     def test_muted_speakers_get_no_sound_but_the_reply_is_kept(self):
         app = self.app

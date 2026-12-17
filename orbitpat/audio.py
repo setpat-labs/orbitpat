@@ -6,12 +6,14 @@ import os
 import queue
 import re
 import subprocess as sp
+import threading
 import wave
 
 from .processes import children, closing, run, start
 
 RATE = 16000
 FRAMES = 30  # Steps of envelope() per second.
+LONGEST_CLIP = 65  # Seconds. A player that needs longer for one is stuck.
 CAPTURE = ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", "--latency-msec=60"]
 NOISE_CAPTIONS = {
     "blankaudio", "silence", "noaudio", "inaudible", "nospeech",
@@ -54,7 +56,7 @@ def _open(wav):
 
 
 def play(wav):
-    run(*_open(wav), 65)
+    run(*_open(wav), LONGEST_CLIP)
 
 
 def join(wavs):
@@ -101,15 +103,23 @@ class Player:
                     self.process = start([*cmd, "--latency-msec=200"], stdin=sp.PIPE)
                 if self.stopped or closing.is_set():
                     raise RuntimeError("stopped")
-                self.process.stdin.write(samples)
-                self.process.stdin.flush()
+                self._limited(lambda pipe, samples=samples: (pipe.write(samples), pipe.flush()))
             if self.process:
-                self.process.stdin.close()
-                self.process.wait(65)
+                self._limited(lambda pipe: (pipe.close(), self.process.wait()))
             if self.stopped or self.process is None or self.process.returncode:
                 raise RuntimeError("the sound stopped")
         finally:
             self._close()
+
+    def _limited(self, action):
+        """Ends a player that is stuck, so that the window does not wait for it forever."""
+        limit = threading.Timer(LONGEST_CLIP, self.process.kill)
+        limit.daemon = True
+        limit.start()
+        try:
+            action(self.process.stdin)
+        finally:
+            limit.cancel()
 
     def _close(self):
         process = self.process

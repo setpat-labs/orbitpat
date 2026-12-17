@@ -7,6 +7,7 @@ import threading
 import time
 import unittest
 import wave
+from unittest import mock
 
 from orbitpat import audio, processes
 
@@ -61,6 +62,20 @@ class PlayerTest(unittest.TestCase):
         self.assertIsNotNone(self.error)
         self.assertIsNotNone(process.poll())
         self.assertEqual(self.sounds(), [b"1" * 400])
+
+    def test_a_player_that_is_stuck_is_given_up(self):
+        for waiting, rest in (("for room in the pipe", 500_000), ("for the end", 400)):
+            with self.subTest(waiting), mock.patch.object(audio, "LONGEST_CLIP", 0.3):
+                self.setUp()
+                self.player.add(clip(b"1" * 400))
+                self.wait_for_sound()
+                self.player.process.send_signal(signal.SIGSTOP)
+                self.player.add(clip(b"2" * rest))
+                self.player.finish()
+                self.thread.join(10)
+                self.assertFalse(self.thread.is_alive())
+                self.assertIsNotNone(self.error)
+                self.assertFalse(processes.children)
 
     def test_stop_before_the_first_clip(self):
         self.player.stop()
