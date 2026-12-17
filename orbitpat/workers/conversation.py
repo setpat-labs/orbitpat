@@ -1,7 +1,8 @@
 """Runs in the sandbox with Hermes' own Python. Keeps one model loaded between turns.
 
-Reads one JSON object per line, {"words": ..., "history": [...]}, and answers each with one
-line, {"answer": ...}. Hermes gets no tools, no memory store and no files: only these words.
+Reads one JSON object per line, {"words": ..., "history": [...]}. While the model writes, it prints
+{"part": ...} lines, and then {"answer": ...} with all of it. Hermes gets no tools, no memory store
+and no files: only these words.
 """
 
 import json
@@ -41,6 +42,15 @@ STYLE = (
 )
 
 
+def say(**message):
+    print(json.dumps(message), file=answers)
+
+
+def part(text):
+    if text:  # Hermes sends None between two replies.
+        say(part=text)
+
+
 def reply(words, history):
     agent = AIAgent(
         model=llama_server.ALIAS,
@@ -57,6 +67,7 @@ def reply(words, history):
         load_soul_identity=True,
         skip_background_review=True,
         save_trajectories=False,
+        stream_delta_callback=part,
     )
     if getattr(agent, "tools", None):
         raise RuntimeError("Hermes was started with tools")
@@ -69,6 +80,6 @@ try:
         answer = reply(request["words"], request["history"])
         if not answer or not answer.strip():
             raise RuntimeError("empty answer")
-        print(json.dumps({"answer": " ".join(answer.replace("**", "").split())}), file=answers)
+        say(answer=" ".join(answer.replace("**", "").split()))
 finally:
     server.kill()

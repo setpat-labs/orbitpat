@@ -1,4 +1,5 @@
-"""Measures each model on this device: loading, speed and a small fixed quiz. Saves the numbers.
+"""Measures each model on this device: loading, speed, the wait for a spoken answer, and a small fixed
+quiz. Saves the numbers.
 
 The quiz is too small to rank models that are close. It shows when a setting makes one clearly worse.
 """
@@ -8,8 +9,11 @@ import platform
 import re
 import statistics
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from . import __version__, config, models
+from .sentences import clean, cut
+from .speech import Speech
 
 # Question, and a pattern the lower-case answer must contain.
 QUIZ = (
@@ -38,15 +42,42 @@ def correct(answer, pattern):
     return bool(re.search(pattern, answer.strip().lower()))
 
 
-def measure(backend, slot):
+def ask_aloud(backend, slot, question, voice):
+    """(reply, seconds until it was complete, seconds until its first sentence was ready to play).
+
+    Like in the window, voice(sentence) already works while the model writes the rest.
+    """
+    began, draft, spoken = time.monotonic(), "", None
+
+    def speak(sentence):
+        voice(sentence)
+        return time.monotonic() - began
+
+    with ThreadPoolExecutor(max_workers=1) as speaker:
+
+        def on_part(text):
+            nonlocal draft, spoken
+            draft += text
+            if spoken is None and (ready := cut(clean(draft))):
+                spoken = speaker.submit(speak, ready[0])
+
+        reply = backend.details(slot, question, on_part=on_part)
+        total = time.monotonic() - began
+        if spoken is None and (ready := cut(clean(reply["answer"]), finished=True)):
+            spoken = speaker.submit(speak, ready[0])
+        return reply, total, spoken.result() if spoken else None
+
+
+def measure(backend, slot, voice):
     """Numbers for one model. The first answer, right after loading, counts only towards `first_answer`."""
     began = time.monotonic()
     load = backend.details(slot, "Say hello.")["load"]
-    first_answer, answers, waits, speeds, totals = time.monotonic() - began, [], [], [], []
+    first_answer, answers, waits, words, speeds, totals = time.monotonic() - began, [], [], [], [], []
     for question, pattern in QUIZ:
-        began = time.monotonic()
-        reply = backend.details(slot, question + STYLE)
-        totals.append(time.monotonic() - began)
+        reply, total, first_word = ask_aloud(backend, slot, question + STYLE, voice)
+        totals.append(total)
+        if first_word is not None:
+            words.append(first_word)
         timings = reply["timings"]
         waits.append(timings["prompt_ms"] / 1000)
         if timings["predicted_n"] > 4:  # One or two tokens are too few to time.
@@ -57,6 +88,7 @@ def measure(backend, slot):
         "load_seconds": round(load, 2),
         "first_answer_seconds": round(first_answer, 2),
         "first_token_seconds": round(statistics.median(waits), 2),
+        "first_word_seconds": round(statistics.median(words), 2) if words else None,
         "tokens_per_second": round(statistics.median(speeds), 1) if speeds else None,
         "answer_seconds": round(statistics.median(totals), 2),
         "correct": sum(a["correct"] for a in answers),
@@ -66,24 +98,27 @@ def measure(backend, slot):
 
 
 def run(settings, show=print):
-    backend = models.LlamaBackend(settings)
+    backend, speech, name = models.LlamaBackend(settings), Speech(settings), settings.installed_voices()[0]
     place = f"graphics chip, {settings.gpu_layers} layers" if settings.gpu else "processor only"
     show(f"Running on the {place}, {settings.threads} threads. This takes a few minutes.")
-    show(f"{'Model':<22}{'load':>8}{'1st token':>11}{'tokens/s':>10}{'answer':>9}{'correct':>9}")
+    show(f"{'Model':<22}{'load':>8}{'1st token':>11}{'tokens/s':>10}{'answer':>9}{'1st word':>10}{'correct':>9}")
     results = {}
     try:
         for slot in config.TIERS:
             if not settings.model_path(slot).is_file():
                 show(f"{slot:<22}not installed")
                 continue
-            r = results[slot] = measure(backend, slot)
+            speech.voice("", name)  # Loads it.
+            r = results[slot] = measure(backend, slot, lambda text: speech.voice(text, name))
             show(
                 f"{slot + ' ' + settings.label(slot):<22}{r['load_seconds']:>6.1f} s{r['first_token_seconds']:>9.2f} s"
                 f"{r['tokens_per_second'] or 0:>10.1f}{r['answer_seconds']:>7.1f} s"
+                f"{r['first_word_seconds'] or 0:>8.1f} s"
                 f"{r['correct']:>6}/{r['questions']}"
             )
     finally:
         backend.stop()
+        speech.stop()
     if not results:
         raise RuntimeError("no model is installed")
     report = {

@@ -3,6 +3,8 @@
 import contextlib
 import io
 import json
+import shutil
+import socket
 import subprocess as sp
 import sys
 import tempfile
@@ -30,7 +32,10 @@ class AIAgent:
     tools = None
     def __init__(self, **options):
         self.own = options.get("load_soul_identity")
+        self.part = options.get("stream_delta_callback")
     def run_conversation(self, words, conversation_history):
+        for text in ("You ", None, "are"):
+            self.part(text)
         path = os.path.join(os.environ["HERMES_HOME"], "SOUL.md")
         return {"final_response": open(path).read() if self.own else "what's verified, and what's left"}
 """
@@ -134,6 +139,69 @@ class AskOnceTest(Fixture):
         backend, _ = self.llama('import json; input(); print(json.dumps({"answer": " ** ** "}))')
         with self.assertRaises(RuntimeError):
             backend.ask("quick", "Hello")
+
+
+# Writes an answer piece by piece, the way llama.cpp does.
+STREAM = """
+import http.server, json, threading
+URL = "http://127.0.0.1:{port}"
+def piece(text, **more):
+    return ("data: " + json.dumps({{"choices": [{{"delta": {{"content": text}}}}], **more}}) + "\\n\\n").encode()
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        assert json.loads(self.rfile.read(int(self.headers["Content-Length"])))["stream"]
+        self.send_response(200)
+        self.end_headers()
+        for block in (piece(None), piece("Two "), piece("moons."), piece("", timings={{"predicted_n": 2}})):
+            self.wfile.write(block)
+        self.wfile.write(b"data: [DONE]\\n\\n")
+    def log_message(self, *arguments):
+        pass
+class Server(http.server.HTTPServer):
+    kill = http.server.HTTPServer.shutdown
+def start(*arguments):
+    server = Server(("127.0.0.1", {port}), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+"""
+
+
+class PartsTest(Fixture):
+    def test_a_single_model_gives_its_text_while_it_writes(self):
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        shutil.copy(speech.WORKERS / "ask_once.py", self.data)
+        (self.data / "llama_server.py").write_text(STREAM.format(port=port))
+        (self.data / "llama/llama-server").touch()
+        backend = models.backend(self.config)
+        command = [sys.executable, str(self.data / "ask_once.py"), "llama", "model", "4", "0"]
+        backend.llama.command = lambda slot: command
+        self.addCleanup(backend.llama.stop)
+        parts = []
+        self.assertEqual(backend.ask("quick", "How many moons?", 0.0, parts.append), "Two moons.")
+        self.assertEqual(parts, ["Two ", "moons."])
+        self.assertEqual(backend.llama.details("quick", "Again?")["timings"], {"predicted_n": 2}, "parts are optional")
+
+    def test_parts_arrive_before_the_answer(self):
+        program = """
+import json
+input()
+print(json.dumps({"part": "One. "}), flush=True)
+input()
+print(json.dumps({"answer": "One. Two."}), flush=True)
+"""
+        hermes, parts = agent.Hermes(self.config), []
+        hermes.command = lambda tier: [sys.executable, "-c", program]
+        self.addCleanup(hermes.stop)
+
+        def on_part(text):
+            parts.append(text)
+            hermes.process.stdin.write(b"go on\n")  # Without it, there is no answer.
+            hermes.process.stdin.flush()
+
+        self.assertEqual(hermes.reply("Hello", [], "fast", on_part), "One. Two.")
+        self.assertEqual(parts, ["One. "])
 
 
 class VoiceTest(Fixture):
@@ -250,4 +318,6 @@ class HermesTest(Fixture):
         request = json.dumps({"words": "Look up Mount Everest", "history": []}).encode()
         result = sp.run(worker, input=request, capture_output=True, env={"HERMES_HOME": str(home)}, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("voice assistant", json.loads(result.stdout)["answer"])
+        *parts, answer = map(json.loads, result.stdout.splitlines())
+        self.assertIn("voice assistant", answer["answer"])
+        self.assertEqual(parts, [{"part": "You "}, {"part": "are"}])
