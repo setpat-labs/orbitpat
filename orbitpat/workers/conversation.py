@@ -8,7 +8,7 @@ import json
 import os
 import sys
 
-folder, model, threads, hermes_source = sys.argv[1:5]
+folder, model, threads, gpu_layers, hermes_source = sys.argv[1:6]
 sys.path[:0] = [hermes_source, os.path.dirname(os.path.abspath(__file__))]
 
 # This comes first: importing Hermes can restart this script in another Python, with the same
@@ -20,7 +20,11 @@ import llama_server  # noqa: E402
 # Keep the answer channel clean: anything Hermes prints goes to stderr instead.
 answers = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
 os.dup2(2, 1)
-server = llama_server.start(folder, model, threads, 65536)  # Hermes needs a 64K context window.
+# Hermes needs a 64K context window. Storing it in 8 bits saves up to a gigabyte of memory.
+COMPACT = ("--cache-type-k", "q8_0", "--cache-type-v", "q8_0")
+# Hermes names no temperature, and the server's own default of 0.8 is meant for creative text.
+FACTUAL = ("--temp", "0.2", "--top-p", "0.8", "--top-k", "20", "--min-p", "0")
+server = llama_server.start(folder, model, threads, 65536, gpu_layers, COMPACT + FACTUAL)
 
 STYLE = (
     "You are a voice assistant running entirely on this device. "

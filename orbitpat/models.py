@@ -1,14 +1,16 @@
 """Ask-once models: one question, one short answer, no memory.
 
-A backend is anything with ask(slot, question, temperature). The default, "auto", uses Colibri when
-it is installed and falls back to llama.cpp.
+A backend is anything with ask(slot, question, temperature). The default, "auto", uses llama.cpp,
+which stays loaded between questions, and falls back to Colibri, which loads the model every time.
 """
 
 import re
-import subprocess
 
 from . import processes, sandbox
 from .speech import WORKERS
+from .warm import WarmModel
+
+UNLOAD_AFTER = 300  # Seconds without a question until the model leaves memory.
 
 
 def tidy(text):
@@ -18,18 +20,29 @@ def tidy(text):
     return text
 
 
-class LlamaBackend:
+class LlamaBackend(WarmModel):
     def __init__(self, config):
+        super().__init__(UNLOAD_AFTER)
         self.config = config
 
+    def ready(self):
+        return (self.config.llama_dir / "llama-server").is_file()
+
+    def command(self, slot):
+        config = self.config
+        model = config.model_path(slot).resolve(strict=True)
+        llama = config.llama_dir.resolve(strict=True)
+        cmd = sandbox.command([llama, model, WORKERS], threads=config.threads, gpu=config.gpu)
+        cmd += ["/usr/bin/python3", "-u", str(WORKERS / "ask_once.py"), str(llama), str(model)]
+        return processes.low_priority([*cmd, str(config.threads), str(config.gpu_layers if config.gpu else 0)])
+
+    def details(self, slot, question, temperature=0.0):
+        """The whole reply: the answer, the seconds it took to load the model, and llama.cpp's timings."""
+        message = {"question": question, "temperature": temperature}
+        return self.request(slot, lambda: self.command(slot), message, 100)
+
     def ask(self, slot, question, temperature=0.0):
-        model = self.config.model_path(slot).resolve(strict=True)
-        llama = self.config.llama_dir.resolve(strict=True)
-        threads = self.config.threads
-        cmd = sandbox.command([llama, model, WORKERS], threads=threads)
-        cmd += ["/usr/bin/python3", str(WORKERS / "ask_once.py"), str(llama), str(model), str(threads)]
-        cmd += [str(temperature)]
-        return tidy(processes.run(processes.low_priority(cmd), question.encode(), 100).decode())
+        return tidy(self.details(slot, question, temperature)["answer"])
 
 
 class ColibriBackend:
@@ -72,13 +85,13 @@ class AutoBackend:
         self.llama = LlamaBackend(config)
 
     def ask(self, slot, question, temperature=0.0):
-        if self.colibri.ready(slot):
+        if self.llama.ready():
             try:
-                return self.colibri.ask(slot, question, temperature)
-            except (RuntimeError, OSError, subprocess.TimeoutExpired):
-                if processes.closing.is_set():
+                return self.llama.ask(slot, question, temperature)
+            except (RuntimeError, OSError):
+                if processes.closing.is_set() or not self.colibri.ready(slot):
                     raise
-        return self.llama.ask(slot, question, temperature)
+        return self.colibri.ask(slot, question, temperature)
 
 
 def backend(config):

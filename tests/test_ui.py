@@ -71,6 +71,16 @@ class WindowTest(unittest.TestCase):
         self.app.ask()
         self.wait_for(lambda: self.app.state == "done", "the reply")
 
+    def test_auto_skips_the_smallest_model_on_the_graphics_chip(self):
+        for name in ("models/everyday.gguf", "llama-vulkan/llama-server"):
+            (self.data / name).parent.mkdir()
+            (self.data / name).touch()
+        self.ask("What is the capital of China?")
+        self.app.clear()
+        self.app.set_policy("fast")
+        self.ask("What is the capital of China?")
+        self.assertEqual([tier for _, _, tier in self.asked], ["balanced", "fast"], "a manual choice is kept")
+
     def test_eleven_hermes_turns(self):
         app = self.app
         for i, (tier, words) in enumerate(TURNS):

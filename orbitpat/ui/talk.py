@@ -130,6 +130,9 @@ class Talk:
         tier, reason = pick_tier(words, self.history, self.last_tier, self.policy)
         if self.policy == "auto" and not self._has_model(tier) and self._has_model("balanced"):
             tier, reason = "balanced", "Selected model unavailable"
+        if self.policy == "auto" and tier == "fast" and self.config.gpu and self._has_model("balanced"):
+            # There it answers in under two seconds, is right far more often, and needs no reload.
+            tier, reason = "balanced", "Fast enough on the graphics chip"
         self.turn_tier, self.route_reason = tier, reason
         recent = list(self.history)
         processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")

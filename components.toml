@@ -28,6 +28,28 @@ unpack = "tar"
 strip = 1
 
 [[component]]
+id = "llama-vulkan"
+name = "llama.cpp for Vulkan"
+purpose = "Runs the language models on the graphics chip"
+revision = "b13361"
+homepage = "https://github.com/ggml-org/llama.cpp"
+licence = "MIT"
+licence_url = "https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE"
+attribution = "Copyright (c) 2023-2026 The ggml authors"
+note = "The same program and version as llama-cpp, built with Vulkan. It is used as soon as it is installed."
+default = false
+cleared = false
+decision = "open"
+
+[[component.file]]
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b13361/llama-b13361-bin-ubuntu-vulkan-x64.tar.gz"
+sha256 = "8a5ea845a3630203d1e0c5fe492b6e31b148a267374456106e0b6dcfe0259274"
+size = 28895798
+path = "llama-vulkan"
+unpack = "tar"
+strip = 1
+
+[[component]]
 id = "qwen-quick"
 name = "Qwen3.5 0.8B (Q4_K_M)"
 purpose = "Quick model"
@@ -107,7 +129,7 @@ path = "models/adi-everyday.gguf"
 [[component]]
 id = "colibri"
 name = "Colibri"
-purpose = "Runs the ask-once models; llama.cpp takes over without it"
+purpose = "Fallback for the ask-once models when llama.cpp fails"
 revision = "v2.4.0 (3f367b9bd0b426db1856948c0df94219e1b1a0b7)"
 homepage = "https://github.com/JustVugg/colibri"
 licence = "Apache-2.0"

@@ -1,5 +1,7 @@
 """Ask-once backends and the Hermes process, with small stand-ins for the real programs."""
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -9,6 +11,7 @@ from unittest import mock
 
 from orbitpat import agent, models, processes
 from orbitpat.config import Config
+from orbitpat.workers import llama_server
 
 # Answers like the real worker: one JSON line per request, plus noise that must be ignored.
 ECHO = """
@@ -39,37 +42,107 @@ class Fixture(unittest.TestCase):
 
 
 class AskOnceTest(Fixture):
-    def run_backend(self, backend, outputs):
-        """Feeds outputs to the backend. Returns its answer and the commands it ran."""
-        with mock.patch.object(processes, "run", side_effect=outputs) as run:
-            answer = backend.ask("quick", "How many moons?")
-        return answer, [call.args[0] for call in run.call_args_list]
+    def llama(self, program=ECHO, kind=models.LlamaBackend):
+        """A backend whose llama.cpp process is a stand-in, started with the model's name."""
+        (self.data / "llama/llama-server").touch()
+        backend = kind(self.config)
+        llama = getattr(backend, "llama", backend)
+        llama.command = lambda slot: [sys.executable, "-c", program, slot]
+        self.addCleanup(llama.stop)
+        return backend, llama
 
-    def test_llama(self):
-        answer, (cmd,) = self.run_backend(models.backend(Config(self.data, "llama")), [b"**Two**\n moons."])
-        self.assertEqual(answer, "Two moons.")
+    def test_llama_command(self):
+        cmd = models.LlamaBackend(self.config).command("quick")
         self.assertIn(str(self.data / "models/quick.gguf"), cmd)
-        self.assertNotIn("How many moons?", cmd, "the question must not show up in the process list")
+        self.assertEqual(cmd[-2:], ["4", "0"], "threads, and no layers on the graphics chip")
+        self.assertNotIn("--dev-bind", cmd)
+        (self.data / "llama-vulkan").mkdir()
+        (self.data / "llama-vulkan/llama-server").touch()
+        cmd = models.LlamaBackend(self.config).command("quick")
+        self.assertIn(str(self.data / "llama-vulkan"), cmd)
+        self.assertEqual(cmd[-1], "99")
 
-    def test_auto_uses_colibri_once_a_model_is_imported(self):
-        auto = models.backend(self.config)
-        _, (cmd,) = self.run_backend(auto, [b"Two"])
-        self.assertIn(str(self.data / "llama"), cmd)
-        (self.data / "models/quick.colibri").mkdir()
-        answer, (cmd,) = self.run_backend(auto, ["\x1b[1mColibri\n────────────\nTwo **moons**.\n".encode()])
-        self.assertEqual(answer, "Two moons.")
-        self.assertIn(str(self.data / "colibri/coli"), cmd)
-        self.assertNotIn("How many moons?", cmd, "the question must not show up in the process list")
+    def test_the_model_stays_loaded_between_questions(self):
+        backend, llama = self.llama()
+        self.assertEqual(
+            backend.ask("quick", "How  many **moons**?"),
+            'quick {"question": "How many moons?", "temperature": 0.0}',
+        )
+        first = llama.process
+        backend.ask("quick", "And Venus?")
+        self.assertIs(llama.process, first)
+        backend.ask("deep", "And Venus?")
+        self.assertIsNot(llama.process, first)
+        self.assertEqual(processes.children, {llama.process}, "only one model is loaded at a time")
 
-    def test_auto_falls_back_to_llama(self):
+    def test_an_unused_model_leaves_memory(self):
+        backend, llama = self.llama()
+        llama.unload_after = 0.05
+        backend.ask("quick", "Hello")
+        llama.timer.join(10)
+        self.assertIsNone(llama.process)
+        self.assertFalse(processes.children)
+        self.assertTrue(backend.ask("quick", "Hello").startswith("quick"), "the next question loads it again")
+
+    def test_hermes_and_a_single_model_share_the_memory(self):
+        backend, llama = self.llama()
+        hermes = agent.Hermes(self.config)
+        hermes.command = lambda tier: [sys.executable, "-c", ECHO, tier]
+        self.addCleanup(hermes.stop)
+        hermes.reply("Hello", [], "deep")
+        backend.ask("quick", "Hello")
+        self.assertIsNone(hermes.process)
+        hermes.reply("Hello", [], "deep")
+        self.assertIsNone(llama.process)
+        self.assertEqual(processes.children, {hermes.process})
+
+    def test_auto_falls_back_to_colibri(self):
+        auto, _ = self.llama("input()", models.AutoBackend)
+        with self.assertRaises(RuntimeError):
+            auto.ask("quick", "How many moons?")
         (self.data / "models/quick.colibri").mkdir()
-        for failure in (RuntimeError("exit 1"), b"no separator"):
-            answer, commands = self.run_backend(models.backend(self.config), [failure, b"Two"])
-            self.assertEqual((answer, len(commands)), ("Two", 2))
+        output = "\x1b[1mColibri\n────────────\nTwo **moons**.\n".encode()
+        for broken in (True, False):
+            with mock.patch.object(processes, "run", return_value=output) as run:
+                self.assertEqual(auto.ask("quick", "How many moons?"), "Two moons.")
+            cmd = run.call_args.args[0]
+            self.assertIn(str(self.data / "colibri/coli"), cmd)
+            self.assertNotIn("How many moons?", cmd, "the question must not show up in the process list")
+            if broken:
+                (self.data / "llama/llama-server").unlink()  # The same when it is not installed at all.
 
     def test_empty_answers_are_errors(self):
+        backend, _ = self.llama('import json; input(); print(json.dumps({"answer": " ** ** "}))')
         with self.assertRaises(RuntimeError):
-            self.run_backend(models.LlamaBackend(self.config), [b" ** ** \n"])
+            backend.ask("quick", "Hello")
+
+
+# Stands in for llama.cpp: does not start with layers on the graphics chip, and says it is healthy otherwise.
+SERVER = """#!{python}
+import http.server, sys
+if sys.argv[sys.argv.index("-ngl") + 1] != "0":
+    sys.exit(1)
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+    def log_message(self, *arguments):
+        pass
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])), Handler).serve_forever()
+"""
+
+
+class ServerTest(Fixture):
+    def test_without_a_usable_graphics_chip_the_processor_takes_over(self):
+        program = self.data / "llama/llama-server"
+        program.write_text(SERVER.format(python=sys.executable))
+        program.chmod(0o755)
+        with contextlib.redirect_stderr(io.StringIO()) as messages:
+            server = llama_server.start(str(program.parent), "model", 4, 2048, "99", ("--temp", "0.2"))
+        server.kill()
+        server.wait()
+        self.assertIn("using the processor", messages.getvalue())
+        self.assertEqual(server.args[-4:], ["--temp", "0.2", "--device", "none"])
 
 
 class HermesTest(Fixture):

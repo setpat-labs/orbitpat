@@ -45,11 +45,26 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(settings.data_dir, self.home / "elsewhere")
         self.assertIsNone(settings.model_path("creative"))
 
+    def test_the_graphics_chip_needs_the_vulkan_build(self):
+        settings = config.load()
+        self.assertFalse(settings.gpu)
+        self.assertEqual(settings.llama_dir, settings.data_dir / "llama")
+        program = settings.data_dir / "llama-vulkan/llama-server"
+        program.parent.mkdir(parents=True)
+        program.touch()
+        self.assertTrue(settings.gpu)
+        self.assertEqual(settings.llama_dir, program.parent)
+        with mock.patch.dict(os.environ, {ENV_PREFIX + "GPU_LAYERS": "0"}):
+            settings = config.load()
+        self.assertFalse(settings.gpu)
+        self.assertEqual(settings.llama_dir, settings.data_dir / "llama")
+
     def test_mistakes_are_reported(self):
         for text in (
             "thread = 4",
             'threads = "many"',
             "threads = 0",
+            "gpu_layers = -1",
             'backend = "cloud"',
             'voice = "nobody"',
             'data_dir = "relative"',

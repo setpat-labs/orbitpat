@@ -51,6 +51,22 @@ class SandboxTest(unittest.TestCase):
         self.assertLess(cover, reveal, "a folder must be covered before its parts are shown")
         self.assertEqual(cmd[cmd.index("OMP_NUM_THREADS") + 1], "3")
 
+    def test_the_graphics_chip_comes_without_the_screen(self):
+        device = self.folder / "sys/devices/pci0/gpu"
+        for folder in ("dev/dri", "sys/class/drm/renderD128", "sys/dev/char"):
+            (self.folder / folder).mkdir(parents=True)
+        device.mkdir(parents=True)
+        (self.folder / "sys/class/drm/renderD128/device").symlink_to(device)
+        self.assertEqual(sandbox.gpu_mounts(self.folder), [], "no chip, nothing to show")
+        for node in ("renderD128", "card0"):
+            (self.folder / "dev/dri" / node).touch()
+        cmd = sandbox.gpu_mounts(self.folder)
+        self.assertEqual(
+            [cmd[i + 1] for i, w in enumerate(cmd) if w == "--dev-bind"], [f"{self.folder}/dev/dri/renderD128"]
+        )
+        shown = [cmd[i + 1] for i, word in enumerate(cmd) if word == "--ro-bind"]
+        self.assertEqual(shown, [str(device), f"{self.folder}/sys/dev/char"])
+
     def test_missing_files_stop_the_launch(self):
         with self.assertRaises(FileNotFoundError):
             sandbox.command([self.folder / "missing"])

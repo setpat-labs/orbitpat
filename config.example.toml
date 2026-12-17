@@ -5,7 +5,10 @@
 # threads = 4                            # ORBITPAT_THREADS
 # voice = "joe"                          # ORBITPAT_VOICE: joe or alba
 
-# Runs the ask-once models. "auto" uses Colibri when it is installed and llama.cpp otherwise.
+# Model layers on the graphics chip. Needs ./install.sh --with llama-vulkan; 0 uses only the processor.
+# gpu_layers = 99                        # ORBITPAT_GPU_LAYERS: 99 means all of them
+
+# Runs the ask-once models. "auto" uses llama.cpp and falls back to Colibri if that fails.
 # backend = "auto"                       # ORBITPAT_BACKEND: auto, colibri or llama
 
 # GGUF files. A plain name is looked up in <data_dir>/models.

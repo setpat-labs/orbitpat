@@ -45,6 +45,7 @@ class Config:
     data_dir: Path = field(default_factory=default_data_dir)
     backend: str = "auto"
     threads: int = 4
+    gpu_layers: int = 99
     voice: str = "joe"
     models: dict = field(default_factory=dict)
     labels: dict = field(default_factory=dict)
@@ -74,8 +75,13 @@ class Config:
         return self.data_dir / "espeak-ng"
 
     @property
+    def gpu(self):
+        """True when the optional Vulkan build is installed and gpu_layers does not switch it off."""
+        return self.gpu_layers > 0 and (self.data_dir / "llama-vulkan/llama-server").is_file()
+
+    @property
     def llama_dir(self):
-        return self.data_dir / "llama"
+        return self.data_dir / ("llama-vulkan" if self.gpu else "llama")
 
     @property
     def colibri_dir(self):
@@ -111,7 +117,7 @@ def load(environ=None):
     path = Path(chosen).expanduser() if chosen else default_config_file()
     data = _read_file(path, required=bool(chosen))
 
-    unknown = set(data) - {"data_dir", "backend", "threads", "voice", "models", "labels"}
+    unknown = set(data) - {"data_dir", "backend", "threads", "gpu_layers", "voice", "models", "labels"}
     if unknown:
         raise ConfigError(f"{path}: unknown setting {', '.join(sorted(unknown))}")
     slots = (*TIERS, "creative")
@@ -122,7 +128,7 @@ def load(environ=None):
         if not all(isinstance(value, str) for value in values.values()):
             raise ConfigError(f"{path}: values in [{table}] must be text")
 
-    for key in ("data_dir", "backend", "threads", "voice"):
+    for key in ("data_dir", "backend", "threads", "gpu_layers", "voice"):
         if env.get(ENV_PREFIX + key.upper()):
             data[key] = env[ENV_PREFIX + key.upper()]
     for slot in slots:
@@ -134,12 +140,13 @@ def load(environ=None):
         data["data_dir"] = Path(str(data["data_dir"])).expanduser()
         if not data["data_dir"].is_absolute():
             raise ConfigError("data_dir must be an absolute path")
-    try:
-        data["threads"] = int(data.get("threads", 4))
-    except (TypeError, ValueError):
-        raise ConfigError("threads must be a number") from None
-    if not 1 <= data["threads"] <= 256:
-        raise ConfigError("threads must be between 1 and 256")
+    for key, default, lowest, highest in (("threads", 4, 1, 256), ("gpu_layers", 99, 0, 999)):
+        try:
+            data[key] = int(data.get(key, default))
+        except (TypeError, ValueError):
+            raise ConfigError(f"{key} must be a number") from None
+        if not lowest <= data[key] <= highest:
+            raise ConfigError(f"{key} must be between {lowest} and {highest}")
     if data.get("backend", "auto") not in BACKENDS:
         raise ConfigError(f"backend must be one of {', '.join(BACKENDS)}")
     if data.get("voice", "joe") not in VOICES:

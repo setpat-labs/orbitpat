@@ -24,8 +24,22 @@ def _system_mounts():
     return cmd
 
 
-def command(paths, *, writable=(), tmpfs=(), environment=None, threads=4):
+def gpu_mounts(root=Path("/")):
+    """What Vulkan needs: render nodes, which compute but cannot control the screen, and their description."""
+    cmd = []
+    for node in sorted((root / "dev/dri").glob("renderD*")):
+        cmd += ["--dev-bind", str(node), str(node)]
+        device = (root / "sys/class/drm" / node.name / "device").resolve()
+        if device.is_dir():
+            cmd += ["--ro-bind", str(device), str(device)]
+    links = root / "sys/dev/char"
+    return cmd + ["--ro-bind", str(links), str(links)] if cmd and links.is_dir() else cmd
+
+
+def command(paths, *, writable=(), tmpfs=(), environment=None, threads=4, gpu=False):
     """bwrap arguments that expose only `paths`, read-only, and `writable` (the installer needs one).
+
+    `gpu` adds the graphics chip, for a model that runs on it.
 
     Each path is mounted at its own location. Parents are mounted first, so `tmpfs` can cover a
     folder with an empty one while `paths` shows selected items below it again.
@@ -35,6 +49,8 @@ def command(paths, *, writable=(), tmpfs=(), environment=None, threads=4):
     mounts += [(str(Path(p).resolve(strict=True)), "--bind") for p in writable]
     cmd = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", *_system_mounts()]
     cmd += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+    if gpu:
+        cmd += gpu_mounts()
     for path, kind in sorted(mounts, key=lambda item: (item[0].count("/"), item[0])):
         cmd += [kind, path] if kind == "--tmpfs" else [kind, path, path]
     variables = {
