@@ -44,8 +44,12 @@ class Chat:
     def draw(self, items):
         if items == self.items:
             return  # Keeps the place of someone who is reading back.
-        self.items = items
         view, y = self.view, GAP
+        # An answer that grows does not pull back someone who is reading further up.
+        old = self.items or [("",)]
+        grows = old[:-1] == items[:-1] and old[-1][0] == items[-1][0] == "orbit"
+        place = view.canvasy(0) if grows and view.yview()[1] < 1 else None
+        self.items = items
         view.delete("all")
         if len(items) == 1 and items[0][0] == "notice":
             y = self._welcome(*items[0][1:])
@@ -54,6 +58,8 @@ class Chat:
                 y = getattr(self, "_" + kind)(y, *parts) + GAP
         view.config(scrollregion=(0, 0, self.w, max(y, self.h)))
         view.yview_moveto(1)
+        if place is not None:
+            view.yview_scroll(round(place - view.canvasy(0)), "units")
         self._fade()
 
     def _text(self, x, y, text, size, colour, bold=False, anchor="nw", width=0, **options):

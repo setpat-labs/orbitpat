@@ -45,12 +45,13 @@ class HandsFree:
         if not self.auto:
             return
         self.auto = False
-        self.turn += 1
+        writing = self.writing
+        self.hush()
         if self.auto_handle is not None:
             self.root.after_cancel(self.auto_handle)
             self.auto_handle = None
         # Keep the loaded model, unless it is busy with an answer nobody wants any more.
-        model = None if self.state == "thinking" else self.hermes.process
+        model = None if writing else self.hermes.process
         processes.kill_all(keep=(model, self.speech_engine.speaker.process))
         self.mic_level = 0.0
         self.source = self.words = ""

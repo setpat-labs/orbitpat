@@ -3,13 +3,17 @@
 import array
 import io
 import os
+import queue
 import re
 import subprocess as sp
+import threading
 import wave
 
-from .processes import run
+from .processes import children, closing, run, start
 
 RATE = 16000
+FRAMES = 30  # Steps of envelope() per second.
+LONGEST_CLIP = 65  # Seconds. A player that needs longer for one is stuck.
 CAPTURE = ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", "--latency-msec=60"]
 NOISE_CAPTIONS = {
     "blankaudio", "silence", "noaudio", "inaudible", "nospeech",
@@ -42,12 +46,93 @@ def muted():
         return True
 
 
-def play(wav):
+def _open(wav):
+    """The command that plays this clip, and its samples."""
     with wave.open(io.BytesIO(wav), "rb") as w:
         if w.getnchannels() != 1 or w.getsampwidth() != 2:
             raise ValueError("expected 16-bit mono speech")
         cmd = ["paplay", "--raw", "--format=s16le", "--channels=1", f"--rate={w.getframerate()}"]
-        run(cmd, w.readframes(w.getnframes()), 65)
+        return cmd, w.readframes(w.getnframes())
+
+
+def play(wav):
+    run(*_open(wav), LONGEST_CLIP)
+
+
+def join(wavs):
+    """One clip of several from the same voice."""
+    out = io.BytesIO()
+    with wave.open(out, "wb") as joined:
+        for i, wav in enumerate(wavs):
+            with wave.open(io.BytesIO(wav), "rb") as w:
+                if i == 0:
+                    joined.setparams(w.getparams())
+                joined.writeframes(w.readframes(w.getnframes()))
+    return out.getvalue()
+
+
+class Player:
+    """Plays clips in order while more are being made, all in one stream: no gaps and no overlaps."""
+
+    def __init__(self):
+        self.clips = queue.Queue()
+        self.process = None
+        self.stopped = False
+
+    def add(self, wav):
+        self.clips.put(wav)
+
+    def finish(self):
+        """No more clips will come."""
+        self.clips.put(None)
+
+    def stop(self):
+        """Silence at once. run() then raises an error."""
+        self.stopped = True
+        self.finish()
+        if self.process:
+            self.process.kill()
+
+    def run(self):
+        """Returns when every clip has been heard."""
+        try:
+            while (wav := self.clips.get()) is not None:
+                cmd, samples = _open(wav)
+                if self.process is None:
+                    # A small buffer, so that a short first sentence does not wait for the next one.
+                    self.process = start([*cmd, "--latency-msec=200"], stdin=sp.PIPE)
+                if self.stopped or closing.is_set():
+                    raise RuntimeError("stopped")
+                self._limited(lambda pipe, samples=samples: (pipe.write(samples), pipe.flush()))
+            if self.process:
+                self._limited(lambda pipe: (pipe.close(), self.process.wait()))
+            if self.stopped or self.process is None or self.process.returncode:
+                raise RuntimeError("the sound stopped")
+        finally:
+            self._close()
+
+    def _limited(self, action):
+        """Ends a player that is stuck, so that the window does not wait for it forever."""
+        limit = threading.Timer(LONGEST_CLIP, self.process.kill)
+        limit.daemon = True
+        limit.start()
+        try:
+            action(self.process.stdin)
+        finally:
+            limit.cancel()
+
+    def _close(self):
+        process = self.process
+        if process is None:
+            return
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        children.discard(process)
+        try:
+            process.stdin.close()
+        except OSError:
+            pass  # Samples that a stopped player did not take.
 
 
 def to_pcm(wav):
@@ -61,7 +146,7 @@ def envelope(wav):
     with wave.open(io.BytesIO(wav), "rb") as f:
         rate = f.getframerate()
         raw = array.array("h", f.readframes(f.getnframes()))
-    step = round(rate / 30)
+    step = round(rate / FRAMES)
 
     def energy(block):
         return min(1.0, (sum(float(v) * v for v in block) / max(1, len(block))) ** 0.5 / 5000) ** 0.68

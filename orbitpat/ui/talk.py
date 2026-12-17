@@ -125,6 +125,7 @@ class Talk:
         words = self.words
         turn = Turn(words, self.speaker_name(), self.source == "sample")
         self.turns.append(turn)
+        self.start_reply()
         note = self.note()
         if note:
             self.turn_tier = None
@@ -140,7 +141,9 @@ class Talk:
             processes.note(f"asking {self.config.label(slot)}")
             self.show("thinking", "On it.", words)
             temperature = 0.6 if slot == "creative" else 0.0
-            self.look_up(self.once_sources, words, lambda q: self.ask_model(slot, f"{q} {style}", temperature))
+            self.look_up(
+                self.once_sources, words, lambda q, part: self.ask_model(slot, f"{q} {style}", temperature, part)
+            )
             return
         tier, reason = pick_tier(words, self.history, self.last_tier, self.policy)
         if self.policy == "auto" and not self._has_model(tier) and self._has_model("balanced"):
@@ -153,7 +156,7 @@ class Talk:
         recent = self.transcript.messages(words)
         processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
         self.show("thinking", "Hermes is thinking", words)
-        self.look_up(self.sources, words, lambda question: self.hermes_reply(question, recent, tier))
+        self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part))
 
     def look_up(self, sources, words, ask):
         """Asks with whatever the sources found. The chat history keeps only the words themselves."""
@@ -162,7 +165,8 @@ class Talk:
         def answer():
             snippets = context.gather(sources, words)
             self.events.put((turn, "found", credits(snippets)))
-            return ask(context.prompt(for_model(words) if snippets else words, snippets))
+            question = context.prompt(for_model(words) if snippets else words, snippets)
+            return ask(question, lambda text: self.events.put((turn, "part", text)))
 
         self.work("answer", answer)
 
@@ -174,9 +178,10 @@ class Talk:
         return self.config.model_path(TIERS[tier]).is_file()
 
     def speak(self, title):
-        response, name = self.response, self.voice_name
-        self.show("talking", title, response)
-        self.work("voice", lambda: self.speech_engine.voice(response, name))
+        """The whole reply again, in the chosen voice."""
+        self.start_voice()
+        self.show("talking", title, self.response)
+        self.write(self.response, finished=True)
 
     def playback(self):
         self.was_muted = self.muted()

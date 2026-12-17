@@ -46,10 +46,7 @@ class Speech:
     def voice(self, text, name):
         """WAV bytes of `text` in the given voice, which stays loaded. Without any words, only loads it."""
         reply = self.speaker.request(name, lambda: self._voice_command(name), {"text": text}, 45)
-        wav = base64.b64decode(reply["answer"])
-        if text and not wav:
-            raise RuntimeError("nothing to say")
-        return wav
+        return base64.b64decode(reply["answer"])
 
     def _voice_command(self, name):
         folder = self.config.voice_dir(name).resolve()

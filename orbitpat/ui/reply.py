@@ -1,0 +1,116 @@
+"""Shows an answer while it is written, and speaks it one sentence at a time.
+
+Three things run at once: the model writes, the voice turns finished sentences into clips, and the
+player plays the clips. Everything they deliver goes through the event queue, so hush() ends the reply
+for good: it moves on to the next turn, and what still arrives for this one is dropped.
+"""
+
+import queue
+import time
+
+from .. import audio
+from ..sentences import clean, cut
+
+
+class Reply:
+    def start_reply(self):
+        """Before the model gets the question."""
+        self.draft = self.response = ""
+        self.writing = True
+        self.start_voice()
+
+    def start_voice(self):
+        """Waits for sentences, unless only text is wanted."""
+        self.said, self.clips, self.player, self.wav = [], [], None, b""
+        self.sentences = None
+        if not self.speech:
+            return
+        sentences = self.sentences = queue.Queue()
+        turn, name, voice = self.turn, self.voice_name, self.speech_engine.voice
+
+        def make_clips():
+            voice("", name)  # Loads it while the model thinks.
+            while (sentence := sentences.get()) is not None and self.sentences is sentences:
+                self.events.put((turn, "clip", voice(sentence, name)))
+
+        self.work("voiced", make_clips)
+
+    def write(self, text, finished=False):
+        """Shows the answer so far and passes its new sentences on to the voice."""
+        self.response = self.turns[-1].answer = text
+        if self.sentences:
+            if not text.startswith(" ".join(self.said)):
+                self.said = []  # The model failed halfway, and another one starts again.
+            new = cut(text, finished)[len(self.said) :]
+            self.said += new
+            for sentence in new:
+                self.sentences.put(sentence)
+            if finished:
+                self.sentences.put(None)
+        if finished:
+            self.writing, self.draft = False, ""
+        self.chat.draw(self.conversation())
+
+    def show_draft(self):
+        """Once for everything that arrived since the last time."""
+        if self.draft:
+            self.write(clean(self.draft))
+
+    def play_clip(self, wav):
+        if not wav or self.sentences is None:
+            return  # A sentence without words, such as a lone symbol, or the voice has failed since.
+        self.clips.append(wav)
+        now = time.monotonic()
+        if self.player is None:
+            if len(self.clips) == 1:
+                self.was_muted = self.muted()
+            if self.was_muted:
+                if self.auto:
+                    self.stop_auto("Speakers muted", "Unmute them to hear replies.")
+                return
+            self.player = audio.Player()
+            self.work("played", self.player.run)
+            self.levels, self.voice_start = [], now
+            self.show("playing", self.speaker_name(), self.response)
+        # The animation is silent for as long as this clip came too late.
+        self.levels += [0] * (int((now - self.voice_start) * audio.FRAMES) - len(self.levels))
+        self.levels += audio.envelope(wav)
+        self.player.add(wav)
+
+    def voiced(self):
+        """Every sentence is a clip now."""
+        if self.sentences is None:
+            return
+        if not self.clips:
+            self.events.put((self.turn, "fail", "voiced"))
+            return
+        self.wav = audio.join(self.clips)
+        if self.player:
+            self.player.finish()
+        else:
+            self.reply_ready()
+
+    def voice_failed(self):
+        """Goes on without a voice. The answer may still be on its way."""
+        self.silence()
+        if self.writing:
+            self.show("thinking", *self.view)
+        else:
+            self.text_only()
+
+    def text_only(self):
+        self.reply_ready()
+        self.advise("Speech unavailable. You can still read the reply.")
+
+    def silence(self):
+        if self.sentences:
+            self.sentences.put(None)
+        if self.player:
+            self.player.stop()
+        self.sentences = self.player = None
+
+    def hush(self):
+        """Ends the reply at once, whatever it is doing."""
+        self.turn += 1
+        self.silence()
+        self.writing, self.draft = False, ""
