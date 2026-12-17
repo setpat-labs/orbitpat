@@ -89,7 +89,9 @@ class Handler(BaseHTTPRequestHandler):
         self.rfile.read(int(self.headers["Content-Length"] or 0))
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(json.dumps({"choices": [{"message": {"content": "A stand-in answer."}}]}).encode())
+        chances = {"content": [{"top_logprobs": [{"token": "KEEP", "logprob": 0.0}]}]}
+        choice = {"message": {"content": "A stand-in answer."}, "logprobs": chances}
+        self.wfile.write(json.dumps({"choices": [choice]}).encode())
     do_POST = do_GET
 TCPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])), Handler).serve_forever()
 """
