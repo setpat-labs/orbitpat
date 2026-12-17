@@ -2,7 +2,7 @@
 
 This repository contains none of these files. `install.sh` downloads them from their publishers, at fixed versions, after you agree to each licence. Addresses and checksums are in [components.toml](components.toml).
 
-**Cleared** means a person checked the licence for this use. All decisions below were recorded in a licence report dated 2026-12-16. That is a careful reading, not legal advice. The `cleared` value in `components.toml` is what the installer shows.
+**Cleared** means a person checked the licence for this use. Decisions were recorded in a licence report dated 2026-12-16, except for the offline Wikipedia, which a maintainer cleared on 2026-12-17. That is a careful reading, not legal advice. The `cleared` value in `components.toml` is what the installer shows.
 
 ## Programs
 
@@ -55,16 +55,14 @@ Changes: the Piper project trained a speech model on these recordings. Neither g
 
 ## Offline Wikipedia
 
-Optional, and only installed with `--with`. **Not confirmed yet**: nobody has checked these licences for this use.
-
 | Component | Version | Licence | Credit | Status |
 |---|---|---|---|---|
-| [python-libzim](https://github.com/openzim/python-libzim) with libzim `libzim` | 4.1.0 | [GPL-3.0-or-later](https://github.com/openzim/python-libzim/blob/v4.1.0/LICENSE) | The openZIM project and contributors | Not confirmed |
-| [Simple English Wikipedia](https://simple.wikipedia.org), introductions `wiki-simple` | 2026-09 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Wikipedia contributors | Not confirmed, credit required |
-| [English Wikipedia](https://en.wikipedia.org), introductions `wiki-intros` | 2026-09 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Wikipedia contributors | Not confirmed, credit required |
-| [English Wikipedia](https://en.wikipedia.org), full text `wiki-full` | 2026-06 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Wikipedia contributors | Not confirmed, credit required |
+| [python-libzim](https://github.com/openzim/python-libzim) with libzim `libzim` | 4.1.0 | [GPL-3.0-or-later](https://github.com/openzim/python-libzim/blob/v4.1.0/LICENSE) | The openZIM project and contributors | Cleared |
+| [Simple English Wikipedia](https://simple.wikipedia.org), introductions `wiki-simple` | 2026-09 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Wikipedia contributors | Cleared, credit required |
+| [English Wikipedia](https://en.wikipedia.org), introductions `wiki-intros`, optional | 2026-09 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Wikipedia contributors | Cleared, credit required |
+| [English Wikipedia](https://en.wikipedia.org), full text `wiki-full`, optional | 2026-06 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Wikipedia contributors | Cleared, credit required |
 
-- **libzim** is a separate download, like espeak-ng. Orbitpat loads it only in a sandboxed process that looks up articles. The licence text is in its folder. Its source is at [python-libzim 4.1.0](https://github.com/openzim/python-libzim/tree/v4.1.0) and [libzim](https://github.com/openzim/libzim).
+- **libzim** is a separate download, like espeak-ng. Orbitpat loads it only in a sandboxed process that looks up articles. The licence text is in its folder. The package also contains the C++ libzim and [Xapian](https://xapian.org) (both GPL-2.0-or-later), [ICU](https://icu.unicode.org) (Unicode licence), [Zstandard](https://github.com/facebook/zstd) (BSD) and [liblzma](https://tukaani.org/xz/) (0BSD). Its source is at [python-libzim 4.1.0](https://github.com/openzim/python-libzim/tree/v4.1.0) and [libzim](https://github.com/openzim/libzim).
 - **The ZIM files** are made and hosted by [Kiwix](https://kiwix.org). Orbitpat does not change them. It takes a few sentences from an article for the model to read, and names the article and the licence with them.
 
 ## From your system

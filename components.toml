@@ -323,10 +323,10 @@ homepage = "https://github.com/openzim/python-libzim"
 licence = "GPL-3.0-or-later"
 licence_url = "https://github.com/openzim/python-libzim/blob/v4.1.0/LICENSE"
 attribution = "python-libzim and libzim by the openZIM project and contributors"
-note = "Source code: https://github.com/openzim/python-libzim/tree/v4.1.0 and https://github.com/openzim/libzim"
+note = "Contains the C++ libzim and Xapian (GPL-2.0-or-later), ICU, Zstandard and liblzma. Source code: https://github.com/openzim/python-libzim/tree/v4.1.0 and https://github.com/openzim/libzim"
 default = false
-cleared = false
-decision = "not decided yet"
+cleared = true
+decision = "maintainer, 2026-12-17"
 
 [[component.file]]
 url = "https://files.pythonhosted.org/packages/52/bd/a87402490110377c1411ef83b802f64ac1cc76ab7654ce1802a8b42ac9a7/libzim-4.1.0-cp311-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
@@ -347,8 +347,8 @@ attribution = "Wikipedia contributors, https://www.wikipedia.org. Packaged as a 
 note = "One Wikipedia is enough. With several, Orbitpat uses the largest."
 needs = ["libzim"]
 default = false
-cleared = false
-decision = "not decided yet"
+cleared = true
+decision = "maintainer, 2026-12-17"
 
 [[component.file]]
 url = "https://download.kiwix.org/zim/wikipedia/wikipedia_en-simple_all_mini_2026-09.zim"
@@ -368,8 +368,8 @@ attribution = "Wikipedia contributors, https://www.wikipedia.org. Packaged as a 
 note = "One Wikipedia is enough. With several, Orbitpat uses the largest."
 needs = ["libzim"]
 default = false
-cleared = false
-decision = "not decided yet"
+cleared = true
+decision = "maintainer, 2026-12-17"
 
 [[component.file]]
 url = "https://download.kiwix.org/zim/wikipedia/wikipedia_en_all_mini_2026-09.zim"
@@ -389,8 +389,8 @@ attribution = "Wikipedia contributors, https://www.wikipedia.org. Packaged as a 
 note = "One Wikipedia is enough. With several, Orbitpat uses the largest."
 needs = ["libzim"]
 default = false
-cleared = false
-decision = "not decided yet"
+cleared = true
+decision = "maintainer, 2026-12-17"
 
 [[component.file]]
 url = "https://download.kiwix.org/zim/wikipedia/wikipedia_en_all_nopic_2026-06.zim"
