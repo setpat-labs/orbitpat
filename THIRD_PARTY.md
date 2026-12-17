@@ -10,6 +10,7 @@ This repository contains none of these files. `install.sh` downloads them from t
 |---|---|---|---|---|
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) `hermes-agent` | commit `3158e07` | [MIT](https://github.com/NousResearch/hermes-agent/blob/3158e0779add50282a6fa69e16e4eb2a26a9a623/LICENSE) | Copyright (c) 2025 Nous Research | Cleared |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-cpp` | b13361 | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE) | Copyright (c) 2023-2026 The ggml authors | Cleared |
+| [llama.cpp for Vulkan](https://github.com/ggml-org/llama.cpp) `llama-vulkan`, optional | b13361 | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE) | Copyright (c) 2023-2026 The ggml authors | Not confirmed yet |
 | [Colibri](https://github.com/JustVugg/colibri) `colibri` | v2.4.0, commit `3f367b9` | [Apache-2.0](https://github.com/JustVugg/colibri/blob/3f367b9bd0b426db1856948c0df94219e1b1a0b7/LICENSE) | Copyright 2026 Vincenzo Fornaro | Cleared |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) `speech-packages` | 2.0.4 | [Apache-2.0](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.4/LICENSE) | The k2-fsa project | Cleared |
 | [NumPy](https://numpy.org) `speech-packages` | 2.5.5 (2.4.6 on Python 3.11) | [BSD-3-Clause](https://github.com/numpy/numpy/blob/v2.5.5/LICENSE.txt) | Copyright (c) 2005-2025, NumPy Developers | Read at the source, not part of the report |

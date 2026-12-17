@@ -2,6 +2,7 @@
 
 import os
 import subprocess as sp
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -11,13 +12,29 @@ URL = f"http://127.0.0.1:{PORT}"
 ALIAS = "local"
 
 
-def start(folder, model, threads, context):
+def start(folder, model, threads, context, gpu_layers="0", options=()):
+    """The running server. If the graphics chip cannot be used, the model runs on the processor."""
+    try:
+        return _start(folder, model, threads, context, gpu_layers, options)
+    except RuntimeError:
+        if int(gpu_layers) == 0:
+            raise
+        print("no model on the graphics chip, using the processor", file=sys.stderr)
+        return _start(folder, model, threads, context, "0", options)
+
+
+def _start(folder, model, threads, context, gpu_layers, options):
     env = dict(os.environ, LD_LIBRARY_PATH=folder)
     cmd = [
         folder + "/llama-server", "--host", "127.0.0.1", "--port", str(PORT), "-m", model,
-        "--alias", ALIAS, "-ngl", "0", "-t", str(threads), "-np", "1", "-c", str(context),
+        "--alias", ALIAS, "-ngl", gpu_layers, "-t", str(threads), "-np", "1", "-c", str(context),
         "--jinja", "--reasoning", "off",
+        # The default keeps up to 8 GB of old prompts in memory.
+        "--cache-ram", "512",
+        *options,
     ]  # fmt: skip
+    if int(gpu_layers) == 0:
+        cmd += ["--device", "none"]  # Otherwise a Vulkan build still sends it part of the work.
     server = sp.Popen(cmd, env=env, stdin=sp.DEVNULL, stdout=sp.DEVNULL)
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:

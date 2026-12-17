@@ -103,6 +103,16 @@ Set `wikipedia = false` to switch it off, or use `--skip wiki-simple --skip libz
 
 Any GGUF model that llama.cpp can run will work. To use the Creative tab, put a model in `~/.local/share/orbitpat/models` and set `creative` to its file name. Check that model's licence yourself.
 
+### Faster answers on the graphics chip
+
+By default the models run on the processor. An optional build of llama.cpp runs them on the graphics chip through Vulkan. On a Steam Deck it reads questions about six times as fast and writes answers almost three times as fast:
+
+```sh
+./install.sh --with llama-vulkan
+```
+
+Orbitpat uses it from then on, and Auto then answers short questions with Everyday instead of Quick, which is wrong more often. Model processes can then also reach the graphics chip, but still no network and none of your files. If the chip cannot be used, the model runs on the processor. Set `gpu_layers = 0` to switch it off.
+
 ### A separate test copy
 
 Everything can live in one folder, apart from any other installation. Write a config file with its own `data_dir`, and name that file each time:
@@ -154,7 +164,7 @@ None of these are in this repository. [THIRD_PARTY.md](THIRD_PARTY.md) has the f
 | [Qwen3.5](https://huggingface.co/Qwen) 0.8B, 4B and 9B | Language models | [Apache-2.0](https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/LICENSE) |
 | [ADI Qwen3.5 4B](https://huggingface.co/AdvancedDataIntelligence/adi-qwen3.5-4b-glm5.2-general-GGUF) (optional) | Language model | [Apache-2.0](https://huggingface.co/AdvancedDataIntelligence/adi-qwen3.5-4b-glm5.2-general-GGUF) |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) | Runs the models | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE) |
-| [Colibri](https://github.com/JustVugg/colibri) | Runs the ask-once models | [Apache-2.0](https://github.com/JustVugg/colibri/blob/3f367b9bd0b426db1856948c0df94219e1b1a0b7/LICENSE) |
+| [Colibri](https://github.com/JustVugg/colibri) | Fallback for the ask-once models | [Apache-2.0](https://github.com/JustVugg/colibri/blob/3f367b9bd0b426db1856948c0df94219e1b1a0b7/LICENSE) |
 | [Whisper base.en](https://github.com/openai/whisper) | Speech to text | [MIT](https://github.com/openai/whisper/blob/main/LICENSE) |
 | [Silero VAD](https://github.com/snakers4/silero-vad) | Finds speech and pauses | [MIT](https://github.com/snakers4/silero-vad/blob/master/LICENSE) |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and [NumPy](https://numpy.org) | Run the speech models | [Apache-2.0](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.4/LICENSE), [BSD-3-Clause](https://github.com/numpy/numpy/blob/v2.5.5/LICENSE.txt) |
