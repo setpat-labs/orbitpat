@@ -1,12 +1,25 @@
 """The conversation: turns that scroll inside their own panel."""
 
+import struct
 import tkinter as tk
+import zlib
 from dataclasses import dataclass
 
 from ..scene import BASE, LARGE, SMALL, label, roundbox
 
 GAP = 20
+FADE = 32  # The height of the soft edge at the top.
 MOST_TURNS = 30  # On screen. Hermes itself remembers fewer.
+
+
+def gradient(colour, w, h):
+    """A PNG picture that goes from the colour at the top to nothing. Only pictures can be see-through in Tk."""
+    rgb = bytes.fromhex(colour[1:])
+    rows = b"".join(b"\0" + (rgb + bytes([255 - 255 * y // h])) * w for y in range(h))
+    chunks = ((b"IHDR", struct.pack(">2I5B", w, h, 8, 6, 0, 0, 0)), (b"IDAT", zlib.compress(rows)), (b"IEND", b""))
+    return b"\x89PNG\r\n\x1a\n" + b"".join(
+        struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data)) for kind, data in chunks
+    )
 
 
 @dataclass
@@ -29,11 +42,14 @@ class Chat:
         options = dict(bg=skin.surface, highlightthickness=0, yscrollincrement=1, takefocus=0)
         self.view = tk.Canvas(cv, width=w, height=h, yscrollcommand=self._moved, **options)
         self.view.skin, self.view.rooms = skin, {}
+        # The name replaces the picture of the last skin. A PhotoImage could be freed in the wrong thread.
+        cv.tk.call("image", "create", "photo", "fade", "-data", gradient(skin.surface, w, FADE))
         cv.create_window(x, y, window=self.view, anchor="nw")
         self.frame = (x, y, x + w, y + h)
         self.bar = cv.create_line(0, 0, 0, 0, width=4, capstyle="round", state="hidden")
         self.view.bind("<ButtonPress-1>", lambda event: setattr(self, "grip", event.y))
         self.view.bind("<B1-Motion>", self._drag)
+        self.view.bind("<Configure>", lambda event: self._fade())  # Getting its size moves the view.
 
     def draw(self, items):
         if items == self.items:
@@ -48,6 +64,7 @@ class Chat:
                 y = getattr(self, "_" + kind)(y, *parts) + GAP
         view.config(scrollregion=(0, 0, self.w, max(y, self.h)))
         view.yview_moveto(1)
+        self._fade()
 
     def _text(self, x, y, text, size, colour, bold=False, anchor="nw", width=0, **options):
         """Returns the item and where it ends."""
@@ -98,7 +115,15 @@ class Chat:
         """Returns whether there was anything more to see in that direction."""
         before = self.view.canvasy(0)
         self.view.yview_scroll(round(distance), "units")
+        self._fade()
         return self.view.canvasy(0) != before
+
+    def _fade(self):
+        """Softens the top edge while there is more above it. Tk calls _moved too late for this, after drawing."""
+        view = self.view
+        view.delete("fade")
+        if view.canvasy(0) > 0:
+            view.create_image(0, view.canvasy(0), image="fade", anchor="nw", tags="fade")
 
     def _drag(self, event):
         if self.scrolls():
