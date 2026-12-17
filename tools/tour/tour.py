@@ -105,10 +105,12 @@ class Tour:
         self.wait(lambda: self.app.state in ("playing", "error"), "the answer", cut=True)
         if self.app.state == "error":
             raise RuntimeError("the window shows an error: " + self.app.view[0])
+        begin = time.time()  # It may still be writing the rest.
+        self.wait(lambda: not getattr(self.app, "writing", False), "the whole text")
         print("  reply:", self.app.response, flush=True)
-        self.caption("Orbit: " + self.app.response, seconds(self.app.wav))
         self.shot(title)
         self.wait(lambda: self.app.state != "playing", "the end of the answer")
+        self.captions.append((begin, time.time() - begin, "Orbit: " + self.app.response))
 
     def click(self, button):
         self.point(button, "click", "1")

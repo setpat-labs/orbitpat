@@ -226,8 +226,7 @@ for line in sys.stdin:
         self.assertIs(voice.speaker.process, first)
         self.assertEqual(processes.children, {first, hermes.process})
         self.assertEqual(voice.voice(" one", "alba"), b"alba one")
-        with self.assertRaisesRegex(RuntimeError, "nothing to say"):
-            voice.voice("?", "silent")
+        self.assertEqual(voice.voice("?", "silent"), b"", "nothing to say")
         voice.stop()
         self.assertEqual(processes.children, {hermes.process})
 

@@ -55,6 +55,7 @@ All of them can be wrong. Check anything that matters.
 
 ## Faster answers
 
+- **Orbit starts to speak before the answer is complete.** It says the first sentence while the model writes the next one, and the text appears as it is written. **Play reply** has all of it.
 - **The voice stays loaded.** Before, Orbit loaded it again for every reply, which took about two seconds.
 - **The model stays loaded.** Before, Orbit loaded it again for every question.
 - **The models run on the Deck's graphics chip.** Before, they ran on the processor. If the chip cannot be used, Orbit still uses the processor.
@@ -69,7 +70,16 @@ All of them can be wrong. Check anything that matters.
 | Everyday tab | 8.2 | 3.1 | 1.2 |
 | Deep tab | 12.9 | 6.6 | 2.3 |
 
-These are typical times on a Steam Deck, from sending the question to having the text of the answer. Listening and speaking come on top. The first question is slower, because the model must load: with Hermes it still takes 15 to 23 seconds.
+These are typical times on a Steam Deck, from sending the question to having the text of the answer.
+
+| Seconds until Orbit speaks | Processor, before | Processor, now | Graphics chip, before | Graphics chip, now |
+|---|---|---|---|---|
+| Hermes, Everyday | 5.5 | 4.2 | 4.0 | **2.0** |
+| Quick tab | 2.5 | 1.0 | 2.9 | 0.9 |
+| Everyday tab | 8.4 | 4.5 | 5.3 | 2.0 |
+| Deep tab | 13.8 | 7.6 | 6.9 | 3.1 |
+
+This is the middle of five questions each, also from sending the question. Hermes gains less, because it often answers in a single sentence. Recognising your words takes about 1.3 seconds before that, and looking something up in Wikipedia can add up to one more. The first question is slower, because the model must load: with Hermes it still takes 15 to 23 seconds.
 
 If you installed Orbitpat on or before 17 December 2026, get the graphics chip build. In a terminal, go to the folder you cloned and run:
 
@@ -107,7 +117,7 @@ The quiz is small, so a difference of one or two answers means little. The last 
 1. On the Hermes tab, choose **Start Auto**.
 2. Wait for "Listening", ask your question, and pause. Auto sends your words without asking first.
 3. Orbit answers and then listens again.
-4. Say "Stop listening" to finish, or choose **Stop Auto**.
+4. Say "Stop listening" to finish, or choose **Stop Auto**. It also ends an answer at once, the text and the voice. If Orbit was still writing, the model loads again for your next question.
 
 Auto also stops after five minutes, after 20 seconds without a question, or when another window comes to the front.
 
