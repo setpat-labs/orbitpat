@@ -18,7 +18,8 @@ FILLER = set(
 # These shape the answer but seldom appear in the article, and the search needs every word to match.
 SHAPE = set(
     "tall far old long big high deep fast heavy large hot cold wrote written invented discovered painted "
-    "built made born die died start started begin began end ended happen happened first name called mean".split()
+    "built made born die died start started begin began end ended happen happened first name called mean "
+    "eat eats live lives".split()
 )
 
 
@@ -132,6 +133,8 @@ def phrases(words):
 
 def search(library, question):
     words = words_of(question)
+    # The first word always has a capital. Later ones that do are names, which matter most.
+    names = {stem(w.lower()) for w in question.split()[1:] if w[:1].isupper()}
     important = [w for w in words if w not in FILLER]
     subject = [w for w in important if w not in SHAPE] or important
     if not subject:
@@ -146,22 +149,29 @@ def search(library, question):
                 paths += found[:1]
                 exact[found[0]] = len({stem(w) for w in run} & keys) / len(keys)
                 covered |= set(run)
-    for text in dict.fromkeys((" ".join(important), " ".join(subject))):
+    # Every word, then the subject, then each word with the names: "Moons of Mars" does not say "orbit".
+    named = [w for w in subject if stem(w) in names]
+    pairs = [" ".join([*named, w]) for w in subject if named and w not in named]
+    for text in dict.fromkeys((" ".join(important), " ".join(subject), *pairs[:4])):
         paths += library.matches(text)
 
     scored = {}
     for rank, path in enumerate(dict.fromkeys(paths)):
         title, text = library.article(path)
-        if not text or title in scored or re.search(r"\bmay (?:also )?refer to\b", text[:200]):
+        if not text or title in scored or re.search(r"\bmay (?:also )?(?:refer to|mean)\b", text[:200]):
             continue
         in_title = keys & {stem(w) for w in words_of(title)}
+        if len(in_title) > 1 and {stem(w) for w in words_of(title) if w not in FILLER} <= keys:
+            exact[path] = max(exact.get(path, 0), len(in_title) / len(keys))
         shared = len(keys & ({stem(w) for w in words_of(title + " " + text)})) / len(keys)
         # An article must have the question's words in its title and text, or it is about something else.
         if path in exact and shared >= 0.5 or shared == 1 or shared > 0.5 and in_title:
-            scored[title] = (shared + len(in_title) / len(keys) + 2 * exact.get(path, 0) - 0.02 * rank, shared, text)
+            score = shared + len(in_title) / len(keys) + 2 * exact.get(path, 0) - 0.02 * rank
+            score += len(in_title & names) / len(names) if names else 0
+            scored[title] = (score, shared, text)
     best = sorted(scored.items(), key=lambda item: -item[1][0])
-    # The runner-up comes along only if it has every word.
-    best = best[:1] + [item for item in best[1:] if item[1][1] == 1][: ARTICLES - 1]
+    # The runner-up comes along only if it has nearly every word.
+    best = best[:1] + [item for item in best[1:] if item[1][1] > 0.7][: ARTICLES - 1]
     return [{"title": title, "text": excerpt(text, keys)} for title, (_, _, text) in best]
 
 

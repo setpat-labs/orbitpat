@@ -49,10 +49,10 @@ with Creator(sys.argv[2]).config_indexing(True, "eng") as zim:
 class RulesTest(unittest.TestCase):
     def test_facts_are_looked_up(self):
         for words, search in (
-            ("How many moons does Mars have?", "how many moons does mars have"),
-            ("What’s the capital of France?", "what's the capital of france"),
+            ("How many moons does Mars have?", "How many moons does Mars have"),
+            ("What’s the capital of France?", "What's the capital of France"),
             ("Tell me about black holes.", "black holes"),
-            ("Who is the president of the U.S.?", "who is the president of the united states"),
+            ("Who is the president of the U.S.?", "Who is the president of the United States"),
         ):
             self.assertEqual(search_words(words), search)
 
@@ -65,10 +65,10 @@ class RulesTest(unittest.TestCase):
             self.assertIsNone(search_words(words), words)
 
     def test_look_it_up(self):
-        self.assertEqual(search_words("Look up my favourite, the Eiffel Tower"), "my favourite the eiffel tower")
-        self.assertEqual(search_words("Is Pluto a planet? Look it up."), "is pluto a planet")
+        self.assertEqual(search_words("Look up my favourite, the Eiffel Tower"), "my favourite the Eiffel Tower")
+        self.assertEqual(search_words("Is Pluto a planet? Look it up."), "Is Pluto a planet")
         history = [{"role": "user", "content": "Is Pluto a planet?"}, {"role": "assistant", "content": "Yes."}]
-        self.assertEqual(search_words("Can you look that up, please?", history), "is pluto a planet")
+        self.assertEqual(search_words("Can you look that up, please?", history), "Is Pluto a planet")
         self.assertIsNone(search_words("Look it up"))
 
 
@@ -119,8 +119,8 @@ class WikiTest(unittest.TestCase):
         self.assertIn(str(full), cmd)
         self.assertIn("--unshare-all", cmd)
         self.assertNotIn("--bind", cmd)
-        self.assertEqual(sent, b"what is mars")
-        self.assertNotIn("what is mars", cmd, "the question must not show up in the process list")
+        self.assertEqual(sent, b"What is Mars")
+        self.assertNotIn("What is Mars", cmd, "the question must not show up in the process list")
 
     def test_a_real_file_in_the_sandbox(self):
         if not LIBZIM.is_dir():
@@ -133,6 +133,7 @@ class WikiTest(unittest.TestCase):
         self.config.libzim_dir.symlink_to(LIBZIM)
         for question, title, part in (
             ("How many moons does Mars have?", "Mars", "two moons"),
+            ("How many moons orbit the planet Jupiter?", "Moons of Jupiter", "97"),
             ("How tall is the Eiffel Tower?", "Eiffel Tower", "330 metres"),
             ("Tell me about the red planet", "Mars", "fourth planet"),
             ("How many moons does Jupiter have?", "Moons of Jupiter", "97"),

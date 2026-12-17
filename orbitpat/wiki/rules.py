@@ -21,8 +21,9 @@ PERSONAL = (
 
 
 def plain(words):
+    """Without punctuation. Capitals stay, because they show which words are names."""
     words = re.sub(r"\bU\.?S\.?(?:A\b\.?)?(?!\w)", "United States", words)
-    return " ".join(re.sub(r"[^\w' -]", " ", words.lower().replace("’", "'")).split())
+    return " ".join(re.sub(r"[^\w' -]", " ", words.replace("’", "'")).split())
 
 
 def search_words(words, history=()):
@@ -31,15 +32,15 @@ def search_words(words, history=()):
     "Look it up" always searches. Said on its own, it means the question before it.
     """
     text = plain(words)
-    rest = " ".join(re.sub(rf"\b{ASKED}(?!\w)", " ", text).split())
+    rest = " ".join(re.sub(rf"\b{ASKED}(?!\w)", " ", text, flags=re.I).split())
     if rest != text:
         if rest:
             return rest
         earlier = [turn["content"] for turn in history if turn["role"] == "user"]
         return plain(earlier[-1]) if earlier else None
-    if not re.match(FACT, text):
+    if not re.match(FACT, text, re.I):
         return None
-    subject = re.sub(r"^tell me about ", "", text)
-    if re.search(rf"\b(?:{PERSONAL})(?!\w)", subject) or re.search(r"\d\s*[-+*/×÷]\s*\d", words):
+    subject = re.sub(r"^tell me about ", "", text, flags=re.I)
+    if re.search(rf"\b(?:{PERSONAL})(?!\w)", subject, re.I) or re.search(r"\d\s*[-+*/×÷]\s*\d", words):
         return None
     return subject
