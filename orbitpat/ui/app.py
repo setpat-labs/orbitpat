@@ -156,6 +156,10 @@ class App(Layout, Menus, Keys, Talk, Recap, HandsFree, AudioCheck):
                 self.transcript.save()  # Last, because it waits for the disk.
                 if self.transcript.failed:
                     self.refresh()
+        elif key == "folded":
+            self.folded(*data)
+        elif key == "fail" and data == "folded":
+            pass  # It was interrupted, or the model failed. The next quiet moment tries again.
         elif key == "voice":
             self.wav = data
             self.playback()
@@ -199,6 +203,7 @@ class App(Layout, Menus, Keys, Talk, Recap, HandsFree, AudioCheck):
     def close(self):
         processes.closing.set()
         self.release()
+        self.summariser.stop()
         self.hermes.stop()
         self.notes.stop()
         processes.kill_all()

@@ -48,6 +48,7 @@ python3 -m orbitpat --version  # the new version
 
 - [ ] In the **Hermes** tab, hold **Hold to talk**, say "Our spaceship is called Apollo. What is its name?" and choose **Ask Hermes**. Then hold **Hold to reply**, say "What did we call our spaceship?" and choose **Ask Hermes**. The second answer names Apollo.
 - [ ] Choose **Exit** and start the window again. Both exchanges are still there. Ask "What were we talking about before?" The answer mentions the spaceship.
+- [ ] Ask at least nine questions, and wait half a minute after the last answer. `conversation.json` in the data folder then has a sentence for each of the oldest ones under `summary`, and the next answer is as fast as before.
 - [ ] Choose **Start Auto**, wait for "Listening", ask a question and pause. Hermes answers aloud without a button press, then listens again.
 - [ ] Say "stop listening". The window shows "Auto stopped" and "Mic idle".
 

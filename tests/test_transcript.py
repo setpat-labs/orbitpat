@@ -1,13 +1,17 @@
-"""The saved conversation, without a window."""
+"""The saved conversation and its summary, without a window."""
 
 import json
 import os
+import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from orbitpat.transcript import Transcript, Turn
+from orbitpat import processes
+from orbitpat.config import Config
+from orbitpat.transcript import RECENT, SUMMARY, WINDOW, Summariser, Transcript, Turn
 
 
 def turn(i):
@@ -28,9 +32,10 @@ class TranscriptTest(unittest.TestCase):
 
     def test_everything_survives_a_restart(self):
         self.fill(6)
+        self.chat.fold(self.chat.turns[0], "The user likes “Öl” & tea.")
         again = Transcript(self.path)
-        self.assertEqual(again.turns, [turn(i) for i in range(6)])
-        self.assertEqual(len(again.history()), 8, "Hermes gets the last four")
+        self.assertEqual((again.turns, again.summary), (self.chat.turns, ["The user likes “Öl” & tea."]))
+        self.assertEqual(again.turns[0], turn(1))
         self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600, "nobody else on the device can read it")
         self.assertEqual(os.listdir(self.path.parent), [self.path.name])
 
@@ -42,19 +47,26 @@ class TranscriptTest(unittest.TestCase):
         damaged += [
             json.dumps(data).encode()
             for data in (
-                {"turns": "no"},
-                {"turns": [{**good, "answer": None}]},
-                {"turns": [{**good, "other": 1}]},
+                {"summary": None, "turns": []},
+                {"summary": [1], "turns": [good]},
+                {"summary": [], "turns": "no"},
+                {"summary": [], "turns": [{**good, "answer": None}]},
+                {"summary": [], "turns": [{**good, "other": 1}]},
             )
         ]
         for data in damaged:
             with self.subTest(data[:60]):
                 self.path.write_bytes(data)
                 chat = Transcript(self.path)
-                self.assertEqual((chat.turns, chat.messages("Remember?")), ([], []))
+                self.assertEqual((chat.turns, chat.summary, chat.messages("Remember?")), ([], [], []))
                 chat.add(turn(7))
                 chat.save()
                 self.assertEqual(Transcript(self.path).turns, [turn(7)])
+
+    def test_a_file_without_a_summary_is_fine(self):
+        self.fill(1)
+        self.path.write_text(json.dumps({"turns": json.loads(self.path.read_text())["turns"]}))
+        self.assertEqual(Transcript(self.path).turns, [turn(0)])
 
     def test_a_crash_while_saving_keeps_the_old_file(self):
         self.fill(1)
@@ -67,6 +79,17 @@ class TranscriptTest(unittest.TestCase):
         self.assertEqual(os.listdir(self.path.parent), [], "the half-written copy is deleted too")
         self.chat.clear()
 
+    def test_hermes_gets_the_summary_and_what_came_after(self):
+        self.fill(RECENT + 1)
+        oldest = self.chat.turns[0]
+        self.chat.fold(oldest, "The user has a dog named Biscuit.")
+        self.chat.fold(oldest, "Twice.")
+        messages = self.chat.messages("What is seven times eight?")
+        self.assertEqual(messages[2:], [*self.chat.history()])
+        self.assertTrue(messages[1]["content"].endswith("a dog named Biscuit."))
+        self.assertEqual([m["content"] for m in messages[2:4]], ["Question 1", "Answer 1"])
+        self.assertEqual([m["role"] for m in messages], ["user", "assistant"] * (1 + RECENT))
+
     def test_only_questions_about_the_past_get_a_reminder(self):
         self.fill(2)
         for words in ("What were we talking about yesterday?", "Do you remember my dog?", "What is Mars?"):
@@ -77,7 +100,77 @@ class TranscriptTest(unittest.TestCase):
         self.assertIn("Yes, I remember", reminder)
         self.assertIn("Question 0 Question 1", reminder)
 
+    def test_the_beginning_rarely_changes(self):
+        """What llama.cpp has read before costs no time, as long as everything before it is the same."""
+        changes, before = 0, []
+        for i in range(34):
+            self.chat.add(turn(i))
+            now = self.chat.messages("What is Mars?")
+            changes += now[: len(before)] != before
+            self.assertTrue(RECENT <= len(now) / 2 <= WINDOW or i < RECENT)
+            self.assertEqual(now[-1]["content"], f"Answer {i}")
+            before = now
+        self.assertLessEqual(changes, 4)
+
+    def test_the_summary_stays_short_and_drops_the_oldest(self):
+        self.fill(30)
+        for i in range(30):
+            self.chat.fold(self.chat.turns[0], f"Sentence {i} " + "word " * 100)
+            self.assertLessEqual(len(" ".join(self.chat.summary)), SUMMARY)
+        self.assertTrue(self.chat.summary[-1].startswith("Sentence 29"))
+
     def test_exchanges_do_not_pile_up_without_a_model(self):
         self.fill(200)
         self.assertEqual(self.chat.turns[-1], turn(199))
         self.assertLess(len(self.chat.turns), 50)
+
+
+# Stands in for the sandboxed Quick model.
+MODEL = """
+import json, sys
+request = json.loads(sys.stdin.readline())
+print(json.dumps({"answer": " The  user: " + request["question"].split("\\n\\n")[0]}))
+"""
+
+
+class SummariserTest(unittest.TestCase):
+    def setUp(self):
+        processes.closing.clear()
+        self.summariser = Summariser(Config(data_dir=Path("/nowhere")))
+        self.summariser.llama.command = lambda slot: [sys.executable, "-c", MODEL]
+
+    def test_it_runs_on_the_processor_and_leaves_hermes_loaded(self):
+        self.assertFalse(self.summariser.ready())
+        self.assertFalse(self.summariser.llama.config.gpu)
+        with mock.patch("orbitpat.warm.WarmModel.loaded", "Hermes"):
+            self.assertEqual(
+                self.summariser.ask(turn(1), self.summariser.start()), "The user: User: Question 1 Assistant: Answer 1"
+            )
+            refused = Turn("I have 600 dollars.", "Hermes", answer="I’m sorry, I can’t manage budgets.")
+            summary = self.summariser.ask(refused, self.summariser.start())
+            self.assertEqual(summary, "The user: User: I have 600 dollars.", "a refusal is not worth remembering")
+            self.assertEqual(self.summariser.llama.loaded, "Hermes")
+        self.assertFalse(processes.children)
+
+    def test_it_can_be_stopped_at_any_time(self):
+        self.summariser.llama.command = lambda slot: [sys.executable, "-c", "import time; time.sleep(60)"]
+        stopped = self.summariser.start()
+        self.summariser.stop()
+        with self.assertRaises(RuntimeError):
+            self.summariser.ask(turn(1), stopped)  # It was stopped before the process existed.
+        stopped, errors = self.summariser.start(), []
+
+        def ask():
+            try:
+                self.summariser.ask(turn(1), stopped)
+            except RuntimeError as error:
+                errors.append(error)
+
+        before, thread = self.summariser.process, threading.Thread(target=ask)
+        thread.start()
+        while self.summariser.process is before:
+            self.assertTrue(thread.is_alive())
+        self.summariser.stop()
+        thread.join(20)
+        self.assertEqual(len(errors), 1)
+        self.assertFalse(processes.children)
