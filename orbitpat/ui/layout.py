@@ -1,5 +1,7 @@
 """Where everything is in the window, and what each state shows."""
 
+import textwrap
+
 from .. import SCREEN_NAME, processes
 from ..scene import Scene, fit, label
 from ..skins import SKINS
@@ -132,7 +134,7 @@ class Layout:
             self.left.set("Release to finish", True)
             self.right.set("Recording", False, True)
         elif state == "review":
-            self.left.set("Ask " + self.speaker_name(), True)
+            self.left.set("Save note" if self.note() else "Ask " + self.speaker_name(), True)
             self.right.set("Discard")
             self.text(self.topline, SPEAKERS_MUTED if muted else "If any words are wrong, discard and try again.")
         elif state == "done":
@@ -144,6 +146,8 @@ class Layout:
             self.right.set("Play reply" if self.wav else "Read on screen", False, not self.wav)
             if self.was_muted and self.wav:
                 advice = "Speakers muted  •  Unmute to hear the reply"
+            elif self.found:
+                advice = textwrap.shorten("Looked at: " + self.found, width=72, placeholder="…")
             elif hermes:
                 advice = "Hermes remembers up to four exchanges. Clear chat to reset."
             else:

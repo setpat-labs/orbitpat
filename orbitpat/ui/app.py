@@ -12,6 +12,7 @@ import time
 import tkinter as tk
 
 from .. import SCREEN_NAME, agent, audio, models, processes
+from ..notes import Notes
 from ..speech import Speech
 from .audio_check import AudioCheck
 from .common import AUTO_SESSION_SECONDS, AUTO_TURN_SECONDS, MAX_QUESTION, MIC_SECONDS
@@ -28,9 +29,12 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
         self.hermes = agent.Hermes(config)
         self.ask_model = models.backend(config).ask
         self.hermes_reply = self.hermes.reply
+        self.notes = Notes(config)
+        self.sources = [self.notes.find]  # Each takes a question and returns context.Snippets.
         self.mic_status = audio.mic_status
         self.muted = audio.muted
         processes.closing.clear()
+        self.notes.prepare()
 
         # Tabs, left to right: Hermes first, then the models that answer one question.
         slots = ["quick", "everyday", "deep"]
@@ -46,7 +50,7 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
         self.voices = config.installed_voices()
         self.voice_name = config.voice if config.voice in self.voices else self.voices[0]
         self.history = []
-        self.words = self.source = self.response = ""
+        self.words = self.source = self.response = self.found = ""
         self.wav = b""
         self.turn = 0
         self.mic = None
@@ -123,7 +127,9 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
             self.work("heard", lambda: self.speech_engine.hear(data))
         elif key == "heard":
             self.heard(data)
-        elif key == "answer" and not self.checking:
+        elif key == "found":
+            self.found = data
+        elif key in ("answer", "note") and not self.checking:
             self.response = textwrap.shorten(data, width=250, placeholder="…")
             if self.mode == "hermes":
                 self.last_tier = self.turn_tier
@@ -139,6 +145,8 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
             self.playback()
         elif key == "played":
             self.reply_ready()
+        elif key == "fail" and data == "note":
+            self.show("error", "The note was not saved", f"Check the vault folder: {self.vault_name()}")
         elif key == "fail" and data in ("voice", "played"):
             self.show("done", SCREEN_NAME, self.response)
             self.text(self.topline, "Speech unavailable. You can still read the reply.")
@@ -176,6 +184,7 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
         processes.closing.set()
         self.release()
         self.hermes.stop()
+        self.notes.stop()
         processes.kill_all()
         for timer in self.timers.values():
             self.root.after_cancel(timer)
