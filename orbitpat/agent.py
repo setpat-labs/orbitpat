@@ -38,5 +38,5 @@ class Hermes(WarmModel):
         return processes.low_priority(cmd + worker)
 
     def reply(self, words, history, tier):
-        message = {"words": words, "history": history[-8:]}
+        message = {"words": words, "history": history}
         return self.request(tier, lambda: self.command(tier), message, 175)["answer"]
