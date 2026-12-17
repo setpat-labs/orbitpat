@@ -237,7 +237,9 @@ def select(components, only, extra, skip):
     if unknown:
         raise InstallError(f"Unknown component: {', '.join(sorted(unknown))}. See --list.")
     chosen = set(only) or {c["id"] for c in components if c["default"]}
-    return [c for c in components if c["id"] in (chosen | set(extra)) - set(skip)]
+    chosen |= set(extra)
+    chosen |= {need for c in components if c["id"] in chosen for need in c.get("needs", ())}
+    return [c for c in components if c["id"] in chosen - set(skip)]
 
 
 def is_ready(settings, component):
@@ -278,10 +280,12 @@ def check_system():
 
 def check_space(settings, components):
     needed = sum(megabytes(c) for c in components if not is_ready(settings, c))
+    download = needed
     needed += 3500 if any(c["id"] == "hermes-agent" for c in components) else 500
     free = shutil.disk_usage(settings.data_dir).free / 1e6
     if free < needed:
         raise InstallError(f"Not enough space in {settings.data_dir}: {needed:,.0f} MB needed, {free:,.0f} MB free.")
+    print(f"To download: {download:,.0f} MB. Free in {settings.data_dir}: {free:,.0f} MB.")
 
 
 def main(arguments=None):

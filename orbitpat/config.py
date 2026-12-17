@@ -88,6 +88,14 @@ class Config:
         return self.data_dir / "colibri"
 
     @property
+    def libzim_dir(self):
+        return self.data_dir / "libzim"
+
+    @property
+    def wikipedia_dir(self):
+        return self.data_dir / "wikipedia"
+
+    @property
     def hermes_home(self):
         return self.data_dir / "hermes/.hermes"
 
