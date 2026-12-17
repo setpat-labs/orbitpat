@@ -135,6 +135,7 @@ class NoteTest(VaultFixture):
         self.assertEqual(lines, [f"{today}: My name is Ana", f"{today}: I like tea"])
         self.assertEqual(notes.learn(["I'm Ana", "We like tea"]), [], "known already")
         self.assertEqual([s.title for s in notes.find("What is my name?")], ["About me"])
+        self.assertEqual(notes.unknown(["My name is Ana", "I ski", "I ski"]), ["I ski"])
         notes.unlearn(lines[:1])
         self.assertEqual(notes.facts(), lines[1:])
         notes.on = False
@@ -157,22 +158,28 @@ class PickerTest(VaultFixture):
         self.assertEqual(command[-1], "0", "not on the graphics chip, where the model of Hermes is")
 
     def test_keeps_only_what_the_model_is_sure_of(self):
-        chances = ({"KE": 0.9, " keep": 0.08, "DROP": 0.01}, {"KEEP": 0.8, "DROP": 0.2}, {"My": 0.9}, {"KEEP": 0.5})
+        chances = ({"KE": 0.9, " keep": 0.08, "DROP": 0.01}, {"KEEP": 0.7, "DROP": 0.3}, {"My": 0.9}, {"KEEP": 0.5})
         replies = b"".join(json.dumps({"answer": "KEEP", "first": first}).encode() + b"\n" for first in chances)
         with (
             mock.patch.object(self.picker.model, "command", return_value=["model"]),
             mock.patch.object(processes, "run", return_value=replies) as run,
         ):
             statements = ["My name is Ana", "I'm cold", "I like the moon", "I ski"]
-            self.assertEqual(self.picker.pick(statements, None), ["My name is Ana", "I ski"])
-        self.assertEqual(len(run.call_args[0][1].splitlines()), 4)
+            self.assertEqual(self.picker.pick(statements, None), (["My name is Ana", "I ski"], 4))
+            self.assertEqual(len(run.call_args[0][1].splitlines()), 4)
+            # Stopped in the middle of the second answer.
+            run.side_effect = sp.TimeoutExpired("model", 0, replies[: replies.index(b"\n") + 5])
+            self.assertEqual(self.picker.pick(statements, None), (["My name is Ana"], 1))
+            run.side_effect = sp.TimeoutExpired("model", 0)
+            self.assertEqual(self.picker.pick(statements, None), ([], 0))
 
     def test_stops_at_once(self):
         stop = threading.Event()
         threading.Timer(0.2, stop.set).start()
         began = time.monotonic()
-        with self.assertRaises(sp.TimeoutExpired):
-            processes.run(["sleep", "30"], timeout=30, stop=stop)
+        with self.assertRaises(sp.TimeoutExpired) as stopped:
+            processes.run(["sh", "-c", "echo first; exec sleep 30"], timeout=30, stop=stop)
+        self.assertEqual(stopped.exception.output, b"first\n", "what it said until then")
         self.assertLess(time.monotonic() - began, 5)
         slow = ["sh", "-c", "sleep 0.3; cat"]
         self.assertEqual(processes.run(slow, b"text", stop=threading.Event()), b"text")

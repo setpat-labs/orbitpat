@@ -123,7 +123,7 @@ Notes are Markdown files in `~/Documents/Orbitpat Vault`. The **Model** menu sho
 
 ## Facts about you
 
-Orbit remembers lasting facts that you tell Hermes about yourself, without being asked: your name, family, pets, home, job, diet, likes and plans. Say "My name is Ana and I'm vegetarian", and a few seconds after the answer you see **Remembered** at the top left.
+Orbit remembers lasting facts that you tell Hermes about yourself, without being asked: your name, family, pets, home, job, diet, likes and plans. Say "My name is Ana and I'm vegetarian", and about ten seconds after the answer, if you do not go on talking, you see **Remembered** at the top left.
 
 - **Undo**, next to it, removes it again. With the D-pad, go left from **Model**. It stays until you talk again.
 - "What do you know about me?" reads the facts to you.

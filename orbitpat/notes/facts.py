@@ -7,32 +7,33 @@ so it cannot add anything of its own.
 import dataclasses
 import json
 import re
+import subprocess as sp
 
 from .. import models, processes
 
 NOTE = "About me"
 MOST_SPOKEN = 200  # Characters of facts in one spoken answer.
 
-SLOT = "everyday"  # Quick cannot tell facts from small talk: it got none of 67 right.
-SURE = 20  # How many times likelier KEEP must be than DROP. At 1, a third of the small talk gets through.
-PROMPT = """You sort sentences that a user said to an assistant.
+SLOT = "everyday"  # Quick misses half of the facts.
+SURE = 3  # How many times likelier KEEP must be than DROP.
+TASK = """You sort sentences that a user said to an assistant.
 Write KEEP if it is a personal detail such as a name, family member, pet, home, job, allergy, diet, hobby, \
 taste, birthday or plan.
-Write DROP if it is about the conversation, a mood, or what happens right now.
-
-My name is Ana -> KEEP
-I am hungry -> DROP
-We are moving to Oslo in March -> KEEP
-I think so too -> DROP
-I don't eat meat -> KEEP
-I did not hear that -> DROP
-My brother is called Tom -> KEEP
-My tea is too hot -> DROP
-I work in a bank -> KEEP
-I like your answer -> DROP
-I love old films -> KEEP
-I just came home -> DROP
-"""
+Write DROP if it is about the conversation, a mood, or what happens right now."""
+EXAMPLES = (
+    ("My name is Ana", "KEEP"),
+    ("I am hungry", "DROP"),
+    ("We are moving to Oslo in March", "KEEP"),
+    ("I think so too", "DROP"),
+    ("I don't eat meat", "KEEP"),
+    ("I did not hear that", "DROP"),
+    ("My brother is called Tom", "KEEP"),
+    ("My tea is too hot", "DROP"),
+    ("I work in a bank", "KEEP"),
+    ("I like your answer", "DROP"),
+    ("I love old films", "KEEP"),
+    ("I just came home", "DROP"),
+)
 
 MINE = re.compile(r"\b(?:i|my|we|our)\b", re.IGNORECASE)
 OPENING = r"(?:(?:and|but|so|well|oh|okay|ok|hey|hi|hello|please|then|because|orbit)\b[, ]*)*"
@@ -182,14 +183,19 @@ class Picker:
         return self.model.ready() and self.model.config.model_path(SLOT).is_file()
 
     def pick(self, statements, stop):
-        """The statements that are lasting facts. Setting the event `stop` ends it with an error."""
-        asked = [
-            {"question": PROMPT + f"{text} ->", "temperature": 0, "tokens": 1, "chances": True} for text in statements
-        ]
-        data = "".join(json.dumps(message) + "\n" for message in asked).encode()
-        output = processes.run(self.model.command(SLOT), data, 120, stop)
-        chances = [json.loads(line)["first"] for line in output.splitlines()]
-        return [text for text, first in zip(statements, chances, strict=True) if sure(first)]
+        """The lasting facts among the statements, and how many of them it looked at before the event `stop`."""
+        # As earlier turns, the examples are read only once. The model is also surer this way.
+        before = [{"role": "system", "content": TASK}]
+        for text, verdict in EXAMPLES:
+            before += [{"role": "user", "content": text}, {"role": "assistant", "content": verdict}]
+        options = {"before": before, "temperature": 0, "tokens": 1, "chances": True}
+        data = "".join(json.dumps({"question": text, **options}) + "\n" for text in statements).encode()
+        try:
+            output = processes.run(self.model.command(SLOT), data, 120, stop)
+        except sp.TimeoutExpired as error:
+            output = error.output or b""
+        chances = [json.loads(line)["first"] for line in output.split(b"\n")[:-1]]
+        return [text for text, first in zip(statements, chances, strict=False) if sure(first)], len(chances)
 
 
 def sure(first):

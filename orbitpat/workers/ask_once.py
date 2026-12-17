@@ -1,8 +1,9 @@
 """Runs in the sandbox. Single questions to one model, which stays loaded between them.
 
-Reads one JSON object per line, {"question": ..., "temperature": ..., "tokens": most in the answer},
-and answers each with one line, {"answer": ..., "load": seconds, "timings": ...}. With "chances" it adds how
-likely each first word was: {"first": {"Yes": 0.9, ...}}. Nothing is remembered: every question is sent alone.
+Reads one JSON object per line, {"question": ..., "temperature": ..., "tokens": most in the answer,
+"before": earlier messages}, and answers each with one line, {"answer": ..., "load": seconds, "timings": ...}. With
+"chances" it adds how likely each first word was: {"first": {"Yes": 0.9, ...}}. Nothing is remembered: every
+question is sent alone.
 """
 
 import json
@@ -19,9 +20,9 @@ server = llama_server.start(folder, model, threads, 2048, gpu_layers)
 load = time.monotonic() - began
 
 
-def ask(question, temperature, tokens=72, chances=False):
+def ask(question, temperature, tokens=72, chances=False, before=()):
     body = {
-        "messages": [{"role": "user", "content": question}],
+        "messages": [*before, {"role": "user", "content": question}],
         "temperature": float(temperature),
         "max_tokens": int(tokens),
         **({"logprobs": True, "top_logprobs": 20} if chances else {}),

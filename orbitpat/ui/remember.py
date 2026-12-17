@@ -69,7 +69,7 @@ class Remember:
     def learn_from(self, words):
         """Keeps what may be a fact for a quiet moment. The samples are not about the user."""
         if self.learning() and self.source != "sample" and self.picker.ready():
-            self.waiting = [*self.waiting, *facts.statements(words)][-MOST_WAITING:]
+            self.waiting = list(dict.fromkeys([*self.waiting, *facts.statements(words)]))[-MOST_WAITING:]
 
     def mind_memory(self):
         """Called whenever the state changes."""
@@ -93,13 +93,17 @@ class Remember:
         self.stop_learning = stop
 
         def job():
-            lines, done = [], True
+            lines, left = [], []
             try:
-                lines = self.notes.learn(self.picker.pick(statements, stop))
+                unknown = self.notes.unknown(statements)
+                if unknown:
+                    found, seen = self.picker.pick(unknown, stop)
+                    lines = self.notes.learn(found)
+                    left = unknown[seen:] if stop.is_set() else []  # It goes on there next time.
             except Exception as error:
-                processes.note(f"learning stopped: {type(error).__name__}")
-                done = not stop.is_set()  # What was interrupted gets another chance, what failed does not.
-            self.events.put((0, "learned", (stop, statements if done else [], lines)))
+                processes.note(f"learning failed: {type(error).__name__}")
+            done = [words for words in statements if words not in left]
+            self.events.put((0, "learned", (stop, done, lines)))
 
         threading.Thread(target=job, daemon=True).start()
 
@@ -107,11 +111,11 @@ class Remember:
         if stop is self.stop_learning:
             self.stop_learning = None
         self.waiting = [words for words in self.waiting if words not in statements]
-        if lines:
+        self.mind_memory()
+        if lines:  # Also when the user has gone on already. Then it shows after the next answer.
             self.remembered = lines
             text = "Remembered: " + "  •  ".join(map(facts.bare, lines))
             self.memory_text = textwrap.shorten(text, width=90, placeholder="…")
-        self.mind_memory()
         self.show_memory()
 
     def leave_memory(self):

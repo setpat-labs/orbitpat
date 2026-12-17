@@ -142,6 +142,11 @@ class Notes:
         with self.lock:
             return self._facts()
 
+    def unknown(self, statements):
+        """Those that the note does not say yet."""
+        with self.lock:
+            return facts.new(statements, self._facts()) if self.on else []
+
     def learn(self, found):
         """Adds facts that are not in the note yet. Returns the new lines."""
         with self.lock:

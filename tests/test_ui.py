@@ -289,7 +289,8 @@ class WindowTest(unittest.TestCase):
         """Says something to Hermes, with a stand-in for the model that picks the facts and for the note."""
         app, self.picked = self.app, []
         app.picker.ready = lambda: True
-        app.picker.pick = lambda statements, stop: self.picked.append(statements) or list(kept)
+        app.picker.pick = lambda statements, stop: self.picked.append(statements) or (list(kept), len(statements))
+        app.notes.unknown = list
         app.notes.learn = lambda found: [f"2026-12-17: {fact}" for fact in found]
         app.notes.unlearn = lambda lines: self.dropped.extend(lines)
         self.dropped = []
@@ -319,22 +320,23 @@ class WindowTest(unittest.TestCase):
 
         def slow(statements, stop):
             stopped.append(stop.wait(20))
-            raise RuntimeError("stopped")
+            return statements[:1], 1
 
         app.picker.pick = slow
         with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
-            self.ask("I live in Ghent.")
+            self.ask("I live in Ghent and I have a dog.")
             self.wait_for(lambda: app.stop_learning, "the search for facts")
             app.show("recording", "", "")
             self.wait_for(lambda: stopped, "the stop")
             self.assertEqual(stopped, [True])
             self.assertEqual(self.text("memory_line"), "")
             self.wait_for(lambda: not app.stop_learning, "the end")
-            self.assertEqual(app.waiting, ["I live in Ghent"], "it gets another chance")
+            self.assertEqual(app.remembered, ["2026-12-17: I live in Ghent"], "what was found is kept")
+            self.assertEqual(app.waiting, ["I have a dog"], "the rest gets another chance")
             self.assertNotIn("learn", app.timers, "but not while Orbit is busy")
-            app.picker.pick = lambda statements, stop: statements
+            app.picker.pick = lambda statements, stop: (statements, len(statements))
             app.show("idle", "", "")
-            self.wait_for(lambda: app.remembered, "the second chance")
+            self.wait_for(lambda: app.remembered == ["2026-12-17: I have a dog"], "the second chance")
         self.assertEqual(app.waiting, [])
 
     def test_remembering_can_be_switched_off(self):
