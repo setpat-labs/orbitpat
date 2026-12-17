@@ -77,7 +77,7 @@ class WindowTest(unittest.TestCase):
     def credit(self):
         """The sources below the last answer on screen."""
         view = self.app.chat.view
-        last = view.find_withtag("all")[-1]
+        last = view.find_withtag("!fade")[-1]
         return view.itemcget(last, "text") if "found" in view.gettags(last) else ""
 
     def review(self, words):
@@ -400,6 +400,33 @@ class WindowTest(unittest.TestCase):
         view.event_generate("<ButtonPress-1>", x=50, y=50)
         view.event_generate("<B1-Motion>", x=50, y=250)
         self.assertLess(view.yview()[1], place[1], "a finger drags the conversation")
+
+    def test_the_conversation_fades_out_at_the_top(self):
+        app = self.app
+        self.ask("Hello there")
+        self.assertFalse(app.chat.view.find_withtag("fade"), "everything is in sight")
+        for i in range(12):
+            self.ask(f"Question {i}: " + "why is the sky blue " * 8)
+        for name in SKINS:
+            with self.subTest(name):
+                app.select_skin(name)
+                app.root.update()
+                view = app.chat.view
+                colour = tuple(int(SKINS[name].surface[i : i + 2], 16) for i in (1, 3, 5))
+                for _ in range(2):
+                    self.assertEqual(view.find_all()[-1:], view.find_withtag("fade"), "above the words")
+                    left, top, right, bottom = view.bbox("fade")
+                    self.assertEqual((left, top, right), (0, view.canvasy(0), app.chat.w))
+                    self.assertLess(bottom - top, 48)
+                    for row in (0, bottom - top - 1):
+                        self.assertEqual(view.tk.call(view.itemcget("fade", "image"), "get", 5, row), colour)
+                    app.root.event_generate("<Button-4>")
+                place = view.canvasy(0)
+                view.event_generate("<ButtonPress-1>", x=50, y=5)
+                view.event_generate("<B1-Motion>", x=50, y=25)
+                self.assertEqual(view.canvasy(0), place - 20, "a finger can start on it")
+                app.chat.scroll(-50000)
+                self.assertFalse(view.find_withtag("fade"), "nothing is above")
 
     def walk(self):
         """Every button that the arrow keys lead to from the talk button."""
