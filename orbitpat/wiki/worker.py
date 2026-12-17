@@ -139,16 +139,16 @@ def search(library, question):
     subject = [w for w in important if w not in SHAPE] or important
     if not subject:
         return []
-    keys = {stem(w) for w in important}
+    keys, topic = {stem(w) for w in important}, {stem(w) for w in subject}
 
-    paths, exact, covered = [], {}, set()
+    paths, exact, seen = [], {}, set()
     for run in phrases(words):
-        if not set(run) <= covered:
+        if not set(run) <= seen:
             found = list(library.titles(" ".join(run)))
             if found:
                 paths += found[:1]
                 exact[found[0]] = len({stem(w) for w in run} & keys) / len(keys)
-                covered |= set(run)
+                seen |= set(run)
     # Every word, then the subject, then each word with the names: "Moons of Mars" does not say "orbit".
     named = [w for w in subject if stem(w) in names]
     pairs = [" ".join([*named, w]) for w in subject if named and w not in named]
@@ -160,19 +160,30 @@ def search(library, question):
         title, text = library.article(path)
         if not text or title in scored or re.search(r"\bmay (?:also )?(?:refer to|mean)\b", text[:200]):
             continue
-        in_title = keys & {stem(w) for w in words_of(title)}
-        if len(in_title) > 1 and {stem(w) for w in words_of(title) if w not in FILLER} <= keys:
+        about = {stem(w) for w in words_of(title) if w not in FILLER}
+        in_title = keys & about
+        if len(in_title) > 1 and about <= keys and not {"from", "to", "for", "with"} & set(words_of(title)):
             exact[path] = max(exact.get(path, 0), len(in_title) / len(keys))
-        shared = len(keys & ({stem(w) for w in words_of(title + " " + text)})) / len(keys)
+        everything = {stem(w) for w in words_of(title + " " + text)}
+        shared = len(keys & everything) / len(keys)
         # An article must have the question's words in its title and text, or it is about something else.
-        if path in exact and shared >= 0.5 or shared == 1 or shared > 0.5 and in_title:
+        covered = max(len(about & topic) / len(topic), exact.get(path, 0))
+        # Names have to be there in any case. Without one, the title has to cover half the subject:
+        # "Walk" is no answer to who walked on the moon first.
+        fits = path in exact and shared >= 0.5 or shared == 1 or shared > 0.5 and in_title
+        fits = fits and (names & keys <= everything if names & keys else covered >= 0.5)
+        if fits:
             score = shared + len(in_title) / len(keys) + 2 * exact.get(path, 0) - 0.02 * rank
             score += len(in_title & names) / len(names) if names else 0
-            scored[title] = (score, shared, text)
+            scored[title] = (score, shared, about, text)
     best = sorted(scored.items(), key=lambda item: -item[1][0])
-    # The runner-up comes along only if it has nearly every word.
-    best = best[:1] + [item for item in best[1:] if item[1][1] > 0.7][: ARTICLES - 1]
-    return [{"title": title, "text": excerpt(text, keys)} for title, (_, _, text) in best]
+    chosen = best[:1]
+    for title, (score, shared, about, text) in best[1:]:
+        # Another article comes along only if its whole title is in the question and adds a word to it.
+        # Having the words somewhere in the text is not enough: Terraria mentions the Steam Deck.
+        if len(chosen) < ARTICLES and shared > 0.7 and about <= keys and about - chosen[0][1][2]:
+            chosen.append((title, (score, shared, about, text)))
+    return [{"title": title, "text": excerpt(text, keys)} for title, (*_, text) in chosen]
 
 
 if __name__ == "__main__":

@@ -26,6 +26,15 @@ COMPACT = ("--cache-type-k", "q8_0", "--cache-type-v", "q8_0")
 FACTUAL = ("--temp", "0.2", "--top-p", "0.8", "--top-k", "20", "--min-p", "0")
 server = llama_server.start(folder, model, threads, 65536, gpu_layers, COMPACT + FACTUAL)
 
+# Hermes' own identity asks for a report of "what's verified, and what's left" after finished work.
+# Small models can add that to an answer. SOUL.md replaces it with the same words without that part.
+# This home is an empty folder of the sandbox.
+with open(os.path.join(os.environ["HERMES_HOME"], "SOUL.md"), "w", encoding="utf-8") as soul:
+    soul.write(
+        "You are Hermes, a voice assistant. Be direct: a one-line question gets a one-line answer. No filler, no "
+        "restating the request back, no lists or reports. Plain claims over adjectives; when unsure, say so plainly."
+    )
+
 STYLE = (
     "You are a voice assistant running entirely on this device. "
     "Answer in at most two short sentences of plain text, because your answer is read aloud."
@@ -45,6 +54,7 @@ def reply(words, history):
         ephemeral_system_prompt=STYLE,
         skip_memory=True,
         skip_context_files=True,
+        load_soul_identity=True,
         skip_background_review=True,
         save_trajectories=False,
     )

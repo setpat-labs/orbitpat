@@ -15,7 +15,7 @@ Small models make things up. In our own test the smallest one said that Mars has
 
 - 64-bit x86 Linux with PulseAudio or PipeWire, and a screen of at least 1184 × 680
 - 16 GB of memory for the Deep model
-- About 13 GB of free storage
+- About 14 GB of free storage
 - Python 3.11 or newer with tkinter, plus `bubblewrap`, `curl`, `ffmpeg`, `git` and the PulseAudio tools (`pactl`, `parec`, `paplay`)
 
 The installer checks for these and names what is missing. It never asks for root.
@@ -52,7 +52,7 @@ Then test it. Neither command needs a microphone:
 
 ## Use
 
-Start Orbitpat from the application menu, or with `~/.local/bin/orbitpat`.
+Start Orbitpat from the application menu, or with `~/.local/bin/orbitpat`. The [user guide](docs/guide.md) shows each feature with pictures.
 
 1. Choose **Check audio** the first time, to hear a test sentence and try the microphone.
 2. Hold **Hold to talk**, ask a question, and release.
@@ -82,6 +82,22 @@ Orbitpat can remember things in a vault: a folder of Markdown files that [Obsidi
 - Each question to Hermes is first looked up in the notes. At most three short pieces that match go along with it, and the window names the notes they came from. Ask once does not use notes.
 
 The vault is `~/Documents/Orbitpat Vault`, made when you save the first note. To use a vault you already have, set `vault` to its folder. Orbitpat reads all of it, but writes only in the folder `Orbitpat` inside it. The **Model** menu shows the vault and has a switch that lasts until you close the window. Set `notes = false` to keep notes off.
+
+### Wikipedia
+
+Small models get facts wrong. Orbitpat can look them up in a Wikipedia stored on the device. The installer offers the small one. Add a larger one yourself if you have the space. The installer shows the size and the free space first, and stops if there is not enough.
+
+| Component | Contents | Size |
+|---|---|---|
+| `wiki-simple`, installed by default | Introductions from Simple English Wikipedia | 0.5 GB |
+| `--only wiki-intros` | The introduction of every article in English Wikipedia | 14.4 GB |
+| `--only wiki-full` | English Wikipedia without pictures. Also finds words deep inside an article | 52.7 GB |
+
+Questions such as "who was", "when did", "how tall is" and "tell me about" are looked up, in every tab. Chat, sums and questions about you are not. Say "look up …" to search for anything, or "look it up" to Hermes for the question you just asked. The introduction of the article that fits, sometimes two, goes along with the question, cut to a few sentences. The window names the articles that the model was given. If none fits, the model answers on its own. The model can still get it wrong, so check anything that matters.
+
+![An answer about the moons of Mars. Below it stands “Looked at: Wikipedia (CC BY-SA 4.0)” with the titles of two articles](docs/wikipedia.png)
+
+Set `wikipedia = false` to switch it off, or use `--skip wiki-simple --skip libzim` to leave it out. With several files in `~/.local/share/orbitpat/wikipedia`, the largest is used. Any other Wikipedia `.zim` file from [Kiwix](https://library.kiwix.org) works there too. Kiwix removes old versions after a few months. If a download is no longer there, update Orbitpat or put a newer file in that folder.
 
 ### Models
 
@@ -135,7 +151,7 @@ Once installed, Orbitpat works without a network connection and sends nothing an
 
 Three things to know:
 
-- The **installer** does use the network. It contacts GitHub, Hugging Face and PyPI, and Hermes' own installer contacts the services it needs.
+- The **installer** does use the network. It contacts GitHub, Hugging Face, PyPI and Kiwix, and Hermes' own installer contacts the services it needs.
 - Hermes Agent includes optional usage metrics. Inside Orbitpat they have no network to use. If you start the `hermes` command from Orbitpat's data folder yourself, you are outside the sandbox and Hermes' own settings apply.
 - If your default speaker or microphone is a network device, your sound system sends audio to it.
 
@@ -161,6 +177,8 @@ None of these are in this repository. [THIRD_PARTY.md](THIRD_PARTY.md) has the f
 | [Silero VAD](https://github.com/snakers4/silero-vad) | Finds speech and pauses | [MIT](https://github.com/snakers4/silero-vad/blob/master/LICENSE) |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and [NumPy](https://numpy.org) | Run the speech models | [Apache-2.0](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.4/LICENSE), [BSD-3-Clause](https://github.com/numpy/numpy/blob/v2.5.5/LICENSE.txt) |
 | [espeak-ng](https://github.com/espeak-ng/espeak-ng) | Text to phonemes | [GPL-3.0](https://github.com/espeak-ng/espeak-ng/blob/1.52.0/COPYING) |
+| [libzim](https://github.com/openzim/python-libzim) | Reads the offline Wikipedia | [GPL-3.0-or-later](https://github.com/openzim/python-libzim/blob/v4.1.0/LICENSE) |
+| [Wikipedia](https://www.wikipedia.org), packaged by [Kiwix](https://kiwix.org) | Facts | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 | [Joe voice](https://github.com/OHF-Voice/voice-datasets) | Speaks (default) | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | [Alba voice](https://datashare.ed.ac.uk/handle/10283/3270) | Speaks | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 

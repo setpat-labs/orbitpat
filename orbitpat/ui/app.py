@@ -14,6 +14,7 @@ import tkinter as tk
 from .. import SCREEN_NAME, agent, audio, models, processes
 from ..notes import Notes
 from ..speech import Speech
+from ..wiki import Wiki
 from .audio_check import AudioCheck
 from .common import AUTO_SESSION_SECONDS, AUTO_TURN_SECONDS, MAX_QUESTION, MIC_SECONDS
 from .hands_free import HandsFree
@@ -29,8 +30,14 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
         self.hermes = agent.Hermes(config)
         self.ask_model = models.backend(config).ask
         self.hermes_reply = self.hermes.reply
-        self.notes = Notes(config)
-        self.sources = [self.notes.find]  # Each takes a question and returns context.Snippets.
+        self.notes, self.wiki = Notes(config), Wiki(config)
+
+        def facts(words):
+            return self.wiki.find(words, self.history)
+
+        # Each takes a question and returns context.Snippets. Ask once promises not to use notes.
+        self.sources = [self.notes.find, facts]
+        self.once_sources = [facts]
         self.mic_status = audio.mic_status
         self.muted = audio.muted
         processes.closing.clear()

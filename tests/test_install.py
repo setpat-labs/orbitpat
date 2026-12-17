@@ -185,8 +185,8 @@ class DownloadTest(unittest.TestCase):
         self.assertIn("adi-everyday", ids([], ["adi-everyday"], []))
         self.assertEqual(ids(["whisper"], [], []), {"whisper"})
         self.assertNotIn("colibri", ids([], [], ["colibri"]))
-        self.assertFalse({"libzim", "wiki-simple"} & ids([], [], []), "Wikipedia is optional")
-        self.assertLessEqual({"libzim", "wiki-simple"}, ids([], ["wiki-simple"], []))
+        self.assertLessEqual({"libzim", "wiki-simple"}, ids([], [], []), "the small Wikipedia is a default")
+        self.assertFalse({"wiki-intros", "wiki-full"} & ids([], [], []), "the large ones are not")
         self.assertEqual(ids(["wiki-full"], [], []), {"wiki-full", "libzim"})
         with self.assertRaises(install.InstallError):
             ids(["typo"], [], [])
