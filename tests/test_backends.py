@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import agent, models, processes, speech
+from orbitpat import agent, config, models, processes, speech
 from orbitpat.config import Config
 from orbitpat.workers import llama_server
 
@@ -76,7 +76,8 @@ class AskOnceTest(Fixture):
         self.assertNotIn("--dev-bind", cmd)
         (self.data / "llama-vulkan").mkdir()
         (self.data / "llama-vulkan/llama-server").touch()
-        cmd = models.LlamaBackend(self.config).command("quick")
+        with mock.patch.object(config, "vulkan_ready", return_value=True):
+            cmd = models.LlamaBackend(self.config).command("quick")
         self.assertIn(str(self.data / "llama-vulkan"), cmd)
         self.assertEqual(cmd[-1], "99")
 

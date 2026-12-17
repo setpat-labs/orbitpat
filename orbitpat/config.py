@@ -49,6 +49,21 @@ def default_vault():
     return Path.home() / "Documents" / f"{APP_NAME} Vault"
 
 
+def vulkan_ready(root=Path("/")):
+    """True when models can use a graphics chip in the sandbox: a render node, its driver and the Vulkan library.
+
+    NVIDIA's driver needs more devices than the sandbox shows, so its chips do not count.
+    """
+    nodes = (root / "dev/dri").glob("renderD*")
+    chips = [(root / "sys/class/drm" / node.name / "device/driver").resolve().name for node in nodes]
+    folders = ("lib", "lib64", "lib/x86_64-linux-gnu")
+    return (
+        any(chip != "nvidia" for chip in chips)
+        and any((root / "usr/share/vulkan/icd.d").glob("*.json"))
+        and any((root / "usr" / folder / "libvulkan.so.1").exists() for folder in folders)
+    )
+
+
 @dataclass(frozen=True)
 class Config:
     data_dir: Path = field(default_factory=default_data_dir)
@@ -90,8 +105,9 @@ class Config:
 
     @property
     def gpu(self):
-        """True when the optional Vulkan build is installed and gpu_layers does not switch it off."""
-        return self.gpu_layers > 0 and (self.data_dir / "llama-vulkan/llama-server").is_file()
+        """True when the Vulkan build is installed, can work here, and gpu_layers does not switch it off."""
+        program = self.data_dir / "llama-vulkan/llama-server"
+        return self.gpu_layers > 0 and program.is_file() and vulkan_ready()
 
     @property
     def llama_dir(self):

@@ -52,12 +52,31 @@ class ConfigTest(unittest.TestCase):
         program = settings.data_dir / "llama-vulkan/llama-server"
         program.parent.mkdir(parents=True)
         program.touch()
-        self.assertTrue(settings.gpu)
-        self.assertEqual(settings.llama_dir, program.parent)
-        with mock.patch.dict(os.environ, {ENV_PREFIX + "GPU_LAYERS": "0"}):
-            settings = config.load()
-        self.assertFalse(settings.gpu)
-        self.assertEqual(settings.llama_dir, settings.data_dir / "llama")
+        with mock.patch.object(config, "vulkan_ready", return_value=False):
+            self.assertFalse(settings.gpu, "both builds are installed, but there is no chip to use")
+            self.assertEqual(settings.llama_dir, settings.data_dir / "llama")
+        with mock.patch.object(config, "vulkan_ready", return_value=True):
+            self.assertTrue(settings.gpu)
+            self.assertEqual(settings.llama_dir, program.parent)
+            with mock.patch.dict(os.environ, {ENV_PREFIX + "GPU_LAYERS": "0"}):
+                settings = config.load()
+            self.assertFalse(settings.gpu)
+            self.assertEqual(settings.llama_dir, settings.data_dir / "llama")
+
+    def test_vulkan_needs_a_chip_a_driver_and_the_library(self):
+        driver = self.home / "sys/class/drm/renderD128/device/driver"
+        parts = [
+            self.home / p for p in ("dev/dri/renderD128", "usr/share/vulkan/icd.d/a.json", "usr/lib/libvulkan.so.1")
+        ]
+        for path in (driver, *parts):
+            path.parent.mkdir(parents=True)
+        for path in parts:
+            self.assertFalse(config.vulkan_ready(self.home), f"without {path.name}")
+            path.touch()
+        for name, usable in (("amdgpu", True), ("nvidia", False)):
+            driver.symlink_to(self.home / name)
+            self.assertEqual(config.vulkan_ready(self.home), usable, name)
+            driver.unlink()
 
     def test_wikipedia_can_be_switched_off(self):
         self.assertTrue(config.load().wikipedia)

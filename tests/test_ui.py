@@ -6,8 +6,9 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from orbitpat import SCREEN_NAME, context, processes, ui
+from orbitpat import SCREEN_NAME, config, context, processes, ui
 from orbitpat.config import Config
 from orbitpat.skins import SKINS
 
@@ -84,7 +85,8 @@ class WindowTest(unittest.TestCase):
         self.app.ask()
         self.wait_for(lambda: self.app.state == "done", "the reply")
 
-    def test_auto_skips_the_smallest_model_on_the_graphics_chip(self):
+    @mock.patch.object(config, "vulkan_ready", return_value=True)
+    def test_auto_skips_the_smallest_model_on_the_graphics_chip(self, _):
         for name in ("models/everyday.gguf", "llama-vulkan/llama-server"):
             (self.data / name).parent.mkdir()
             (self.data / name).touch()

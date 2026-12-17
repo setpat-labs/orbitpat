@@ -103,15 +103,15 @@ Set `wikipedia = false` to switch it off, or use `--skip wiki-simple --skip libz
 
 Any GGUF model that llama.cpp can run will work. To use the Creative tab, put a model in `~/.local/share/orbitpat/models` and set `creative` to its file name. Check that model's licence yourself.
 
-### Faster answers on the graphics chip
+### The graphics chip
 
-By default the models run on the processor. An optional build of llama.cpp runs them on the graphics chip through Vulkan. On a Steam Deck it reads questions about six times as fast and writes answers almost three times as fast:
+On a Steam Deck the models run on the graphics chip, through Vulkan. It reads questions about six times as fast as the processor and writes answers almost three times as fast. Auto then answers short questions with Everyday instead of Quick, which is wrong more often.
 
-```sh
-./install.sh --with llama-vulkan
-```
+The installer adds two builds of llama.cpp, one for the graphics chip and one for the processor. Orbitpat uses the processor when it finds no usable Vulkan driver, when the chip fails to start a model, or when you set `gpu_layers = 0`. Only the Steam Deck's chip has been tested. NVIDIA chips are not used, because their driver needs more than the sandbox shows.
 
-Orbitpat uses it from then on, and Auto then answers short questions with Everyday instead of Quick, which is wrong more often. Model processes can then also reach the graphics chip, but still no network and none of your files. If the chip cannot be used, the model runs on the processor. Set `gpu_layers = 0` to switch it off.
+With the graphics chip, model processes can reach that chip, but still no network and none of your files.
+
+If you installed Orbitpat before this was the default, run `./install.sh` again.
 
 ### Measure the models
 
