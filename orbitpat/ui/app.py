@@ -207,6 +207,7 @@ class App(Layout, Menus, Keys, Talk, Recap, HandsFree, AudioCheck):
         self.hermes.stop()
         self.notes.stop()
         processes.kill_all()
+        self.speech_engine.stop()
         for timer in self.timers.values():
             self.root.after_cancel(timer)
         self.root.destroy()

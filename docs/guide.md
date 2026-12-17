@@ -69,6 +69,7 @@ All of them can be wrong. Check anything that matters.
 
 ## Faster answers
 
+- **The voice stays loaded.** Before, Orbit loaded it again for every reply, which took about two seconds.
 - **The model stays loaded.** Before, Orbit loaded it again for every question.
 - **The models run on the Deck's graphics chip.** Before, they ran on the processor. If the chip cannot be used, Orbit still uses the processor.
 - **Auto gives better short answers.** On the graphics chip it uses Everyday for them instead of Quick, which is wrong more often.

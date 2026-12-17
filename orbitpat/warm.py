@@ -1,7 +1,7 @@
 """A sandboxed process that keeps one model loaded between questions.
 
 It reads one JSON object per line and answers each with one line that holds an "answer". Only one
-model is in memory at a time: on a handheld the graphics chip and the system share it.
+language model is in memory at a time: on a handheld the graphics chip and the system share it.
 """
 
 import json
@@ -16,6 +16,7 @@ from . import processes
 
 class WarmModel:
     loaded = None  # The one whose model is in memory, across Hermes and the ask-once models.
+    shares_memory = False  # True for a small model that may stay loaded next to another one.
 
     def __init__(self, unload_after=None):
         self.lock = threading.Lock()
@@ -48,9 +49,10 @@ class WarmModel:
                 raise RuntimeError("closing")
             if self.timer:
                 self.timer.cancel()
-            other, WarmModel.loaded = WarmModel.loaded, self
-            if other not in (None, self):
-                other.stop()
+            if not self.shares_memory:
+                other, WarmModel.loaded = WarmModel.loaded, self
+                if other not in (None, self):
+                    other.stop()
             if self.process is None or self.process.poll() is not None or self.key != key:
                 self.stop()
                 self.process = processes.start(command(), stdin=sp.PIPE, stdout=sp.PIPE)

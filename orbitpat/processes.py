@@ -53,9 +53,9 @@ def run(cmd, data=b"", timeout=45, started=None):
         children.discard(process)
 
 
-def kill_all(keep=None):
+def kill_all(keep=()):
     for process in list(children):
-        if process is not keep and process.poll() is None:
+        if process not in keep and process.poll() is None:
             process.kill()
 
 

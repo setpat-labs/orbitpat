@@ -1,4 +1,7 @@
-"""Runs in the sandbox. Text on stdin, a WAV file on stdout.
+"""Runs in the sandbox. Keeps one voice loaded between sentences.
+
+Reads one JSON object per line, {"text": ...}, and answers each with one line, {"answer": ...}: a WAV
+file in base64, or nothing if the text has no words.
 
 espeak-ng turns the text into phonemes and sherpa-onnx runs the Piper voice on them. Two steps
 prepare the voice in the sandbox's temporary folder, so the downloaded file stays untouched:
@@ -8,6 +11,7 @@ prepare the voice in the sandbox's temporary folder, so the downloaded file stay
   such as "aɪ" and never heard a lone "a". Each joined vowel gets a private-use code point.
 """
 
+import base64
 import ctypes
 import io
 import json
@@ -123,10 +127,6 @@ def main():
     table.write_text(tokens, encoding="utf-8")
 
     phonemize = espeak(espeak_dir, config["espeak"]["voice"])
-    spoken = [to_points(s, points) for s in sentences(sys.stdin.read(), phonemize)]
-    if not any(spoken):
-        raise RuntimeError("nothing to say")
-
     style = config["inference"]
     vits = sherpa_onnx.OfflineTtsVitsModelConfig(
         model=str(ready),
@@ -138,20 +138,27 @@ def main():
     tts = sherpa_onnx.OfflineTts(
         sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(vits=vits, num_threads=4))
     )
-    request = sherpa_onnx.GenerationConfig()
-    request.phoneme_codepoints = [s for s in spoken if s]
-    audio = tts.generate("", request)
-    samples = np.clip(np.asarray(audio.samples), -1, 1)
-    if not len(samples):
-        raise RuntimeError("no speech was made")
 
-    out = io.BytesIO()
-    with wave.open(out, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(audio.sample_rate)
-        w.writeframes((samples * 32767).astype("<i2").tobytes())
-    sys.stdout.buffer.write(out.getvalue())
+    def speak(text):
+        request = sherpa_onnx.GenerationConfig()
+        request.phoneme_codepoints = [p for p in (to_points(s, points) for s in sentences(text, phonemize)) if p]
+        if not request.phoneme_codepoints:
+            return b""
+        audio = tts.generate("", request)
+        samples = np.clip(np.asarray(audio.samples), -1, 1)
+        if not len(samples):
+            raise RuntimeError("no speech was made")
+        out = io.BytesIO()
+        with wave.open(out, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(audio.sample_rate)
+            w.writeframes((samples * 32767).astype("<i2").tobytes())
+        return out.getvalue()
+
+    for line in sys.stdin:
+        wav = speak(json.loads(line)["text"])
+        print(json.dumps({"answer": base64.b64encode(wav).decode()}), flush=True)
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@ def check(settings):
     speech = Speech(settings)
     voice = settings.installed_voices()[0]
     heard = say_and_hear(speech, voice, MOON_SAMPLE, "mars")
+    speech.stop()
     ask = models.backend(settings).ask
     for slot in config.TIERS:
         if settings.model_path(slot).is_file():
@@ -47,6 +48,7 @@ def check_hermes(settings):
             history += [{"role": "user", "content": heard}, {"role": "assistant", "content": answer}]
     finally:
         hermes.stop()
+        speech.stop()
 
 
 def main(arguments=None):
