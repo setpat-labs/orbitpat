@@ -70,6 +70,18 @@ Later, ask Hermes: "What is the number of my locker?" **Looked at**, below the a
 
 Notes are Markdown files in `~/Documents/Orbitpat Vault`. The **Model** menu shows the folder and can switch notes off until you close the window.
 
+## Wikipedia
+
+Small models get facts wrong, so Orbit looks them up in a Wikipedia stored on the Deck. The installer offers a small one of 0.5 GB. The README lists the larger ones.
+
+- Just ask: "When was the Steam Deck released?" Questions such as "who was", "when did", "how tall is" and "tell me about" are looked up in every tab.
+- Say "look up", and then the subject, to search for anything else.
+- After an answer from Hermes, say "look it up" to check the question you just asked.
+
+![An answer with the Wikipedia articles it looked at](guide/wikipedia.png)
+
+**Looked at** names the articles that were found. One of them may have nothing to do with your question, and the model can still get the answer wrong. To switch this off, set `wikipedia = false` in the config file.
+
 ## Skins
 
 Choose **Skin** at the bottom of the window. There are six, and High contrast also has larger text. The change is immediate, and Orbit remembers it.
