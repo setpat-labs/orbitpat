@@ -49,6 +49,53 @@ All of them can be wrong. Check anything that matters.
 
 ![The Model menu](guide/model-menu.png)
 
+## Faster answers
+
+- **The model stays loaded.** Before, Orbit loaded it again for every question.
+- **The models run on the Deck's graphics chip.** Before, they ran on the processor. If the chip cannot be used, Orbit still uses the processor.
+- **Auto gives better short answers.** On the graphics chip it uses Everyday for them instead of Quick, which is wrong more often.
+
+| Seconds per question | Before | Now, processor | Now, graphics chip |
+|---|---|---|---|
+| Hermes, Quick | 11.9 | 0.9 | 0.4 |
+| Hermes, Everyday | 29.6 | 5.2 | **1.6** |
+| Hermes, Deep | not measured | not measured | 2.5 |
+| Quick tab | 4.7 | 0.5 | 0.3 |
+| Everyday tab | 8.2 | 3.1 | 1.2 |
+| Deep tab | 12.9 | 6.6 | 2.3 |
+
+These are typical times on a Steam Deck, from sending the question to having the text of the answer. Listening and speaking come on top. The first question is slower, because the model must load: with Hermes it still takes 15 to 23 seconds.
+
+If you installed Orbitpat on or before 17 December 2026, get the graphics chip build. In a terminal, go to the folder you cloned and run:
+
+```sh
+cd orbitpat
+git pull
+./install.sh
+```
+
+Parts you already have are kept. Then start Orbitpat again.
+
+To measure your own Deck, close Orbitpat and run this. It takes a few minutes:
+
+```sh
+~/.local/bin/orbitpat --bench
+```
+
+![The result of a measurement on a Steam Deck](guide/bench.png)
+
+The first line says whether the models run on the graphics chip or on the processor only. Then there is one line for each model:
+
+| Column | Meaning | Better |
+|---|---|---|
+| load | Time to load the model | Lower |
+| 1st token | Wait until the model starts to write | Lower |
+| tokens/s | Writing speed. A token is a short piece of a word | Higher |
+| answer | Typical time for a whole answer | Lower |
+| correct | Right answers in a quiz of 17 short questions | Higher |
+
+The quiz is small, so a difference of one or two answers means little. The last lines name the file with all numbers and answers.
+
 ## Hands-free
 
 1. On the Hermes tab, choose **Start Auto**.
