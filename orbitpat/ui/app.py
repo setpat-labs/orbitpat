@@ -12,7 +12,7 @@ import time
 import tkinter as tk
 
 from .. import SCREEN_NAME, agent, audio, models, processes
-from ..scene import BG, Scene
+from ..notes import Notes
 from ..speech import Speech
 from ..wiki import Wiki
 from .audio_check import AudioCheck
@@ -30,12 +30,18 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
         self.hermes = agent.Hermes(config)
         self.ask_model = models.backend(config).ask
         self.hermes_reply = self.hermes.reply
-        self.wiki = Wiki(config)
-        # Each takes a question and returns context.Snippets.
-        self.sources = [lambda words: self.wiki.find(words, self.history)]
+        self.notes, self.wiki = Notes(config), Wiki(config)
+
+        def facts(words):
+            return self.wiki.find(words, self.history)
+
+        # Each takes a question and returns context.Snippets. Ask once promises not to use notes.
+        self.sources = [self.notes.find, facts]
+        self.once_sources = [facts]
         self.mic_status = audio.mic_status
         self.muted = audio.muted
         processes.closing.clear()
+        self.notes.prepare()
 
         # Tabs, left to right: Hermes first, then the models that answer one question.
         slots = ["quick", "everyday", "deep"]
@@ -68,16 +74,16 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
         self.auto = False
         self.auto_started = 0.0
         self.auto_handle = None
-        self.voice_menu = self.policy_menu = None
+        self.voice_menu = self.policy_menu = self.skin_menu = None
 
         self.root = tk.Tk(className=SCREEN_NAME)
         self.root.title(f"{SCREEN_NAME}   •   Local ship computer")
         self.root.geometry("1184x680+42+26")
         self.root.resizable(False, False)
-        self.cv = tk.Canvas(self.root, width=1184, height=680, highlightthickness=0, bg=BG)
+        self.cv = tk.Canvas(self.root, width=1184, height=680, highlightthickness=0)
         self.cv.pack()
-        self.scene = Scene(self.cv)
-        self._build()
+        self.scene = None
+        self._paint(config.skin)
         self._bind()
         self.clear()
         self.set_mode("hermes")
@@ -130,7 +136,7 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
             self.heard(data)
         elif key == "found":
             self.found = data
-        elif key == "answer" and not self.checking:
+        elif key in ("answer", "note") and not self.checking:
             self.response = textwrap.shorten(data, width=250, placeholder="…")
             if self.mode == "hermes":
                 self.last_tier = self.turn_tier
@@ -146,6 +152,8 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
             self.playback()
         elif key == "played":
             self.reply_ready()
+        elif key == "fail" and data == "note":
+            self.show("error", "The note was not saved", f"Check the vault folder: {self.vault_name()}")
         elif key == "fail" and data in ("voice", "played"):
             self.show("done", SCREEN_NAME, self.response)
             self.text(self.topline, "Speech unavailable. You can still read the reply.")
@@ -183,6 +191,7 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
         processes.closing.set()
         self.release()
         self.hermes.stop()
+        self.notes.stop()
         processes.kill_all()
         for timer in self.timers.values():
             self.root.after_cancel(timer)

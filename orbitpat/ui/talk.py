@@ -8,8 +8,10 @@ import subprocess as sp
 import time
 
 from .. import audio, context, processes
+from ..notes import note_in
 from ..router import TIERS, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
+from ..wiki.rules import for_model
 from .common import MIC_SECONDS, credits
 
 
@@ -118,6 +120,12 @@ class Talk:
             return
         words = self.words
         self.found = ""
+        note = self.note()
+        if note:
+            self.turn_tier = None
+            self.show("thinking", "Saving your note", words)
+            self.work("note", lambda: self.notes.save(note) and "I saved that in today’s note.")
+            return
         if self.mode != "hermes":
             slot = self.mode
             style = "Answer in one sentence, naming both."
@@ -126,7 +134,7 @@ class Talk:
             processes.note(f"asking {self.config.label(slot)}")
             self.show("thinking", "On it.", words)
             temperature = 0.6 if slot == "creative" else 0.0
-            self.look_up(words, lambda question: self.ask_model(slot, f"{question} {style}", temperature))
+            self.look_up(self.once_sources, words, lambda q: self.ask_model(slot, f"{q} {style}", temperature))
             return
         tier, reason = pick_tier(words, self.history, self.last_tier, self.policy)
         if self.policy == "auto" and not self._has_model(tier) and self._has_model("balanced"):
@@ -135,18 +143,22 @@ class Talk:
         recent = list(self.history)
         processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
         self.show("thinking", "Hermes is thinking", words)
-        self.look_up(words, lambda question: self.hermes_reply(question, recent, tier))
+        self.look_up(self.sources, words, lambda question: self.hermes_reply(question, recent, tier))
 
-    def look_up(self, words, ask):
+    def look_up(self, sources, words, ask):
         """Asks with whatever the sources found. The chat history keeps only the words themselves."""
         turn = self.turn
 
         def answer():
-            snippets = context.gather(self.sources, words)
+            snippets = context.gather(sources, words)
             self.events.put((turn, "found", credits(snippets)))
-            return ask(context.prompt(words, snippets))
+            return ask(context.prompt(for_model(words) if snippets else words, snippets))
 
         self.work("answer", answer)
+
+    def note(self):
+        """The text to save if the words ask for a note. Works in every tab, because no model is needed."""
+        return note_in(self.words) if self.notes.on else ""
 
     def _has_model(self, tier):
         return self.config.model_path(TIERS[tier]).is_file()

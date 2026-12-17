@@ -1,10 +1,12 @@
-"""The tabs, and the menus for the voice and the Hermes model."""
+"""The tabs, and the menus for the voice, the Hermes model and the skin."""
 
 import tkinter as tk
+from pathlib import Path
 
-from ..config import VOICES
+from .. import processes
+from ..config import VOICES, save_skin
 from ..router import TIERS, pick_tier
-from ..scene import BG, TEAL, WHITE
+from ..skins import SKINS
 from .common import RESTING
 
 
@@ -29,8 +31,9 @@ class Menus:
         self.clear()
 
     def _menu(self):
-        colours = dict(bg="#10293f", fg=WHITE, activebackground=TEAL, activeforeground=BG)
-        return tk.Menu(self.root, tearoff=0, font=("Noto Sans", -18), **colours)
+        skin = self.cv.skin
+        colours = dict(bg=skin.menu, fg=skin.text, activebackground=skin.accent, activeforeground=skin.bg)
+        return tk.Menu(self.root, tearoff=0, font=skin.font(18), disabledforeground=skin.dim, **colours)
 
     @staticmethod
     def _ticked(chosen, text):
@@ -61,6 +64,35 @@ class Menus:
         else:
             self.refresh()
 
+    def choose_skin(self):
+        if self.auto or self.state not in RESTING:
+            return
+        if self.skin_menu:
+            self.skin_menu.destroy()
+        menu = self.skin_menu = self._menu()
+        for name, skin in SKINS.items():
+            title = self._ticked(name == self.skin_name, skin.title)
+            menu.add_command(label=title, command=lambda name=name: self.select_skin(name))
+        # Opens upwards, clear of the pointer, or letting go of the button would close it again.
+        # The height is only known once the menu is laid out.
+        menu.update_idletasks()
+        top = self.root.winfo_rooty() + 627 - menu.winfo_reqheight()
+        menu.tk_popup(self.root.winfo_rootx() + 500, top)
+
+    def select_skin(self, name):
+        """Changes the skin at once and remembers it."""
+        if self.auto or self.state not in RESTING or name == self.skin_name:
+            return
+        title, body = (self.cv.itemcget(item, "text") for item in (self.heading, self.body))
+        self._paint(name)
+        self.show(self.state, title, body)
+        if self.config.file:
+            try:
+                save_skin(self.config.file, name)
+            except (OSError, ValueError) as error:
+                processes.note(f"skin not saved: {error}")
+                self.text(self.topline, "Skin changed for now. The config file could not be saved.")
+
     def can_select(self):
         return self.mode == "hermes" and not self.auto and not self.checking and self.state in RESTING
 
@@ -84,7 +116,20 @@ class Menus:
             menu.add_command(
                 label=self._ticked(key == self.policy, title), command=lambda key=key: self.set_policy(key)
             )
+        menu.add_separator()
+        menu.add_command(label=self._ticked(self.notes.on, "Use my notes"), command=self.toggle_notes)
+        menu.add_command(label="    " + self.vault_name(), state="disabled")
         menu.tk_popup(self.root.winfo_rootx() + 872, self.root.winfo_rooty() + 232)
+
+    def toggle_notes(self):
+        if self.can_select():
+            self.notes.switch(not self.notes.on)
+            self.refresh()
+
+    def vault_name(self):
+        path = str(self.notes.vault)
+        home = str(Path.home())
+        return "~" + path[len(home) :] if path.startswith(home + "/") else path
 
     def show_route(self):
         visible = self.mode == "hermes" and not self.checking
@@ -96,7 +141,7 @@ class Menus:
         title = "HERMES   /   ON DEVICE"
         if self.state == "review":
             preview = pick_tier(self.words, self.history, self.last_tier, self.policy)[0]
-            title = "NEXT   /   " + "   •   ".join(self.tier_names(preview)).upper()
+            title = "NEXT   /   " + ("YOUR NOTES" if self.note() else "   •   ".join(self.tier_names(preview)).upper())
         elif self.state in ("thinking", "talking", "playing", "done") and self.turn_tier:
             title = "HERMES   /   " + "   •   ".join(self.tier_names(self.turn_tier)).upper()
             if self.state == "thinking" and not self.auto:
@@ -105,4 +150,4 @@ class Menus:
             title = "AUTO   /   HERMES   •   " + self.voice_name.upper()
         if self.source == "sample":
             title = "SAMPLE   /   " + title.split("/")[-1].strip()
-        self.text(self.badge, title)
+        self.text(self.badge, title, room=415)  # up to the model menu

@@ -4,6 +4,12 @@
 # data_dir = "~/.local/share/orbitpat"   # ORBITPAT_DATA_DIR
 # threads = 4                            # ORBITPAT_THREADS
 # voice = "joe"                          # ORBITPAT_VOICE: joe or alba
+# skin = "orbit"                         # ORBITPAT_SKIN: orbit, night, paper, terminal, contrast or bubblegum
+
+# Notes: a folder of Markdown files. It can be an Obsidian vault you already have. Orbitpat reads
+# all of it and writes only in the folder "Orbitpat" inside it.
+# notes = true                           # ORBITPAT_NOTES: true or false
+# vault = "~/Documents/Orbitpat Vault"   # ORBITPAT_VAULT
 
 # Looks up facts in the offline Wikipedia, if one is installed.
 # wikipedia = true                       # ORBITPAT_WIKIPEDIA: true or false
