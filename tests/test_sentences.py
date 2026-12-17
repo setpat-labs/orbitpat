@@ -1,0 +1,61 @@
+import unittest
+
+from orbitpat.sentences import LONGEST, clean, cut
+
+ANSWERS = {
+    "Mars has two moons. They are Phobos and Deimos.": ["Mars has two moons.", "They are Phobos and Deimos."],
+    "Dr. Smith met Mr. J. R. Jones at St. Mary's. He left.": [
+        "Dr. Smith met Mr. J. R. Jones at St. Mary's.",
+        "He left.",
+    ],
+    "It is 3.5 km, e.g. a short walk. Go!": ["It is 3.5 km, e.g. a short walk.", "Go!"],
+    "Pi is about 3.14. It never ends.": ["Pi is about 3.14.", "It never ends."],
+    "It was 1969. Then came No. 5 in the U.S. Navy.": ["It was 1969.", "Then came No. 5 in the U.S. Navy."],
+    "It began on Jan. 5, 1900. It ended in Feb. Nobody knew.": [
+        "It began on Jan. 5, 1900.",
+        "It ended in Feb.",
+        "Nobody knew.",
+    ],
+    "No. That is wrong.": ["No.", "That is wrong."],
+    "Come at 5 p.m. We eat at 6 p.m. on Sundays.": ["Come at 5 p.m.", "We eat at 6 p.m. on Sundays."],
+    "Apples, pears, etc. are fruit. Well... maybe.": ["Apples, pears, etc. are fruit.", "Well... maybe."],
+    'She said "Stop!" Then (at last.) He did.': ['She said "Stop!"', "Then (at last.)", "He did."],
+    "**Yes.** **It** is.": ["Yes.", "It is."],
+    "Three things:\n1. Red\n2. Green. It is dark\n3. Blue": [
+        "Three things:",
+        "1. Red",
+        "2. Green.",
+        "It is dark",
+        "3. Blue",
+    ],
+    "1) Boil it. 2) Eat it.": ["1) Boil it.", "2) Eat it."],
+    "The answer is 1. That is odd.": ["The answer is 1.", "That is odd."],
+    "no full stop": ["no full stop"],
+    "": [],
+}
+
+
+class SentencesTest(unittest.TestCase):
+    def test_whole_answers(self):
+        for answer, sentences in ANSWERS.items():
+            with self.subTest(answer):
+                self.assertEqual(cut(clean(answer), finished=True), sentences)
+
+    def test_more_text_never_changes_an_earlier_sentence(self):
+        """What was said cannot be taken back, however the model cuts its text into pieces."""
+        for answer in (*ANSWERS, "A rather long sentence, number one. " * 12, "Yes. " * 70):
+            whole, before = cut(clean(answer), finished=True), []
+            for end in range(len(answer) + 1):
+                now = cut(clean(answer[:end]))
+                self.assertEqual(now[: len(before)], before, answer[:end])
+                before = now
+            self.assertEqual(whole[: len(before)], before, answer)
+            self.assertEqual(" ".join(whole), clean(answer), "nothing is lost")
+
+    def test_a_sentence_is_ready_when_the_next_one_begins(self):
+        self.assertEqual(cut("It is 3."), [], "this can still become 3.5")
+        self.assertEqual(cut("It is 3. T"), ["It is 3."])
+
+    def test_long_answers_are_shortened(self):
+        self.assertLessEqual(len(clean("word " * 100)), LONGEST)
+        self.assertTrue(clean("word " * 100).endswith("word…"))

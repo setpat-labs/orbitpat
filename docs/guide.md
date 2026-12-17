@@ -28,7 +28,7 @@ Do this before your first question. The test words never reach a model.
 
 1. Hold **Hold to talk**, ask your question, and let go. You have 12 seconds.
 2. Read what Orbit heard. Choose **Ask Hermes** to send it, or **Discard**.
-3. To go on, hold **Hold to reply**. Hermes remembers the last four exchanges. **Clear chat**, in the **Menu**, starts again.
+3. To go on, hold **Hold to reply**. Hermes remembers what you said before.
 
 ![Orbit shows the question before sending it](guide/review.png)
 
@@ -37,6 +37,20 @@ Do this before your first question. The test words never reach a model.
 ### With the buttons
 
 In Desktop Mode, the D-pad moves a frame from button to button. **A** presses the button in the frame, and you can hold it to talk. **B** closes a menu. Without an open menu, B stops Auto or closes the window. On a keyboard these are the arrow keys, Enter and Escape.
+
+## Go on later
+
+Close Orbit whenever you like. The next time, the last messages are back, and you can ask "What were we talking about yesterday?"
+
+- Hermes knows at least the last four exchanges word for word. Older ones become a short summary, with a sentence for each. The Quick model writes it after five seconds in which nothing happens, and stops when you go on, so you never wait for it. A summary can miss something or get it wrong, and the oldest parts are dropped in time.
+- Quick, Everyday and Deep save nothing. You can use them and come back to Hermes.
+- **Clear chat**, in the **Menu**, deletes the conversation and starts again. Notes and logs are separate files, and stay.
+
+The conversation and its summary are in one file on the Deck, and nothing is sent anywhere. The file is plain JSON. Only your user account can read it, but it is not encrypted. To delete it without opening Orbit:
+
+```sh
+rm ~/.local/share/orbitpat/conversation.json
+```
 
 ## Choose a model
 
@@ -55,6 +69,7 @@ All of them can be wrong. Check anything that matters.
 
 ## Faster answers
 
+- **The voice stays loaded.** Before, Orbit loaded it again for every reply, which took about two seconds.
 - **The model stays loaded.** Before, Orbit loaded it again for every question.
 - **The models run on the Deck's graphics chip.** Before, they ran on the processor. If the chip cannot be used, Orbit still uses the processor.
 - **Auto gives better short answers.** On the graphics chip it uses Everyday for them instead of Quick, which is wrong more often.
@@ -95,7 +110,8 @@ The first line says whether the models run on the graphics chip or on the proces
 | load | Time to load the model | Lower |
 | 1st token | Wait until the model starts to write | Lower |
 | tokens/s | Writing speed. A token is a short piece of a word | Higher |
-| answer | Typical time for a whole answer | Lower |
+| answer | Typical time for the whole text of an answer | Lower |
+| 1st word | Typical time until the voice can start with the first sentence | Lower |
 | correct | Right answers in a quiz of 17 short questions | Higher |
 
 The quiz is small, so a difference of one or two answers means little. The last lines name the file with all numbers and answers.

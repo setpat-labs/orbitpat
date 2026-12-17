@@ -80,7 +80,7 @@ class Remember:
                 self.timers["learn"] = self.root.after(IDLE_MS, self._learn)
             return
         if self.stop_learning:
-            self.stop_learning.set()
+            self.picker.stop()
         if self.state == "recording":
             self.remembered, self.memory_text = [], ""
 
@@ -89,7 +89,7 @@ class Remember:
         if not self.learning():
             self.leave_memory()
             return
-        statements, stop = list(self.waiting), threading.Event()
+        statements, stop = list(self.waiting), self.picker.start()
         self.stop_learning = stop
 
         def job():
@@ -112,6 +112,7 @@ class Remember:
             self.stop_learning = None
         self.waiting = [words for words in self.waiting if words not in statements]
         self.mind_memory()
+        self.fold_later()  # It waited, so that only one of them uses the processor.
         if lines:  # Also when the user has gone on already. Then it shows after the next answer.
             self.remembered = lines
             text = "Remembered: " + "  •  ".join(map(facts.bare, lines))
@@ -122,7 +123,7 @@ class Remember:
         """Drops what is not in the note yet."""
         self.waiting, self.remembered, self.memory_text = [], [], ""
         if self.stop_learning:
-            self.stop_learning.set()
+            self.picker.stop()
 
     def undo(self):
         lines, self.remembered = self.remembered, []

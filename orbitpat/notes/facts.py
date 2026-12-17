@@ -4,12 +4,12 @@ A fact is always a piece of what the user said, word for word. The model only sa
 so it cannot add anything of its own.
 """
 
-import dataclasses
 import json
 import re
-import subprocess as sp
 
-from .. import models, processes
+from .. import processes
+from ..models import SideModel
+from ..transcript import pair
 
 NOTE = "About me"
 MOST_SPOKEN = 200  # Characters of facts in one spoken answer.
@@ -170,31 +170,27 @@ def told(lines):
     return f"You told me: {'; '.join(chosen)}." + (f" The note “{NOTE}” has {more} more." if more else "")
 
 
-class Picker:
-    """Asks a model which statements are worth keeping.
-
-    It runs on the processor, next to the model that Hermes keeps loaded, and leaves memory at once.
-    """
+class Picker(SideModel):
+    """Asks a model which statements are worth keeping."""
 
     def __init__(self, config):
-        self.model = models.LlamaBackend(dataclasses.replace(config, gpu_layers=0))
+        super().__init__(config, SLOT)
 
-    def ready(self):
-        return self.model.ready() and self.model.config.model_path(SLOT).is_file()
-
-    def pick(self, statements, stop):
-        """The lasting facts among the statements, and how many of them it looked at before the event `stop`."""
+    def pick(self, statements, stopped):
+        """The lasting facts among the statements, and how many of them it looked at before it was stopped."""
         # As earlier turns, the examples are read only once. The model is also surer this way.
         before = [{"role": "system", "content": TASK}]
         for text, verdict in EXAMPLES:
-            before += [{"role": "user", "content": text}, {"role": "assistant", "content": verdict}]
+            before += pair(text, verdict)
         options = {"before": before, "temperature": 0, "tokens": 1, "chances": True}
-        data = "".join(json.dumps({"question": text, **options}) + "\n" for text in statements).encode()
         try:
-            output = processes.run(self.model.command(SLOT), data, 120, stop)
-        except sp.TimeoutExpired as error:
-            output = error.output or b""
-        chances = [json.loads(line)["first"] for line in output.split(b"\n")[:-1]]
+            output = self.run([{"question": text, **options} for text in statements], 120, stopped)
+        except processes.Ended as ended:
+            if not stopped.is_set():
+                raise
+            output = ended.output
+        replies = map(json.loads, output.split(b"\n")[:-1])  # The last piece is empty, or half a line.
+        chances = [reply.get("first", {}) for reply in replies if "answer" in reply]
         return [text for text, first in zip(statements, chances, strict=False) if sure(first)], len(chances)
 
 

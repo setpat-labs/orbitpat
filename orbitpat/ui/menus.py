@@ -17,8 +17,8 @@ class Menus:
         if self.checking or self.auto or self.state not in RESTING:
             return
         if self.mode != mode:
-            self.reset_chat()
-        self.mode = mode
+            self.mode = mode
+            self.begin()
         if self.state == "idle":
             self.clear()
         self.refresh()
@@ -26,10 +26,20 @@ class Menus:
     def reset_chat(self):
         if self.state not in RESTING or self.auto or self.checking:
             return
+        try:
+            self.transcript.clear()
+        except OSError as error:
+            processes.note(f"saved chat not deleted: {error}")
+            self.begin()
+            self.show("error", "The saved chat was not deleted", f"Delete it yourself: {self.transcript.path}")
+            return
+        self.begin()
+
+    def begin(self):
+        """Opens a tab. Hermes goes on with its conversation, the others start with an empty panel."""
         self.last_tier = self.turn_tier = None
         self.route_reason = self.response = ""
-        self.history.clear()
-        self.turns.clear()
+        self.turns = list(self.transcript.turns) if self.mode == "hermes" else []
         self.hermes.stop()
         self.leave_memory()
         self.clear()

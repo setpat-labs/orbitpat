@@ -3,21 +3,32 @@
 Both directions run through sherpa-onnx. The Piper program itself is not used.
 """
 
+import base64
 import subprocess as sp
 from pathlib import Path
 
 from . import processes, sandbox
 from .config import VOICES
+from .warm import WarmModel
 
 # Both voices are recognised reliably with these words. Check that again before changing them.
 HERMES_SAMPLES = ("Our spaceship is called Apollo. What is its name?", "What did we call our spaceship?")
 MOON_SAMPLE = "How many moons orbit the planet Mars?"
 WORKERS = Path(__file__).resolve().parent / "workers"
+UNLOAD_AFTER = 300  # Seconds without a sentence until the voice leaves memory.
+
+
+class Voice(WarmModel):
+    shares_memory = True
 
 
 class Speech:
     def __init__(self, config):
         self.config = config
+        self.speaker = Voice(UNLOAD_AFTER)
+
+    def stop(self):
+        self.speaker.stop()
 
     def _command(self, *paths):
         venv = self.config.data_dir / "speech"
@@ -33,12 +44,18 @@ class Speech:
         return processes.run(cmd, pcm).decode().strip()
 
     def voice(self, text, name):
-        """WAV bytes of `text` in the given voice."""
+        """WAV bytes of `text` in the given voice, which stays loaded. Without any words, only loads it."""
+        reply = self.speaker.request(name, lambda: self._voice_command(name), {"text": text}, 45)
+        wav = base64.b64decode(reply["answer"])
+        if text and not wav:
+            raise RuntimeError("nothing to say")
+        return wav
+
+    def _voice_command(self, name):
         folder = self.config.voice_dir(name).resolve()
         model = folder / (VOICES[name][0] + ".onnx")
         espeak = self.config.espeak_dir.resolve()
-        cmd = self._command(folder, espeak) + [str(WORKERS / "tts.py"), str(model), str(espeak)]
-        return processes.run(cmd, text.encode())
+        return self._command(folder, espeak) + [str(WORKERS / "tts.py"), str(model), str(espeak)]
 
     def start_detector(self):
         """A process that reads samples and reports when the speaker has paused."""
