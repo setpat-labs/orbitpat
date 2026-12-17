@@ -110,7 +110,8 @@ The first line says whether the models run on the graphics chip or on the proces
 | load | Time to load the model | Lower |
 | 1st token | Wait until the model starts to write | Lower |
 | tokens/s | Writing speed. A token is a short piece of a word | Higher |
-| answer | Typical time for a whole answer | Lower |
+| answer | Typical time for the whole text of an answer | Lower |
+| 1st word | Typical time until the voice can start with the first sentence | Lower |
 | correct | Right answers in a quiz of 17 short questions | Higher |
 
 The quiz is small, so a difference of one or two answers means little. The last lines name the file with all numbers and answers.

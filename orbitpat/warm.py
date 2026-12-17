@@ -1,7 +1,8 @@
 """A sandboxed process that keeps one model loaded between questions.
 
-It reads one JSON object per line and answers each with one line that holds an "answer". Only one
-language model is in memory at a time: on a handheld the graphics chip and the system share it.
+It reads one JSON object per line and answers each with one line that holds an "answer". Lines with
+a "part" may come first: the text as it is written. Only one language model is in memory at a time:
+on a handheld the graphics chip and the system share it.
 """
 
 import json
@@ -42,8 +43,11 @@ class WarmModel:
                 process.wait()
         process.stdout.close()
 
-    def request(self, key, command, message, timeout):
-        """The reply to `message` from the process for `key`. command() gives its arguments."""
+    def request(self, key, command, message, timeout, on_part=None):
+        """The reply to `message` from the process for `key`. command() gives its arguments.
+
+        on_part(text) gets every part of the answer as soon as it is written.
+        """
         with self.lock:
             if processes.closing.is_set():
                 raise RuntimeError("closing")
@@ -61,7 +65,7 @@ class WarmModel:
             try:
                 process.stdin.write((json.dumps(message) + "\n").encode())
                 process.stdin.flush()
-                reply = self._answer(process, time.monotonic() + timeout)
+                reply = self._answer(process, time.monotonic() + timeout, on_part)
             except Exception:
                 self.stop()
                 raise
@@ -78,7 +82,7 @@ class WarmModel:
                 self.stop()
 
     @staticmethod
-    def _answer(process, deadline):
+    def _answer(process, deadline, on_part):
         # Reads the pipe directly: select() cannot see lines that a buffered reader already holds.
         waiting = b""
         while time.monotonic() < deadline:
@@ -91,8 +95,11 @@ class WarmModel:
             for line in lines:
                 try:
                     reply = json.loads(line)
-                    reply["answer"]
-                    return reply
+                    if "answer" in reply:
+                        return reply
+                    part = reply["part"]
                 except (ValueError, TypeError, KeyError):
                     continue
+                if on_part:
+                    on_part(part)
         raise RuntimeError("the model did not answer")

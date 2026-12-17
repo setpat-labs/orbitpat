@@ -3,6 +3,8 @@
 import contextlib
 import io
 import json
+import shutil
+import socket
 import subprocess as sp
 import sys
 import tempfile
@@ -30,14 +32,17 @@ class AIAgent:
     tools = None
     def __init__(self, **options):
         self.own = options.get("load_soul_identity")
+        self.part = options.get("stream_delta_callback")
     def run_conversation(self, words, conversation_history):
+        for text in ("You ", None, "are"):
+            self.part(text)
         path = os.path.join(os.environ["HERMES_HOME"], "SOUL.md")
         return {"final_response": open(path).read() if self.own else "what's verified, and what's left"}
 """
 FAKE_SERVER = """
 from unittest import mock
 URL = ALIAS = "local"
-start = mock.Mock()
+start = mock.Mock(**{{"return_value.poll.return_value": {ended}}})
 """
 
 
@@ -134,6 +139,84 @@ class AskOnceTest(Fixture):
         backend, _ = self.llama('import json; input(); print(json.dumps({"answer": " ** ** "}))')
         with self.assertRaises(RuntimeError):
             backend.ask("quick", "Hello")
+
+
+# Writes an answer piece by piece, the way llama.cpp does.
+STREAM = """
+import http.server, json, threading
+URL = "http://127.0.0.1:{port}"
+def piece(text, **more):
+    return ("data: " + json.dumps({{"choices": [{{"delta": {{"content": text}}}}], **more}}) + "\\n\\n").encode()
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def write(self, block):
+        self.wfile.write(f"{{len(block):x}}\\r\\n".encode() + block + b"\\r\\n")
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert request["stream"]
+        self.send_response(200)
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        self.close_connection = True
+        for block in (piece(None), piece("Two "), piece("moons."), piece("", timings={{"predicted_n": 2}})):
+            self.write(block)
+            if block == piece("Two ") and "Break off" in request["messages"][0]["content"]:
+                return  # Like a server that is killed: the end of the stream is missing.
+        self.write(b"data: [DONE]\\n\\n")
+        self.write(b"")
+    def log_message(self, *arguments):
+        pass
+class Server(http.server.HTTPServer):
+    kill = http.server.HTTPServer.shutdown
+def start(*arguments):
+    server = Server(("127.0.0.1", {port}), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+"""
+
+
+class PartsTest(Fixture):
+    def test_a_single_model_gives_its_text_while_it_writes(self):
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        shutil.copy(speech.WORKERS / "ask_once.py", self.data)
+        (self.data / "llama_server.py").write_text(STREAM.format(port=port))
+        (self.data / "llama/llama-server").touch()
+        backend = models.backend(self.config)
+        command = [sys.executable, str(self.data / "ask_once.py"), "llama", "model", "4", "0"]
+        backend.llama.command = lambda slot: command
+        self.addCleanup(backend.llama.stop)
+        parts = []
+        self.assertEqual(backend.ask("quick", "How many moons?", 0.0, parts.append), "Two moons.")
+        self.assertEqual(parts, ["Two ", "moons."])
+        self.assertEqual(backend.llama.details("quick", "Again?")["timings"], {"predicted_n": 2}, "parts are optional")
+
+        with self.assertRaisesRegex(RuntimeError, "did not answer"):
+            backend.llama.ask("quick", "Break off", 0.0, parts.append)
+        self.assertEqual(parts[2:], ["Two "], "what arrived is not an answer")
+        self.assertIsNone(backend.llama.process)
+        self.assertEqual(backend.ask("quick", "And now?"), "Two moons.", "the next question starts a new server")
+
+    def test_parts_arrive_before_the_answer(self):
+        program = """
+import json
+input()
+print(json.dumps({"part": "One. "}), flush=True)
+input()
+print(json.dumps({"answer": "One. Two."}), flush=True)
+"""
+        hermes, parts = agent.Hermes(self.config), []
+        hermes.command = lambda tier: [sys.executable, "-c", program]
+        self.addCleanup(hermes.stop)
+
+        def on_part(text):
+            parts.append(text)
+            hermes.process.stdin.write(b"go on\n")  # Without it, there is no answer.
+            hermes.process.stdin.flush()
+
+        self.assertEqual(hermes.reply("Hello", [], "fast", on_part), "One. Two.")
+        self.assertEqual(parts, ["One. "])
 
 
 class VoiceTest(Fixture):
@@ -239,15 +322,27 @@ class HermesTest(Fixture):
         self.addCleanup(hermes.stop)
         self.assertTrue(hermes.reply("Hello", [], "fast").startswith("fast"))
 
-    def test_hermes_gets_the_identity_of_a_voice_assistant(self):
-        """Its own asks for a report of what is verified and what is left, and models put that in answers."""
+    def converse(self, ended=None):
+        """One question to the real worker. `ended` is the exit code of a model server that has stopped."""
         home, source = self.data / "home", self.data / "source"
         home.mkdir()
         source.mkdir()
         (source / "run_agent.py").write_text(FAKE_HERMES)
-        (source / "llama_server.py").write_text(FAKE_SERVER)
+        (source / "llama_server.py").write_text(FAKE_SERVER.format(ended=ended))
         worker = [sys.executable, str(speech.WORKERS / "conversation.py"), "llama", "model", "4", "0", str(source)]
         request = json.dumps({"words": "Look up Mount Everest", "history": []}).encode()
-        result = sp.run(worker, input=request, capture_output=True, env={"HERMES_HOME": str(home)}, timeout=30)
+        return sp.run(worker, input=request, capture_output=True, env={"HERMES_HOME": str(home)}, timeout=30)
+
+    def test_hermes_gets_the_identity_of_a_voice_assistant(self):
+        """Its own asks for a report of what is verified and what is left, and models put that in answers."""
+        result = self.converse()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("voice assistant", json.loads(result.stdout)["answer"])
+        *parts, answer = map(json.loads, result.stdout.splitlines())
+        self.assertIn("voice assistant", answer["answer"])
+        self.assertEqual(parts, [{"part": "You "}, {"part": "are"}])
+
+    def test_a_server_that_stops_is_not_an_answer(self):
+        """Hermes then returns a sentence about steps and settings, which must not be read aloud."""
+        result = self.converse(ended=-9)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(b'"answer"', result.stdout)

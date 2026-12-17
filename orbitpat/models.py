@@ -1,7 +1,8 @@
 """Ask-once models: one question, one short answer, no memory.
 
-A backend is anything with ask(slot, question, temperature). The default, "auto", uses llama.cpp,
-which stays loaded between questions, and falls back to Colibri, which loads the model every time.
+A backend is anything with ask(slot, question, temperature, on_part). The default, "auto", uses
+llama.cpp, which stays loaded between questions and gives on_part the text as it is written. It falls
+back to Colibri, which loads the model every time and only has the whole answer.
 """
 
 import re
@@ -36,13 +37,13 @@ class LlamaBackend(WarmModel):
         cmd += ["/usr/bin/python3", "-u", str(WORKERS / "ask_once.py"), str(llama), str(model)]
         return processes.low_priority([*cmd, str(config.threads), str(config.gpu_layers if config.gpu else 0)])
 
-    def details(self, slot, question, temperature=0.0):
+    def details(self, slot, question, temperature=0.0, on_part=None):
         """The whole reply: the answer, the seconds it took to load the model, and llama.cpp's timings."""
         message = {"question": question, "temperature": temperature}
-        return self.request(slot, lambda: self.command(slot), message, 100)
+        return self.request(slot, lambda: self.command(slot), message, 100, on_part)
 
-    def ask(self, slot, question, temperature=0.0):
-        return tidy(self.details(slot, question, temperature)["answer"])
+    def ask(self, slot, question, temperature=0.0, on_part=None):
+        return tidy(self.details(slot, question, temperature, on_part)["answer"])
 
 
 class ColibriBackend:
@@ -63,7 +64,7 @@ class ColibriBackend:
             raise RuntimeError("unexpected Colibri output")
         return tidy(parts[-1])
 
-    def ask(self, slot, question, temperature=0.0):
+    def ask(self, slot, question, temperature=0.0, on_part=None):
         model = self.config.model_path(slot).resolve(strict=True)
         bundle = model.with_suffix(".colibri").resolve(strict=True)
         colibri = self.config.colibri_dir.resolve(strict=True)
@@ -84,10 +85,10 @@ class AutoBackend:
         self.colibri = ColibriBackend(config)
         self.llama = LlamaBackend(config)
 
-    def ask(self, slot, question, temperature=0.0):
+    def ask(self, slot, question, temperature=0.0, on_part=None):
         if self.llama.ready():
             try:
-                return self.llama.ask(slot, question, temperature)
+                return self.llama.ask(slot, question, temperature, on_part)
             except (RuntimeError, OSError):
                 if processes.closing.is_set() or not self.colibri.ready(slot):
                     raise
