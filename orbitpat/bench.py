@@ -9,7 +9,7 @@ import re
 import statistics
 import time
 
-from . import __version__, config, models
+from . import __version__, bench_parts, config, models
 
 # Question, and a pattern the lower-case answer must contain.
 QUIZ = (
@@ -43,6 +43,7 @@ def measure(backend, slot):
     began = time.monotonic()
     load = backend.details(slot, "Say hello.")["load"]
     first_answer, answers, waits, speeds, totals = time.monotonic() - began, [], [], [], []
+    words = []  # Per second. A token is often only a piece of a word.
     for question, pattern in QUIZ:
         began = time.monotonic()
         reply = backend.details(slot, question + STYLE)
@@ -51,6 +52,7 @@ def measure(backend, slot):
         waits.append(timings["prompt_ms"] / 1000)
         if timings["predicted_n"] > 4:  # One or two tokens are too few to time.
             speeds.append(timings["predicted_per_second"])
+            words.append(len(reply["answer"].split()) * speeds[-1] / timings["predicted_n"])
         answer = " ".join(reply["answer"].split())
         answers.append({"question": question, "answer": answer, "correct": correct(answer, pattern)})
     return {
@@ -58,6 +60,7 @@ def measure(backend, slot):
         "first_answer_seconds": round(first_answer, 2),
         "first_token_seconds": round(statistics.median(waits), 2),
         "tokens_per_second": round(statistics.median(speeds), 1) if speeds else None,
+        "words_per_second": round(statistics.median(words), 1) if words else None,
         "answer_seconds": round(statistics.median(totals), 2),
         "correct": sum(a["correct"] for a in answers),
         "questions": len(answers),
@@ -93,6 +96,7 @@ def run(settings, show=print):
         "threads": settings.threads,
         "gpu_layers": settings.gpu_layers if settings.gpu else 0,
         "models": results,
+        "parts": bench_parts.measure(settings, [question for question, _ in QUIZ], show),
     }
     folder = settings.data_dir / "bench"
     folder.mkdir(parents=True, exist_ok=True)
