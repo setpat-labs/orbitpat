@@ -147,7 +147,7 @@ Once installed, Orbitpat works without a network connection and sends nothing an
 
 - The speech and language models, Hermes and the voices run inside [bubblewrap](https://github.com/containers/bubblewrap) sandboxes with **no network access**. They cannot see your files either, only their own program files, read-only.
 - The parts outside the sandbox are the window, the tools that record and play sound, and `ffmpeg` for the sample questions. Orbitpat's code there opens no connections.
-- Recordings and chats stay in memory and are not written to disk, unless you ask for a log with `--log` or tell Orbitpat to remember something. **Clear chat** or closing the window removes them.
+- Recordings stay in memory. The conversation with Hermes is saved on the device, in `~/.local/share/orbitpat/conversation.json`, until you choose **Clear chat**. See [Go on later](docs/guide.md#go-on-later). Nothing else that you say is written to disk, unless you ask for a log with `--log` or tell Orbitpat to remember something.
 - Notes are read and written by a separate sandboxed program without network access. The models get only the few pieces that match a question. The search index in `~/.local/share/orbitpat/notes` contains a copy of the text of your notes.
 - Hermes' home folder is hidden from Hermes while it runs. Anything it writes goes to a temporary folder that disappears with the process.
 
