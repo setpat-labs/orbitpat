@@ -53,6 +53,20 @@ The Alba voice is based on these works, both licensed under [CC BY 4.0](https://
 
 Changes: the Piper project trained a speech model on these recordings. Neither group endorses Orbitpat.
 
+## Offline Wikipedia
+
+Optional, and only installed with `--with`. **Not confirmed yet**: nobody has checked these licences for this use.
+
+| Component | Version | Licence | Credit | Status |
+|---|---|---|---|---|
+| [python-libzim](https://github.com/openzim/python-libzim) with libzim `libzim` | 4.1.0 | [GPL-3.0-or-later](https://github.com/openzim/python-libzim/blob/v4.1.0/LICENSE) | The openZIM project and contributors | Not confirmed |
+| [Simple English Wikipedia](https://simple.wikipedia.org), introductions `wiki-simple` | 2026-09 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Wikipedia contributors | Not confirmed, credit required |
+| [English Wikipedia](https://en.wikipedia.org), introductions `wiki-intros` | 2026-09 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Wikipedia contributors | Not confirmed, credit required |
+| [English Wikipedia](https://en.wikipedia.org), full text `wiki-full` | 2026-06 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Wikipedia contributors | Not confirmed, credit required |
+
+- **libzim** is a separate download, like espeak-ng. Orbitpat loads it only in a sandboxed process that looks up articles. The licence text is in its folder. Its source is at [python-libzim 4.1.0](https://github.com/openzim/python-libzim/tree/v4.1.0) and [libzim](https://github.com/openzim/libzim).
+- **The ZIM files** are made and hosted by [Kiwix](https://kiwix.org). Orbitpat does not change them. It takes a few sentences from an article for the model to read, and names the article and the licence with them.
+
 ## From your system
 
 Orbitpat also runs programs that your Linux distribution provides: Python, Tk, bubblewrap, FFmpeg, curl, git and the PulseAudio tools.
