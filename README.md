@@ -95,7 +95,7 @@ Small models get facts wrong. Orbitpat can look them up in a Wikipedia stored on
 
 Questions such as "who was", "when did", "how tall is" and "tell me about" are looked up, in every tab. Chat, sums and questions about you are not. Say "look up …" to search for anything, or "look it up" to Hermes for the question you just asked. The introduction of the article that fits, sometimes two, goes along with the question, cut to a few sentences. The articles that the model was given are named below the answer. If none fits, the model answers on its own. The model can still get it wrong, so check anything that matters.
 
-![An answer about the moons of Mars. Below it stands “Looked at: Wikipedia (CC BY-SA 4.0)” with the titles of two articles](docs/wikipedia.png)
+![An answer about the release date of the Steam Deck. Below it stands “Looked at: Wikipedia (CC BY-SA 4.0)” with the title of the article](docs/wikipedia.png)
 
 Set `wikipedia = false` to switch it off, or use `--skip wiki-simple --skip libzim` to leave it out. With several files in `~/.local/share/orbitpat/wikipedia`, the largest is used. Any other Wikipedia `.zim` file from [Kiwix](https://library.kiwix.org) works there too. Kiwix removes old versions after a few months. If a download is no longer there, update Orbitpat or put a newer file in that folder.
 
