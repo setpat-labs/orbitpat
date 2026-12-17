@@ -11,6 +11,9 @@
 # notes = true                           # ORBITPAT_NOTES: true or false
 # vault = "~/Documents/Orbitpat Vault"   # ORBITPAT_VAULT
 
+# Looks up facts in the offline Wikipedia, if one is installed.
+# wikipedia = true                       # ORBITPAT_WIKIPEDIA: true or false
+
 # Model layers on the graphics chip. Needs ./install.sh --with llama-vulkan; 0 uses only the processor.
 # gpu_layers = 99                        # ORBITPAT_GPU_LAYERS: 99 means all of them
 

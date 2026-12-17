@@ -23,7 +23,7 @@ class Wiki:
 
     def find(self, words, history=()):
         """Snippets from the best articles. Empty when nothing is installed or the question is not factual."""
-        file = self.file()
+        file = self.file() if self.config.wikipedia else None
         question = search_words(words, history) if file else None
         if not question:
             return []

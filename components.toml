@@ -346,7 +346,7 @@ licence = "GPL-3.0-or-later"
 licence_url = "https://github.com/openzim/python-libzim/blob/v4.1.0/LICENSE"
 attribution = "python-libzim and libzim by the openZIM project and contributors"
 note = "Contains the C++ libzim and Xapian (GPL-2.0-or-later), ICU, Zstandard and liblzma. Source code: https://github.com/openzim/python-libzim/tree/v4.1.0 and https://github.com/openzim/libzim"
-default = false
+default = true
 cleared = true
 decision = "maintainer, 2026-12-17"
 
@@ -360,7 +360,7 @@ unpack = "zip"
 [[component]]
 id = "wiki-simple"
 name = "Simple English Wikipedia, introductions"
-purpose = "Offline Wikipedia, small. The suggested one"
+purpose = "Facts for the models, from a small offline Wikipedia"
 revision = "wikipedia_en-simple_all_mini_2026-09"
 homepage = "https://library.kiwix.org"
 licence = "CC-BY-SA-4.0"
@@ -368,7 +368,7 @@ licence_url = "https://creativecommons.org/licenses/by-sa/4.0/"
 attribution = "Wikipedia contributors, https://www.wikipedia.org. Packaged as a ZIM file by Kiwix."
 note = "One Wikipedia is enough. With several, Orbitpat uses the largest."
 needs = ["libzim"]
-default = false
+default = true
 cleared = true
 decision = "maintainer, 2026-12-17"
 

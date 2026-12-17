@@ -18,7 +18,7 @@ gh run list -R setpat-labs/orbitpat --workflow CI --branch main --commit SHA
 
 ## 2. Smoke test on a Steam Deck
 
-Use Desktop Mode, with the speakers unmuted and about 13 GB of free storage. The candidate gets its own folder, as in [A separate test copy](README.md#a-separate-test-copy), so an existing installation stays as it is.
+Use Desktop Mode, with the speakers unmuted and about 14 GB of free storage. The candidate gets its own folder, as in [A separate test copy](README.md#a-separate-test-copy), so an existing installation stays as it is.
 
 ### Install
 
