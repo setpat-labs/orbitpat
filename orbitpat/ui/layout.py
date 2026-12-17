@@ -179,12 +179,14 @@ class Layout:
             self.dock("Save note" if self.note() else "Ask " + self.speaker_name(), "Discard")
             advice = advice or "Wrong words? Discard them and try again."
         elif state == "done":
-            again = "Next sample" if self.source == "sample" and len(self.history) == 2 else "Hold to reply"
+            again = "Next sample" if self.source == "sample" and self.second_sample() else "Hold to reply"
             self.dock(again if hermes else "New question", "Play reply" if self.wav else "")
             if self.was_muted and self.wav:
                 advice = "Speakers muted  •  Unmute to hear the reply"
             elif not hermes:
                 advice = "Check important answers before using them."
+            elif self.transcript.failed:
+                advice = "This chat could not be saved. Check the free storage."
         else:
             self.dock("Working…", disabled=True)
             if state == "thinking" and hermes and not self.auto:

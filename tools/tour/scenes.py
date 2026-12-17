@@ -3,6 +3,8 @@
 import os
 import subprocess as sp
 
+from orbitpat import processes
+
 try:
     from orbitpat.skins import SKINS
 except ImportError:
@@ -92,6 +94,30 @@ def talk(t):
     t.wait(lambda: app.state == "review", "the words", cut=True)
     t.click(app.left)
     t.reply("follow-up")
+
+
+def restart(t):
+    app = t.open()
+    t.say("Orbit now remembers your conversation, even after you close it.")
+    t.ask("My dog is called Biscuit, and she is afraid of thunder. How can I help her?", app.left)
+    t.wait(lambda: app.state == "review", "the words", cut=True)
+    t.click(app.left)
+    t.reply("before")
+    t.say("Now we close Orbit, and start it again.")
+    app.close()
+    processes.closing.clear()
+    app = t.open()
+    t.shot("restarted")
+    t.say("The conversation is back. Ask about it.")
+    t.ask("What were we talking about yesterday?", app.left)
+    t.wait(lambda: app.state == "review", "the words", cut=True)
+    t.click(app.left)
+    t.reply("answer")
+    t.click(app.menu_button)
+    t.shot("clear-chat")
+    t.say("The conversation is saved in one file on this device. Clear chat, in the menu, deletes it.")
+    t.choose(app.menu, app.menu.index("end"))
+    t.shot("cleared")
 
 
 def models(t):
@@ -206,6 +232,7 @@ SCENES = {
     "first-start": first_start,
     "audio-check": audio_check,
     "talk": talk,
+    "restart": restart,
     "models": models,
     "hands-free": hands_free,
     "skins": skins,

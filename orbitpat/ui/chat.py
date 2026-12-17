@@ -3,7 +3,6 @@
 import struct
 import tkinter as tk
 import zlib
-from dataclasses import dataclass
 
 from ..scene import BASE, LARGE, SMALL, label, roundbox
 
@@ -20,15 +19,6 @@ def gradient(colour, w, h):
     return b"\x89PNG\r\n\x1a\n" + b"".join(
         struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data)) for kind, data in chunks
     )
-
-
-@dataclass
-class Turn:
-    words: str
-    speaker: str
-    sample: bool = False
-    answer: str = ""
-    found: str = ""
 
 
 class Chat:
