@@ -3,10 +3,14 @@
 import subprocess as sp
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 children = set()
 closing = threading.Event()
 log_file = None
+# bubblewrap ends a sandbox when the thread that started it ends, and the window's work runs in
+# short-lived threads. This one lives as long as the app, so a loaded model survives between turns.
+_starter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="starter")
 
 
 def open_log(path):
@@ -23,7 +27,7 @@ def note(message):
 
 def start(cmd, **options):
     options.setdefault("stderr", log_file or sp.DEVNULL)
-    process = sp.Popen(cmd, start_new_session=True, **options)
+    process = _starter.submit(sp.Popen, cmd, start_new_session=True, **options).result()
     children.add(process)
     return process
 
