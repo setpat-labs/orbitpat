@@ -116,7 +116,7 @@ class Remember:
         if lines:  # Also when the user has gone on already. Then it shows after the next answer.
             self.remembered = lines
             text = "Remembered: " + "  •  ".join(map(facts.bare, lines))
-            self.memory_text = textwrap.shorten(text, width=90, placeholder="…")
+            self.memory_text = textwrap.shorten(text, width=64, placeholder="…")  # two lines
         self.show_memory()
 
     def leave_memory(self):
