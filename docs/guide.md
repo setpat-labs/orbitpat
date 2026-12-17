@@ -121,6 +121,13 @@ Later, ask Hermes: "What is the number of my locker?" **Looked at**, below the a
 
 Notes are Markdown files in `~/Documents/Orbitpat Vault`. The **Model** menu shows the folder and can switch notes off until you close the window.
 
+## Facts about you
+
+The note `Orbitpat/About me.md` in your notes folder is for facts about you, one list entry each, such as "- My name is Ana".
+
+- "What do you know about me?" reads them to you.
+- "Forget that I'm vegetarian" removes the one you name. "Forget that" removes the newest one that starts with a date. Check the words, then choose **Forget it**.
+
 ## Wikipedia
 
 Small models get facts wrong, so Orbit looks them up in a Wikipedia stored on the Deck. The installer offers a small one of 0.5 GB. The README lists the larger ones.

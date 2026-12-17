@@ -150,4 +150,4 @@ class Menus:
         self.route_button.set(f"Model: {choice} ▾", False, not self.can_select())
         if self.state == "review":
             preview = pick_tier(self.words, self.history, self.last_tier, self.policy)[0]
-            self.text(self.badge, "Next: " + ("Your notes" if self.note() else "  •  ".join(self.tier_names(preview))))
+            self.text(self.badge, "Next: " + ("Your notes" if self.wish() else "  •  ".join(self.tier_names(preview))))

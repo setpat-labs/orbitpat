@@ -17,6 +17,7 @@ from pathlib import Path
 from .. import processes, sandbox
 from ..config import default_vault
 from ..context import Snippet
+from . import facts
 
 FOLDER = "Orbitpat"
 WORKER = Path(__file__).resolve().with_name("worker.py")
@@ -119,16 +120,29 @@ class Notes:
     def save(self, text):
         """Adds the text to today's note and returns the title of that note."""
         with self.lock:
-            if not self.vault.is_dir():
-                # Only the default vault is made from nothing: another one may be on a missing disk.
-                self.vault.mkdir(parents=self.vault == default_vault())
-            folder = self.vault / FOLDER
-            if not self.can_save or not folder.is_dir():
-                folder.mkdir(exist_ok=True)
-                self._discard()  # The folder is new, so the sandbox has to be set up again.
+            self._open_folder()
             # The sandbox does not know the time zone.
             day, clock = time.strftime("%Y-%m-%d %H:%M").split()
             return self._request({"save": text, "day": day, "time": clock}, 10)["saved"]
+
+    def _open_folder(self):
+        if not self.vault.is_dir():
+            # Only the default vault is made from nothing: another one may be on a missing disk.
+            self.vault.mkdir(parents=self.vault == default_vault())
+        folder = self.vault / FOLDER
+        if not self.can_save or not folder.is_dir():
+            folder.mkdir(exist_ok=True)
+            self._discard()  # The folder is new, so the sandbox has to be set up again.
+
+    def facts(self):
+        """The lines of the note about the user, oldest first."""
+        with self.lock:
+            return self._request({"lines": facts.NOTE}, 2)["lines"] if (self.vault / FOLDER).is_dir() else []
+
+    def unlearn(self, lines):
+        with self.lock:
+            self._open_folder()
+            self._request({"drop": lines, "from": facts.NOTE}, 10)
 
     def stop(self):
         process = self.process

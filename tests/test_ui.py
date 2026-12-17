@@ -285,6 +285,23 @@ class WindowTest(unittest.TestCase):
         self.ask("Remember that my locker is 45")
         self.assertEqual(self.asked[-1][0], "Remember that my locker is 45", "with notes off, Hermes gets the words")
 
+    def test_facts_are_told_and_forgotten_on_request(self):
+        app, lines = self.app, ["2026-12-17: My name is Ana", "2026-12-17: I like tea", "2026-12-17: I ski"]
+        app.notes.facts = lambda: list(lines)
+        app.notes.unlearn = lambda gone: [lines.remove(line) for line in gone]
+        self.review("What do you know about me?")
+        self.assertEqual(app.cv.itemcget(app.left.title, "text"), "Tell me")
+        for words, answer in (
+            ("What do you know about me?", "You told me: your name is Ana; you like tea; you ski."),
+            ("Forget that.", "I forgot that you ski."),
+            ("Forget that I like tea.", "I forgot that you like tea."),
+            ("Forget my dog.", "I have nothing like that in my notes about you."),
+        ):
+            self.ask(words)
+            self.assertEqual(app.response, answer)
+        self.assertEqual(lines, ["2026-12-17: My name is Ana"])
+        self.assertEqual(self.asked, [], "no model is needed")
+
     def test_notes_are_in_the_model_menu(self):
         app = self.app
         for on in (True, False):

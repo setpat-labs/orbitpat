@@ -8,7 +8,6 @@ import subprocess as sp
 import time
 
 from .. import audio, context, processes
-from ..notes import note_in
 from ..router import TIERS, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
 from ..wiki.rules import for_model
@@ -120,11 +119,11 @@ class Talk:
         words = self.words
         turn = Turn(words, self.speaker_name(), self.source == "sample")
         self.turns.append(turn)
-        note = self.note()
-        if note:
+        wish = self.wish()
+        if wish:
             self.turn_tier = None
-            self.show("thinking", "Saving your note", words)
-            self.work("note", lambda: self.notes.save(note) and "I saved that in today’s note.")
+            self.show("thinking", wish.title, words)
+            self.work("note", wish.job)
             return
         if self.mode != "hermes":
             slot = self.mode
@@ -160,10 +159,6 @@ class Talk:
             return ask(context.prompt(for_model(words) if snippets else words, snippets))
 
         self.work("answer", answer)
-
-    def note(self):
-        """The text to save if the words ask for a note. Works in every tab, because no model is needed."""
-        return note_in(self.words) if self.notes.on else ""
 
     def _has_model(self, tier):
         return self.config.model_path(TIERS[tier]).is_file()

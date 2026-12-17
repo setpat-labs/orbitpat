@@ -3,6 +3,8 @@
 Reads one JSON object per line and answers each with one line:
   {"find": "a question"}                                   {"found": [{"title": ..., "text": ...}]}
   {"save": "a text", "day": "2026-12-17", "time": "14:32"}  {"saved": "2026-12-17"}
+  {"lines": "About me"}                                    {"lines": ["2026-12-17: My name is Ana"]}
+  {"drop": ["2026-12-17: ..."], "from": "About me"}                     {"lines": [...]}
 
 Indexing happens between requests, one file at a time, so a request never waits for all of it.
 """
@@ -179,7 +181,11 @@ class Index:
         return [{"title": title, "text": text} for title, text in zip(titles, found.values(), strict=True)]
 
     def save(self, text, day, clock):
-        path = os.path.join(self.folder, day + ".md")
+        self.append(day, day, f"- {clock} {' '.join(text.split())}\n")
+        return day
+
+    def append(self, title, day, lines):
+        path = os.path.join(self.folder, title + ".md")
         flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW
         with open(os.open(os.path.join(self.vault, path), flags, 0o600), "r+b", buffering=0) as note:
             size = note.seek(0, os.SEEK_END)
@@ -187,11 +193,50 @@ class Index:
             if size:
                 note.seek(-1, os.SEEK_END)
                 start = "" if note.read(1) == b"\n" else "\n"
-            note.write(f"{start}- {clock} {' '.join(text.split())}\n".encode())
+            note.write((start + lines).encode())
             os.fsync(note.fileno())
         self.update(path, {})
         self.db.commit()
-        return day
+
+    def read(self, title):
+        """The lines of one of our own notes as bytes, and which of them are list entries: {number: text}."""
+        try:
+            path = os.path.join(self.vault, self.folder, title + ".md")
+            with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as note:
+                data = note.read()
+        except FileNotFoundError:
+            return [], {}
+        front = FRONT.match(data.decode("utf-8", "replace"))  # Obsidian may write the tags there as a list.
+        lines, entries = data.splitlines(keepends=True), {}
+        for number, line in enumerate(lines):
+            entry = re.match(r"\s*[-*+]\s+(\S.*)", line.decode("utf-8", "replace"))
+            if entry and number >= (len(front[0].splitlines()) if front else 0):
+                entries[number] = entry[1].strip()
+        return lines, entries
+
+    def drop(self, title, texts):
+        """Removes list entries. The rest of the note stays exactly as the user left it."""
+        lines, entries = self.read(title)
+        if not lines:
+            return
+        for text in texts:
+            number = next((n for n in reversed(entries) if entries[n] == text), None)
+            if number is not None:
+                lines[number] = b""
+                del entries[number]
+        path = os.path.join(self.folder, title + ".md")
+        full = os.path.join(self.vault, path)
+        # A finished copy takes the place of the note, so a crash cannot leave half of it.
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+        copy = os.path.join(self.vault, self.folder, ".orbitpat-copy")
+        with open(os.open(copy, flags, 0o600), "wb") as note:
+            note.writelines(lines)
+            note.flush()
+            os.fsync(note.fileno())
+        os.chmod(copy, stat.S_IMODE(os.stat(full).st_mode))
+        os.replace(copy, full)
+        self.update(path, {})
+        self.db.commit()
 
 
 def serve(index, requests=0, answers=1):
@@ -208,6 +253,11 @@ def serve(index, requests=0, answers=1):
         nonlocal scan
         if "save" in request:
             return {"saved": index.save(request["save"], request["day"], request["time"])}
+        if "drop" in request:
+            index.drop(request["from"], request["drop"])
+        title = request.get("lines") or request.get("from")
+        if title:
+            return {"lines": list(index.read(title)[1].values())}
         scan = scan or index.scan()
         deadline = time.monotonic() + CATCH_UP
         while scan and time.monotonic() < deadline:

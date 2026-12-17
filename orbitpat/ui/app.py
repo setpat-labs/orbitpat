@@ -22,10 +22,11 @@ from .hands_free import HandsFree
 from .keys import Keys
 from .layout import ROW, Layout
 from .menus import Menus
+from .remember import Remember
 from .talk import Talk
 
 
-class App(Layout, Menus, Keys, Talk, HandsFree, AudioCheck):
+class App(Layout, Menus, Keys, Talk, HandsFree, AudioCheck, Remember):
     def __init__(self, config):
         self.config = config
         self.speech_engine = Speech(config)

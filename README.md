@@ -80,6 +80,7 @@ Orbitpat can remember things in a vault: a folder of Markdown files that [Obsidi
 
 - Say "remember that my locker is number 42", "take a note: call Ana" or "note the gate code is 7". The text goes into today's note. No model is involved, so this works in every tab.
 - Each question to Hermes is first looked up in the notes. At most three short pieces that match go along with it, and the notes they came from are named below the answer. Ask once does not use notes.
+- Facts about you go in the note `Orbitpat/About me.md`, one list entry each. Ask "what do you know about me?" to hear them, or say "forget that I like tea" to remove one.
 
 The vault is `~/Documents/Orbitpat Vault`, made when you save the first note. To use a vault you already have, set `vault` to its folder. Orbitpat reads all of it, but writes only in the folder `Orbitpat` inside it. The **Model** menu shows the vault and has a switch that lasts until you close the window. Set `notes = false` to keep notes off.
 
