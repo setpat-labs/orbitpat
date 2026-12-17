@@ -15,7 +15,7 @@ docker run --rm -it --privileged -v "$PWD":/src -w /src debian:trixie-slim \
 
 Format and check Python with `ruff format .` and `ruff check .`.
 
-If you change speech, models or Hermes, also run `orbitpat --check` and `orbitpat --check-hermes` on a real installation.
+If you change speech, models or Hermes, also run `orbitpat --check` and `orbitpat --check-hermes` on a real installation. `python3 -m tests.offline /tmp/offline.log` uses every part of it once and reports each attempt to reach a network. It needs `strace`, a screen and sound.
 
 Every release also needs a test on a Steam Deck. [RELEASING.md](RELEASING.md) has the steps.
 
@@ -27,6 +27,7 @@ Every release also needs a test on a Steam Deck. [RELEASING.md](RELEASING.md) ha
 | `orbitpat/speech.py`, `audio.py` | Speech models, microphone and speakers |
 | `orbitpat/models.py`, `agent.py`, `router.py` | Ask-once models, Hermes, and the choice of model |
 | `orbitpat/warm.py`, `bench.py`, `bench_parts.py` | Keeping a model loaded, and measuring the models |
+| `orbitpat/transcript.py`, `ui/recap.py` | The saved conversation and its summary |
 | `orbitpat/notes/`, `context.py` | The notes, and how found text gets into a question |
 | `orbitpat/wiki/` | Looks up questions in an offline Wikipedia |
 | `orbitpat/sandbox.py` | What a model process may see |
