@@ -15,7 +15,7 @@ docker run --rm -it --privileged -v "$PWD":/src -w /src debian:trixie-slim \
 
 Format and check Python with `ruff format .` and `ruff check .`.
 
-If you change speech, models or Hermes, also run `orbitpat --check` and `orbitpat --check-hermes` on a real installation.
+If you change speech, models or Hermes, also run `orbitpat --check` and `orbitpat --check-hermes` on a real installation. `python3 -m tests.offline /tmp/offline.log` uses every part of it once and reports each attempt to reach a network. It needs `strace`, a screen and sound.
 
 Every release also needs a test on a Steam Deck. [RELEASING.md](RELEASING.md) has the steps.
 
