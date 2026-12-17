@@ -143,6 +143,8 @@ Start with `--log FILE` to collect the messages of every program and the time of
 
 Once installed, Orbitpat works without a network connection and sends nothing anywhere.
 
+**No network after install, tested on every change.** [One test](tests/test_offline.py) uses the window, Hermes, the ask-once models, the notes, Wikipedia and speech on a system without any network, with small stand-ins for the models. It fails if any program involved even tries to reach one. Another check allows network code only in the installer and in the two small programs that talk to a model inside its sandbox.
+
 - The speech and language models, Hermes and the voices run inside [bubblewrap](https://github.com/containers/bubblewrap) sandboxes with **no network access**. They cannot see your files either, only their own program files, read-only.
 - The parts outside the sandbox are the window, the tools that record and play sound, and `ffmpeg` for the sample questions. Orbitpat's code there opens no connections.
 - Recordings stay in memory. The conversation with Hermes is saved on the device, in `~/.local/share/orbitpat/conversation.json`, until you choose **Clear chat**. See [Go on later](docs/guide.md#go-on-later). Nothing else that you say is written to disk, unless you ask for a log with `--log` or tell Orbitpat to remember something.
