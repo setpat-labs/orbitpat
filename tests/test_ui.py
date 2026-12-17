@@ -2,15 +2,20 @@
 
 import gc
 import os
+import signal
+import subprocess as sp
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import SCREEN_NAME, config, context, processes, ui
+from orbitpat import SCREEN_NAME, audio, config, context, processes, ui
 from orbitpat.config import Config
 from orbitpat.skins import SKINS
+
+from .fakes import clip, fake_paplay
 
 TURNS = (
     ("fast", "What is the capital of China?"),
@@ -47,13 +52,13 @@ class WindowTest(unittest.TestCase):
         app.speech = False
         self.asked = []
 
-        def reply(words, history, tier):
+        def reply(words, history, tier, on_part=None):
             self.asked.append((words, history, tier))
             return f"Synthetic turn {len(self.asked)}"
 
         app.hermes_reply = reply
 
-        def ask_model(slot, question, temperature):
+        def ask_model(slot, question, temperature, on_part=None):
             app.ask_question = question
             return f"{slot} {temperature} {question}"
 
@@ -349,7 +354,7 @@ class WindowTest(unittest.TestCase):
         self.addCleanup(processes.log_file.close)
         self.ask("What is the capital of China?")
 
-        def broken(words, history, tier):
+        def broken(words, history, tier, on_part):
             raise RuntimeError("exit 127")
 
         app.hermes_reply = broken
@@ -436,6 +441,170 @@ class WindowTest(unittest.TestCase):
 
     def test_name_is_on_screen(self):
         self.assertTrue(self.app.root.title().startswith(SCREEN_NAME))
+
+    def stream(self, *pieces, gate=None):
+        """Hermes writes the first piece, and each other one after a call to the function this returns."""
+        app, more, self.said = self.app, threading.Semaphore(0), []
+        self.addCleanup(more.release, 99)
+        self.sounds = fake_paplay(self, self.data)
+
+        def reply(words, history, tier, on_part):
+            for i, piece in enumerate(pieces):
+                if i:
+                    more.acquire()
+                if isinstance(piece, Exception):
+                    raise piece
+                on_part(piece)
+            return "".join(pieces)
+
+        def voice(text, name):
+            if text:
+                self.said.append(text)
+                if gate:
+                    gate.wait(20)
+            return clip(text.encode() * 2) if text else b""
+
+        app.speech, app.hermes_reply, app.speech_engine.voice = True, reply, voice
+        self.review("Tell me about numbers")
+        app.ask()
+        return more.release
+
+    def sound(self):
+        """What was played, or is playing."""
+        return b"".join(self.sounds()).decode()
+
+    def test_the_first_sentence_is_spoken_while_the_rest_is_written(self):
+        app = self.app
+        go_on = self.stream("One is 1.", "5 no more. T", "wo. Thr", "ee.")
+        self.wait_for(lambda: app.turns[-1].answer, "the first words")
+        self.assertEqual(self.shown()[-1], "One is 1.", "the panel fills in live")
+        self.assertEqual(app.state, "thinking")
+        go_on()
+        self.wait_for(lambda: self.sound(), "the first sentence")
+        self.assertEqual((app.state, app.writing, self.said), ("playing", True, ["One is 1.5 no more."]))
+        self.assertEqual(self.shown()[-1], "One is 1.5 no more. T")
+        self.assertFalse(app.history, "only whole answers are remembered")
+        go_on()
+        go_on()
+        self.wait_for(lambda: app.state == "done", "the end")
+        sentences = ["One is 1.5 no more.", "Two.", "Three."]
+        self.assertEqual(self.said, sentences)
+        self.assertEqual(self.sounds(), ["".join(s * 2 for s in sentences).encode()], "one stream, in order")
+        self.assertEqual(app.history[-1]["content"], " ".join(sentences))
+        self.assertEqual(app.wav, clip(self.sounds()[0]), "Play reply has all of it")
+
+    def test_stopping_ends_the_writing_and_the_speaking(self):
+        app = self.app
+        app.auto, app.auto_started = True, time.monotonic()
+        self.stream("One. Two. T", "hree. Four.")
+        app.hermes.process = model = processes.start(["sleep", "60"], stdin=sp.PIPE, stdout=sp.PIPE)
+        self.wait_for(lambda: len(app.clips) == 2 and self.sound(), "the first sentences")
+        player = app.player.process
+        app.stop_auto()
+        self.assertIsNotNone(model.wait(10), "the model no longer writes")
+        self.assertIsNotNone(player.wait(10), "the player is silent")
+        turn, shown = app.turn, self.shown()
+        app.events.put((turn - 1, "clip", clip(b"late")))
+        app.events.put((turn - 1, "part", "late"))
+        app.events.put((turn, "marker", None))
+        with mock.patch.object(app, "handle") as handle:
+            self.wait_for(lambda: handle.called, "the marker")
+        handle.assert_called_once_with("marker", None)
+        self.assertEqual((app.state, app.player, app.draft, app.history), ("idle", None, "", ()))
+        self.assertEqual((self.shown(), self.said), (shown, ["One.", "Two."]))
+
+    def test_stopping_after_the_last_word_keeps_the_model(self):
+        app = self.app
+        app.auto, app.auto_started = True, time.monotonic()
+        self.stream("One. Two.")
+        app.hermes.process = model = processes.start(["sleep", "60"], stdin=sp.PIPE, stdout=sp.PIPE)
+        self.addCleanup(model.kill)
+        self.wait_for(lambda: not app.writing, "the whole text")
+        app.stop_auto()
+        with self.assertRaises(sp.TimeoutExpired):
+            model.wait(0.2)
+
+    def test_a_model_that_fails_halfway_is_not_spoken_any_further(self):
+        app = self.app
+        go_on = self.stream("One. T", RuntimeError("the model did not answer"))
+        self.wait_for(lambda: self.sound(), "the first sentence")
+        go_on()
+        self.wait_for(lambda: app.state == "error", "the message")
+        self.assertEqual((app.player, app.turns[-1].answer, app.history), (None, "", ()))
+
+    def test_another_answer_than_the_parts_is_spoken_from_its_start(self):
+        app = self.app
+        self.stream("One. Two. T")
+        self.wait_for(lambda: app.state == "done", "the end")
+        app.start_reply()
+        app.draft = "One. T"
+        app.show_draft()
+        app.write("Uno. Due.", finished=True)
+        self.wait_for(lambda: app.state == "done" and app.wav, "the end")
+        self.assertEqual(self.said[-3:], ["One.", "Uno.", "Due."])
+
+    def test_without_a_voice_the_text_still_arrives(self):
+        app = self.app
+        go_on = self.stream("One. T", "wo.")
+        self.wait_for(lambda: self.sound(), "the first sentence")
+        app.player.process.kill()
+        app.player.finish()
+        self.wait_for(lambda: app.player is None, "the failure")
+        app.events.put((app.turn, "clip", clip(b"late")))
+        self.wait_for(lambda: app.events.empty(), "the late clip")
+        self.assertEqual((app.state, app.player), ("thinking", None))
+        go_on()
+        self.wait_for(lambda: app.state == "done", "the text")
+        self.assertEqual(app.response, "One. Two.")
+        self.assertIn("Speech unavailable", self.text("topline"))
+
+    def test_a_stuck_player_does_not_lock_the_window(self):
+        app = self.app
+        go_on = self.stream("One. T", "wo.")
+        with mock.patch.object(audio, "LONGEST_CLIP", 0.5):
+            self.wait_for(lambda: self.sound(), "the first sentence")
+            app.player.process.send_signal(signal.SIGSTOP)
+            go_on()
+            self.wait_for(lambda: app.state == "done", "the end of the wait")
+        self.assertFalse(app.left.disabled or app.menu_button.disabled)
+        self.assertEqual(app.response, "One. Two.")
+
+    def test_after_a_stop_no_more_sentences_are_prepared(self):
+        app, gate = self.app, threading.Event()
+        self.addCleanup(gate.set)
+        self.stream("One. Two. Three.", gate=gate)
+        self.wait_for(lambda: self.said and not app.writing, "the first sentence")
+        app.hush()
+        gate.set()
+        deadline = time.monotonic() + 20
+        while not any(key == "voiced" for _, key, _ in list(app.events.queue)):  # The window must not take it.
+            self.assertLess(time.monotonic(), deadline, "the voice goes on")
+            time.sleep(0.005)
+        self.assertEqual(self.said, ["One."])
+
+    def test_muted_speakers_get_no_sound_but_the_reply_is_kept(self):
+        app = self.app
+        app.muted = lambda: True
+        self.stream("One. Two.")
+        self.wait_for(lambda: app.state == "done", "the end")
+        self.assertFalse(self.sounds())
+        app.muted = lambda: False
+        app.secondary()
+        self.wait_for(lambda: app.state == "done", "Play reply")
+        self.assertEqual(self.sound(), "One.One.Two.Two.")
+
+    def test_a_growing_answer_keeps_the_place_of_a_reader(self):
+        app, view = self.app, self.app.chat.view
+        for i in range(8):
+            self.ask(f"Question {i}: " + "why is the sky blue " * 8)
+        go_on = self.stream("One. T", "wo.")
+        self.wait_for(lambda: app.writing and app.response, "the first words")
+        self.assertEqual(view.yview()[1], 1, "it follows the text")
+        app.chat.scroll(-100)
+        place = view.canvasy(0)
+        go_on()
+        self.wait_for(lambda: app.state == "done", "the end")
+        self.assertEqual(view.canvasy(0), place)
 
     def test_wikipedia_text_is_credited_and_stays_out_of_the_chat(self):
         app = self.app

@@ -6,13 +6,13 @@ on is dropped.
 """
 
 import queue
-import textwrap
 import threading
 import time
 import tkinter as tk
 
 from .. import SCREEN_NAME, agent, audio, models, processes
 from ..notes import Notes
+from ..sentences import clean
 from ..speech import Speech
 from ..wiki import Wiki
 from .audio_check import AudioCheck
@@ -24,10 +24,11 @@ from .layout import ROW, Layout
 from .menus import Menus
 from .recap import Recap
 from .remember import Remember
+from .reply import Reply
 from .talk import Talk
 
 
-class App(Layout, Menus, Keys, Talk, Recap, HandsFree, AudioCheck, Remember):
+class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Remember):
     def __init__(self, config):
         self.config = config
         self.speech_engine = Speech(config)
@@ -65,6 +66,9 @@ class App(Layout, Menus, Keys, Talk, Recap, HandsFree, AudioCheck, Remember):
         self.view = ("", "")
         self.words = self.source = self.response = ""
         self.wav = b""
+        self.draft = ""  # what the model has written so far
+        self.writing = False
+        self.sentences = self.player = None  # for the voice, while it speaks
         self.turn = 0
         self.mic = None
         self.mic_level = 0.0
@@ -115,6 +119,7 @@ class App(Layout, Menus, Keys, Talk, Recap, HandsFree, AudioCheck, Remember):
             turn, key, data = self.events.get()
             if turn == self.turn and not (self.auto and self.auto_event(key, data)):
                 self.handle(key, data)
+        self.show_draft()
         self.timers["pump"] = self.root.after(70, self.pump)
 
     def handle(self, key, data):
@@ -143,16 +148,20 @@ class App(Layout, Menus, Keys, Talk, Recap, HandsFree, AudioCheck, Remember):
             self.heard(data)
         elif key == "found":
             self.turns[-1].found = data
+        elif key == "part":
+            self.draft += data
         elif key in ("answer", "note") and not self.checking:
-            self.response = self.turns[-1].answer = textwrap.shorten(data, width=250, placeholder="…")
+            self.write(clean(data), finished=True)
             del self.turns[:-MOST_TURNS]
             if self.mode == "hermes":
                 self.last_tier = self.turn_tier
                 self.transcript.add(self.turns[-1])
-            if self.speech:
-                self.speak(self.speaker_name())
-            else:
+            if not self.speech:
                 self.reply_ready()
+            elif self.sentences is None:  # The voice has failed by now.
+                self.text_only()
+            elif self.state == "thinking":
+                self.show("talking", self.speaker_name(), self.response)
             if self.mode == "hermes":
                 self.transcript.save()  # Last, because it waits for the disk.
                 if self.transcript.failed:
@@ -161,17 +170,21 @@ class App(Layout, Menus, Keys, Talk, Recap, HandsFree, AudioCheck, Remember):
             self.folded(*data)
         elif key == "fail" and data == "folded":
             pass  # It was interrupted, or the model failed. The next quiet moment tries again.
-        elif key == "voice":
-            self.wav = data
-            self.playback()
+        elif key == "clip":
+            self.play_clip(data)
+        elif key == "voiced":
+            self.voiced()
         elif key == "played":
             self.reply_ready()
         elif key == "fail" and data == "note":
+            self.hush()
             self.show("error", "The note was not saved", f"Check the vault folder: {self.vault_name()}")
-        elif key == "fail" and data in ("voice", "played"):
-            self.show("done", SCREEN_NAME, self.response)
-            self.advise("Speech unavailable. You can still read the reply.")
+        elif key == "fail" and data in ("voiced", "played"):
+            self.voice_failed()
         else:
+            if key == "fail" and data == "answer":
+                self.hush()
+                self.turns[-1].answer = ""
             advice = "Check the input and model files. Nothing was sent online."
             self.show("error", "Let’s try that again.", advice)
 
@@ -204,6 +217,7 @@ class App(Layout, Menus, Keys, Talk, Recap, HandsFree, AudioCheck, Remember):
     def close(self):
         processes.closing.set()
         self.release()
+        self.hush()
         self.summariser.stop()
         self.hermes.stop()
         self.notes.stop()

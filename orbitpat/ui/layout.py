@@ -144,7 +144,7 @@ class Layout:
             items.append(("you", self.words, "Sample question" if self.source == "sample" else "", False))
         elif state in ("recording", "hearing"):
             items.append(("you", "…", title, False))
-        elif state == "thinking":
+        elif state == "thinking" and not self.response:
             items.append(("orbit", title, "…", ""))
         elif state in ("idle", "error") and title:
             items.append(("notice", title, body))
@@ -203,7 +203,7 @@ class Layout:
 
     def clear(self):
         """Ready for the next question. Only Hermes keeps the earlier ones."""
-        self.turn += 1
+        self.hush()
         self.words = self.source = ""
         self.wav = b""
         if self.mode != "hermes":
