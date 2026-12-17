@@ -40,7 +40,8 @@ class WindowTest(unittest.TestCase):
 
     def open(self, config):
         app = self.app = ui.App(config)
-        self.addCleanup(app.close)
+        self.windows = [*getattr(self, "windows", []), app]
+        self.addCleanup(self.close_windows)
         app.muted = lambda: False
         app.mic_status = lambda: ("microphone", "")
         app.speech = False
@@ -128,6 +129,78 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(len(self.asked), 11)
         app.reset_chat()
         self.assertFalse(app.history or app.last_tier)
+
+    def close_windows(self):
+        while self.windows:
+            self.windows.pop().close()
+
+    def reopen(self):
+        """Closes the window and starts it again with the same data folder."""
+        config = self.app.config
+        self.close_windows()
+        self.open(config)
+
+    def test_the_conversation_survives_a_restart(self):
+        self.ask("My dog is called Biscuit.")
+        self.ask("Where shall we walk?")
+        self.reopen()
+        app = self.app
+        texts = ["My dog is called Biscuit.", "Synthetic turn 1", "Where shall we walk?", "Synthetic turn 2"]
+        self.assertEqual([text for text in self.shown() if "•" not in text], texts)
+        self.assertEqual((app.state, app.cv.itemcget(app.left.title, "text")), ("idle", "Hold to talk"))
+        self.ask("What were we talking about yesterday?")
+        sent = [message["content"] for message in self.asked[-1][1]]
+        self.assertEqual(sent[:4], texts)
+        self.assertIn("I remember", sent[-1])
+
+    def test_clear_chat_also_clears_the_saved_one(self):
+        self.ask("My dog is called Biscuit.")
+        saved = self.data / "conversation.json"
+        self.assertIn("Biscuit", saved.read_text())
+        self.choose("Clear chat")
+        self.assertFalse(saved.exists())
+        self.reopen()
+        self.assertEqual((self.shown(), self.app.history), (["Where shall we go?"], ()))
+        self.ask("Hello")
+        self.assertEqual(self.asked[-1][1], [])
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError):
+            self.app.reset_chat()
+        self.assertEqual(self.app.view[0], "The saved chat was not deleted")
+
+    def test_another_tab_does_not_end_the_conversation(self):
+        app = self.app
+        self.ask("My dog is called Biscuit.")
+        app.set_mode("quick")
+        self.assertEqual(self.shown(), ["Where shall we go?"])
+        self.ask("How many moons does Mars have?")
+        self.assertNotIn("moons", (self.data / "conversation.json").read_text(), "ask once keeps no memory")
+        app.set_mode("hermes")
+        self.assertIn("My dog is called Biscuit.", self.shown())
+        self.assertNotIn("How many moons does Mars have?", self.shown())
+        self.assertEqual(len(app.history), 2)
+
+    def test_a_full_disk_is_mentioned(self):
+        with mock.patch("orbitpat.transcript.os.replace", side_effect=OSError("disk full")):
+            self.ask("Hello")
+        self.assertIn("could not be saved", self.text("topline"))
+        self.assertEqual(self.app.state, "done")
+
+    def test_samples_come_in_pairs_also_after_a_restart(self):
+        app = self.app
+        app.speech_engine.hear = lambda pcm: pcm
+        app.hermes_sample = lambda index: f"Sample number {index}"
+        self.ask("My dog is called Biscuit.")
+        self.reopen()
+        app = self.app
+        app.speech_engine.hear = lambda pcm: pcm
+        app.hermes_sample = lambda index: f"Sample number {index}"
+        for index, following in ((0, "Next sample"), (1, "Hold to reply")):
+            app.sample_start()
+            self.wait_for(lambda: app.state == "review", "the sample")
+            self.assertEqual(app.words, f"Sample number {index}")
+            app.ask()
+            self.wait_for(lambda: app.state == "done", "the reply")
+            self.assertEqual(app.cv.itemcget(app.left.title, "text"), following)
 
     def test_missing_model_falls_back_to_everyday(self):
         (self.data / "models").mkdir()

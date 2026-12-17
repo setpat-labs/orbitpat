@@ -11,8 +11,8 @@ from .. import audio, context, processes
 from ..notes import note_in
 from ..router import TIERS, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
+from ..transcript import Turn
 from ..wiki.rules import for_model
-from .chat import Turn
 from .common import MIC_SECONDS, credits
 
 
@@ -28,7 +28,7 @@ class Talk:
             if self.mode != "hermes":
                 self.clear()
                 return
-            if self.source == "sample" and len(self.history) == 2:
+            if self.source == "sample" and self.second_sample():
                 self.sample_start()
                 return
         if self.state in ("idle", "error", "done"):
@@ -91,13 +91,18 @@ class Talk:
     def moon_sample(self):
         return audio.to_pcm(self.speech_engine.voice(MOON_SAMPLE, self.voice_name))
 
+    def second_sample(self):
+        """Whether the sample that asks about the first one comes next."""
+        answered = [turn.sample for turn in self.turns if turn.answer]
+        return bool(answered and answered[-1]) and answered[-2:] != [True, True]
+
     def sample_start(self):
         self.clear()
         self.source = "sample"
         self.show("hearing", "Listening to a sample", "")
         hear = self.speech_engine.hear
         if self.mode == "hermes":
-            index = 1 if self.history else 0
+            index = 1 if self.second_sample() else 0
             self.work("heard", lambda: hear(self.hermes_sample(index)))
         else:
             self.work("heard", lambda: hear(self.moon_sample()))
@@ -145,7 +150,7 @@ class Talk:
             tier, reason = "balanced", "Fast enough on the graphics chip"
         self.turn_tier, self.route_reason = tier, reason
         turn.speaker += "  •  " + self.tier_names(tier)[0]
-        recent = list(self.history)
+        recent = self.transcript.messages(words)
         processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
         self.show("thinking", "Hermes is thinking", words)
         self.look_up(self.sources, words, lambda question: self.hermes_reply(question, recent, tier))
