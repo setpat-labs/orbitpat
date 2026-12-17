@@ -21,6 +21,9 @@ def label(cv, x, y, text, size=16, colour=None, bold=False, anchor="w", room=Non
     return item
 
 
+TWO_LINES = 42  # The height between the answer and the buttons.
+
+
 def fit(cv, item, room=None):
     """Shrinks the font of a label until the text fits its room.
 
@@ -32,7 +35,15 @@ def fit(cv, item, room=None):
     size, bold, limit = cv.rooms[item]
     room = room or limit
     text = cv.itemcget(item, "text")
-    while size > 6 and int(cv.tk.call("font", "measure", cv.skin.font(size, bold), text)) > room:
+    lines = text.split("\n")
+
+    def too_big():
+        font = cv.skin.font(size, bold)
+        if len(lines) > 1 and int(cv.tk.call("font", "metrics", font, "-linespace")) * len(lines) > TWO_LINES:
+            return True
+        return max(int(cv.tk.call("font", "measure", font, line)) for line in lines) > room
+
+    while size > 6 and too_big():
         size -= 1
     cv.itemconfig(item, font=cv.skin.font(size, bold))
 

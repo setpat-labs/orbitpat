@@ -8,6 +8,7 @@ from pathlib import Path
 
 from orbitpat import SCREEN_NAME, context, processes, ui
 from orbitpat.config import Config
+from orbitpat.skins import SKINS
 
 TURNS = (
     ("fast", "What is the capital of China?"),
@@ -42,7 +43,12 @@ class WindowTest(unittest.TestCase):
             return f"Synthetic turn {len(self.asked)}"
 
         app.hermes_reply = reply
-        app.ask_model = lambda slot, question, temperature: f"{slot} {temperature} {question}"
+
+        def ask_model(slot, question, temperature):
+            app.ask_question = question
+            return f"{slot} {temperature} {question}"
+
+        app.ask_model = ask_model
         app.root.geometry("1184x680+0+0")
         app.root.focus_force()
         app.refresh()
@@ -268,3 +274,57 @@ class WindowTest(unittest.TestCase):
 
     def test_name_is_on_screen(self):
         self.assertTrue(self.app.root.title().startswith(SCREEN_NAME))
+
+    def test_wikipedia_text_is_credited_and_stays_out_of_the_chat(self):
+        app = self.app
+        source = "Wikipedia (CC BY-SA 4.0)"
+
+        def facts(words):
+            return [context.Snippet(source, title, "Two moons.") for title in ("Mars", "Moon")]
+
+        app.sources[:] = app.once_sources[:] = [facts]
+        credit = f"Looked at: {source} “Mars”, “Moon”"
+        self.ask("How many moons does Mars have?")
+        self.assertIn("Two moons.", self.asked[-1][0])
+        self.assertEqual(app.history[0]["content"], "How many moons does Mars have?")
+        self.assertEqual(self.text("topline"), credit)
+        app.set_mode("quick")
+        self.ask("Look up Mars")
+        self.assertIn("Two moons.", app.ask_question)
+        self.assertIn("Question: Tell me about Mars", app.ask_question)
+        self.assertEqual(self.text("topline"), credit)
+        app.set_mode("hermes")
+        app.auto, app.auto_started = True, time.monotonic()
+        app.auto_event("heard", "How many moons does Mars have?")
+        self.wait_for(lambda: app.state == "done", "the hands-free reply")
+        self.assertEqual(self.text("topline"), credit, "hands-free answers are credited too")
+        app.stop_auto()
+        app.sources[:] = []
+        self.ask("Hello there")
+        self.assertNotIn("Wikipedia", self.text("topline"))
+
+    def test_long_credits_fit_in_every_skin(self):
+        app = self.app
+        wikipedia = "Wikipedia (CC BY-SA 4.0)"
+        long = "A very long title that goes on and on {} " * 3
+        app.sources[:] = [
+            lambda words: [context.Snippet("Note", long.format(*"abc"), "x"), context.Snippet("Note", "B" * 60, "x")],
+            lambda words: [context.Snippet(wikipedia, long.format(*"def"), "x")],
+        ]
+        self.ask("What is a long title?")
+        for skin in SKINS:
+            with self.subTest(skin):
+                app.select_skin(skin)
+                self.assertIn(wikipedia, self.text("topline").replace("\n", " "))
+                left, top, right, bottom = app.cv.bbox(app.topline)
+                self.assertLessEqual(right, 1150)
+                self.assertGreaterEqual(top, 467, "the credit must stay below the answer")
+                self.assertLess(bottom, 525, "the credit must stay above the buttons")
+
+    def test_a_failed_search_does_not_stop_the_answer(self):
+        def broken(words):
+            raise RuntimeError("exit 1")
+
+        self.app.sources[:] = [broken]
+        self.ask("What is Mars?")
+        self.assertEqual(self.asked[-1][0], "What is Mars?")

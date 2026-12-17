@@ -13,7 +13,7 @@ from .skins import SKINS
 
 TIERS = ("quick", "everyday", "deep")
 BACKENDS = ("auto", "llama", "colibri")
-SETTINGS = ("data_dir", "backend", "threads", "voice", "skin", "notes", "vault")
+SETTINGS = ("data_dir", "backend", "threads", "voice", "skin", "notes", "vault", "wikipedia")
 # Menu name -> (Piper voice, region). Only installed voices are offered.
 VOICES = {
     "joe": ("en_US-joe-medium", "US"),
@@ -55,6 +55,7 @@ class Config:
     backend: str = "auto"
     threads: int = 4
     voice: str = "joe"
+    wikipedia: bool = True
     notes: bool = True
     vault: Path = field(default_factory=default_vault)
     skin: str = "orbit"
@@ -166,6 +167,10 @@ def load(environ=None):
         raise ConfigError("threads must be a number") from None
     if not 1 <= data["threads"] <= 256:
         raise ConfigError("threads must be between 1 and 256")
+    wikipedia = str(data.get("wikipedia", True)).lower()
+    if wikipedia not in ("true", "false"):
+        raise ConfigError("wikipedia must be true or false")
+    data["wikipedia"] = wikipedia == "true"
     if data.get("backend", "auto") not in BACKENDS:
         raise ConfigError(f"backend must be one of {', '.join(BACKENDS)}")
     if data.get("voice", "joe") not in VOICES:
