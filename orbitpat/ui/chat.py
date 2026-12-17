@@ -24,6 +24,7 @@ class Chat:
     def __init__(self, cv, x, y, w, h):
         skin = cv.skin
         self.cv, self.w, self.h, self.items = cv, w, h, None
+        self.focused = False
         # A canvas of its own, so that text is cut off at the edge of the panel.
         options = dict(bg=skin.surface, highlightthickness=0, yscrollincrement=1, takefocus=0)
         self.view = tk.Canvas(cv, width=w, height=h, yscrollcommand=self._moved, **options)
@@ -94,17 +95,25 @@ class Chat:
         return self.view.yview() != (0.0, 1.0)
 
     def scroll(self, distance):
-        self.view.yview_scroll(distance, "units")
+        """Returns whether there was anything more to see in that direction."""
+        before = self.view.canvasy(0)
+        self.view.yview_scroll(round(distance), "units")
+        return self.view.canvasy(0) != before
 
     def _drag(self, event):
         if self.scrolls():
             self.scroll(self.grip - event.y)
         self.grip = event.y
 
+    def focus(self, on):
+        self.focused = on
+        self._moved(*self.view.yview())
+
     def _moved(self, first, last):
         """Shows how much there is above and below."""
         first, last, (_, top, right, bottom) = float(first), float(last), self.frame
         height = bottom - top - 16
         self.cv.coords(self.bar, right + 10, top + 8 + first * height, right + 10, top + 8 + last * height)
-        hidden = first <= 0 and last >= 1
-        self.cv.itemconfig(self.bar, state="hidden" if hidden else "normal", fill=self.cv.skin.dim)
+        skin, hidden = self.cv.skin, first <= 0 and last >= 1
+        colour = skin.accent if self.focused else skin.dim
+        self.cv.itemconfig(self.bar, state="hidden" if hidden else "normal", fill=colour)

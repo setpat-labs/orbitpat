@@ -57,6 +57,7 @@ class HandsFree:
         self.show("idle", reason, detail)
 
     def on_blur(self):
+        self.held = False  # The end of a held key goes to the other window, or to a menu.
         if self.auto:
             self.stop_auto("Auto paused", f"{SCREEN_NAME} lost focus. The mic is off.")
         else:

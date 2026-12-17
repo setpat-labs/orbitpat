@@ -50,7 +50,7 @@ class Layout:
             child.destroy()
         cv.rooms = {}  # How wide each text may get, see scene.fit.
         cv.buttons, cv.tip = [], self.tip
-        self.advice = ""
+        self.focus, self.advice = None, ""
         self.scene = Scene(cv, self.scene.phase if self.scene else 0.0)
         self._build()
 
@@ -96,6 +96,7 @@ class Layout:
     def _bind(self):
         root = self.root
         root.bind("<Escape>", lambda event: self.stop_auto() if self.auto else self.close())
+        root.bind("<ButtonPress-1>", lambda event: self.set_focus(None))
         root.bind("<ButtonRelease-1>", lambda event: self.release())
         root.bind("<FocusOut>", lambda event: self.on_blur())
         root.bind("<Unmap>", lambda event: self.on_blur() if event.widget == root else None)
@@ -103,6 +104,7 @@ class Layout:
         for key, distance in (("<Prior>", -300), ("<Next>", 300), ("<Button-4>", -STEP), ("<Button-5>", STEP)):
             root.bind(key, lambda event, distance=distance: self.chat.scroll(distance))
         root.bind("<MouseWheel>", lambda event: self.chat.scroll(-STEP if event.delta > 0 else STEP))
+        self._bind_keys()
 
     def text(self, item, value):
         self.cv.itemconfig(item, text=value)
@@ -114,7 +116,7 @@ class Layout:
         self.text(self.topline, text)
 
     def tip(self, text):
-        """What a button is for, while the pointer is on it."""
+        """What a button is for, while the pointer or the focus is on it."""
         self.text(self.topline, text or self.advice)
 
     def show(self, state, title, body):
