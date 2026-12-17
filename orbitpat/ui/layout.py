@@ -24,7 +24,7 @@ STATUS = {
     "error": "Standing by",
 }
 ABOUT = {
-    "hermes": "Remembers your last four exchanges",
+    "hermes": "Remembers your chat until you clear it",
     "quick": "Fastest  •  One question, no memory",
     "everyday": "Balanced  •  One question, no memory",
     "deep": "Thorough, slow  •  One question, no memory",
@@ -124,6 +124,7 @@ class Layout:
         processes.note(f"{state}: {title}")
         self.view = (title, body)
         self.refresh()
+        self.fold_later()
 
     def speaker_name(self):
         """Who is answering: Hermes itself, or the app on behalf of a single model."""

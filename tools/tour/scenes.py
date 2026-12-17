@@ -48,7 +48,7 @@ def first_start(t):
     t.shot("window")
     t.say("This is Orbit. Everything you see here runs on the device, without a network connection.")
     t.point(app.tabs["hermes"])
-    t.say("Hermes is for conversations. It remembers your last four exchanges.")
+    t.say("Hermes is for conversations. It remembers your chat until you clear it.")
     t.point(app.tabs["everyday"])
     t.say("Quick, Everyday and Deep each answer a single question, and then forget it.")
     t.click(app.menu_button)

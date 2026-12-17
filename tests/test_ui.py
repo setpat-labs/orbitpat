@@ -116,7 +116,7 @@ class WindowTest(unittest.TestCase):
             self.wait_for(lambda: app.state == "done", "the reply")
             self.assertEqual(app.last_tier, tier)
             history = self.asked[-1][1]
-            self.assertEqual((len(history), len(app.history)), (min(8, 2 * i), min(8, 2 * i + 2)))
+            self.assertEqual((len(history), len(app.history)), (2 * i, 2 * i + 2))
             if i:
                 self.assertEqual(history[-1]["content"], f"Synthetic turn {i}")
         for choice in ("fast", "balanced", "deep", "auto"):
@@ -125,7 +125,7 @@ class WindowTest(unittest.TestCase):
             app.ask()
             self.wait_for(lambda: app.state == "done", "the reply")
             self.assertEqual(self.asked[-1][2], "fast" if choice == "auto" else choice)
-            self.assertEqual(len(self.asked[-1][1]), 8)
+            self.assertTrue(8 <= len(self.asked[-1][1]) <= 24)
         self.assertEqual(len(self.asked), 11)
         app.reset_chat()
         self.assertFalse(app.history or app.last_tier)
@@ -152,6 +152,7 @@ class WindowTest(unittest.TestCase):
         sent = [message["content"] for message in self.asked[-1][1]]
         self.assertEqual(sent[:4], texts)
         self.assertIn("I remember", sent[-1])
+        self.assertEqual(self.text("badge"), "Remembers your chat until you clear it")
 
     def test_clear_chat_also_clears_the_saved_one(self):
         self.ask("My dog is called Biscuit.")
@@ -184,6 +185,52 @@ class WindowTest(unittest.TestCase):
             self.ask("Hello")
         self.assertIn("could not be saved", self.text("topline"))
         self.assertEqual(self.app.state, "done")
+
+    def test_older_exchanges_are_summed_up_when_nothing_happens(self):
+        app, asked = self.app, []
+        app.summariser.ready = lambda: True
+
+        def summarise(turn, stopped):
+            asked.append((turn.words, stopped))
+            return f"The user said: {turn.words}"
+
+        app.summariser.ask = summarise
+        for i in range(9):
+            self.ask(f"Thing {i}")
+        self.assertEqual(asked, [], "not while the conversation goes on")
+        with mock.patch.object(ui.recap, "QUIET", 1):
+            app.auto = True
+            app.show("done", "Hermes", "")
+            self.assertNotIn("fold", app.timers, "not in hands-free mode")
+            app.auto = False
+            app.show("done", "Hermes", "")
+            self.wait_for(lambda: len(app.transcript.turns) == 4, "the summary")
+        self.assertEqual([words for words, _ in asked], [f"Thing {i}" for i in range(5)])
+        self.assertEqual(len([text for text in self.shown() if text.startswith("Thing")]), 9, "still on screen")
+        self.ask("What is Mars?")
+        self.assertIn("The user said: Thing 0 The user said: Thing 1", self.asked[-1][1][1]["content"])
+        self.assertEqual(len(self.asked[-1][1]), 10)
+
+    def test_a_question_stops_the_summary(self):
+        app, held = self.app, []
+        app.summariser.ready = lambda: True
+
+        def summarise(turn, stopped):
+            held.append(stopped)
+            stopped.wait(20)
+            raise RuntimeError("exit 1")
+
+        app.summariser.ask = summarise
+        for i in range(9):
+            self.ask(f"Thing {i}")
+        with mock.patch.object(ui.recap, "QUIET", 1):
+            app.show("done", "Hermes", "")
+            self.wait_for(lambda: held, "the model")
+        self.ask("Thing 9")
+        self.assertTrue(held[0].is_set())
+        app.root.update()
+        self.assertEqual((app.state, app.transcript.summary), ("done", []), "no error on screen")
+        self.assertEqual(app.transcript.turns[0].words, "Thing 0", "it is summed up later")
 
     def test_samples_come_in_pairs_also_after_a_restart(self):
         app = self.app

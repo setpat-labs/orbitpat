@@ -42,11 +42,11 @@ In Desktop Mode, the D-pad moves a frame from button to button. **A** presses th
 
 Close Orbit whenever you like. The next time, the last messages are back, and you can ask "What were we talking about yesterday?"
 
-- Hermes gets the last four exchanges. Older ones stay on screen, and in the file, up to 40.
+- Hermes knows at least the last four exchanges word for word. Older ones become a short summary, with a sentence for each. The Quick model writes it after five seconds in which nothing happens, and stops when you go on, so you never wait for it. A summary can miss something or get it wrong, and the oldest parts are dropped in time.
 - Quick, Everyday and Deep save nothing. You can use them and come back to Hermes.
 - **Clear chat**, in the **Menu**, deletes the conversation and starts again. Notes and logs are separate files, and stay.
 
-The conversation is in one file on the Deck, and nothing is sent anywhere. The file is plain JSON. Only your user account can read it, but it is not encrypted. To delete it without opening Orbit:
+The conversation and its summary are in one file on the Deck, and nothing is sent anywhere. The file is plain JSON. Only your user account can read it, but it is not encrypted. To delete it without opening Orbit:
 
 ```sh
 rm ~/.local/share/orbitpat/conversation.json
