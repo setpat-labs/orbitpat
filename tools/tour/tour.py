@@ -292,6 +292,7 @@ def main():
     audio.muted()  # Fails early if the sound server is not there.
     for name in options.scenes or SCENES:
         tour = Tour(name, Path(options.out) / name, config.load())
+        (tour.config.data_dir / "conversation.json").unlink(missing_ok=True)  # Every clip starts a new one.
         with tour.recording():
             SCENES[name](tour)
 

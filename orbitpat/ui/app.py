@@ -22,11 +22,12 @@ from .hands_free import HandsFree
 from .keys import Keys
 from .layout import ROW, Layout
 from .menus import Menus
+from .recap import Recap
 from .reply import Reply
 from .talk import Talk
 
 
-class App(Layout, Menus, Keys, Talk, Reply, HandsFree, AudioCheck):
+class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck):
     def __init__(self, config):
         self.config = config
         self.speech_engine = Speech(config)
@@ -34,6 +35,7 @@ class App(Layout, Menus, Keys, Talk, Reply, HandsFree, AudioCheck):
         self.ask_model = models.backend(config).ask
         self.hermes_reply = self.hermes.reply
         self.notes, self.wiki = Notes(config), Wiki(config)
+        self.open_transcript(config)
 
         def facts(words):
             return self.wiki.find(words, self.history)
@@ -59,8 +61,7 @@ class App(Layout, Menus, Keys, Talk, Reply, HandsFree, AudioCheck):
         self.speech = True
         self.voices = config.installed_voices()
         self.voice_name = config.voice if config.voice in self.voices else self.voices[0]
-        self.history = []  # what Hermes remembers
-        self.turns = []  # what the conversation shows
+        self.turns = list(self.transcript.turns)  # what the conversation shows
         self.view = ("", "")
         self.words = self.source = self.response = ""
         self.wav = b""
@@ -84,6 +85,7 @@ class App(Layout, Menus, Keys, Talk, Reply, HandsFree, AudioCheck):
         self.auto_handle = None
         self.menu = self.voice_menu = self.skin_menu = self.policy_menu = None
 
+        self.timers = {}
         self.root = tk.Tk(className=SCREEN_NAME)
         self.root.title(f"{SCREEN_NAME}   •   Local ship computer")
         self.root.geometry("1184x680+42+26")
@@ -96,7 +98,6 @@ class App(Layout, Menus, Keys, Talk, Reply, HandsFree, AudioCheck):
         self._bind()
         self.clear()
         self.set_mode("hermes")
-        self.timers = {}
         self.pump()
         self.animate()
 
@@ -153,15 +154,21 @@ class App(Layout, Menus, Keys, Talk, Reply, HandsFree, AudioCheck):
             del self.turns[:-MOST_TURNS]
             if self.mode == "hermes":
                 self.last_tier = self.turn_tier
-                self.history.append({"role": "user", "content": self.words})
-                self.history.append({"role": "assistant", "content": self.response})
-                del self.history[:-8]
+                self.transcript.add(self.turns[-1])
             if not self.speech:
                 self.reply_ready()
             elif self.sentences is None:  # The voice has failed by now.
                 self.text_only()
             elif self.state == "thinking":
                 self.show("talking", self.speaker_name(), self.response)
+            if self.mode == "hermes":
+                self.transcript.save()  # Last, because it waits for the disk.
+                if self.transcript.failed:
+                    self.refresh()
+        elif key == "folded":
+            self.folded(*data)
+        elif key == "fail" and data == "folded":
+            pass  # It was interrupted, or the model failed. The next quiet moment tries again.
         elif key == "clip":
             self.play_clip(data)
         elif key == "voiced":
@@ -210,6 +217,7 @@ class App(Layout, Menus, Keys, Talk, Reply, HandsFree, AudioCheck):
         processes.closing.set()
         self.release()
         self.hush()
+        self.summariser.stop()
         self.hermes.stop()
         self.notes.stop()
         processes.kill_all()

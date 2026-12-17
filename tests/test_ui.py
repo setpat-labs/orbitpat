@@ -45,7 +45,8 @@ class WindowTest(unittest.TestCase):
 
     def open(self, config):
         app = self.app = ui.App(config)
-        self.addCleanup(app.close)
+        self.windows = [*getattr(self, "windows", []), app]
+        self.addCleanup(self.close_windows)
         app.muted = lambda: False
         app.mic_status = lambda: ("microphone", "")
         app.speech = False
@@ -120,7 +121,7 @@ class WindowTest(unittest.TestCase):
             self.wait_for(lambda: app.state == "done", "the reply")
             self.assertEqual(app.last_tier, tier)
             history = self.asked[-1][1]
-            self.assertEqual((len(history), len(app.history)), (min(8, 2 * i), min(8, 2 * i + 2)))
+            self.assertEqual((len(history), len(app.history)), (2 * i, 2 * i + 2))
             if i:
                 self.assertEqual(history[-1]["content"], f"Synthetic turn {i}")
         for choice in ("fast", "balanced", "deep", "auto"):
@@ -129,10 +130,129 @@ class WindowTest(unittest.TestCase):
             app.ask()
             self.wait_for(lambda: app.state == "done", "the reply")
             self.assertEqual(self.asked[-1][2], "fast" if choice == "auto" else choice)
-            self.assertEqual(len(self.asked[-1][1]), 8)
+            self.assertTrue(8 <= len(self.asked[-1][1]) <= 24)
         self.assertEqual(len(self.asked), 11)
         app.reset_chat()
         self.assertFalse(app.history or app.last_tier)
+
+    def close_windows(self):
+        while self.windows:
+            self.windows.pop().close()
+
+    def reopen(self):
+        """Closes the window and starts it again with the same data folder."""
+        config = self.app.config
+        self.close_windows()
+        self.open(config)
+
+    def test_the_conversation_survives_a_restart(self):
+        self.ask("My dog is called Biscuit.")
+        self.ask("Where shall we walk?")
+        self.reopen()
+        app = self.app
+        texts = ["My dog is called Biscuit.", "Synthetic turn 1", "Where shall we walk?", "Synthetic turn 2"]
+        self.assertEqual([text for text in self.shown() if "•" not in text], texts)
+        self.assertEqual((app.state, app.cv.itemcget(app.left.title, "text")), ("idle", "Hold to talk"))
+        self.ask("What were we talking about yesterday?")
+        sent = [message["content"] for message in self.asked[-1][1]]
+        self.assertEqual(sent[:4], texts)
+        self.assertIn("I remember", sent[-1])
+        self.assertEqual(self.text("badge"), "Remembers your chat until you clear it")
+
+    def test_clear_chat_also_clears_the_saved_one(self):
+        self.ask("My dog is called Biscuit.")
+        saved = self.data / "conversation.json"
+        self.assertIn("Biscuit", saved.read_text())
+        self.choose("Clear chat")
+        self.assertFalse(saved.exists())
+        self.reopen()
+        self.assertEqual((self.shown(), self.app.history), (["Where shall we go?"], ()))
+        self.ask("Hello")
+        self.assertEqual(self.asked[-1][1], [])
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError):
+            self.app.reset_chat()
+        self.assertEqual(self.app.view[0], "The saved chat was not deleted")
+
+    def test_another_tab_does_not_end_the_conversation(self):
+        app = self.app
+        self.ask("My dog is called Biscuit.")
+        app.set_mode("quick")
+        self.assertEqual(self.shown(), ["Where shall we go?"])
+        self.ask("How many moons does Mars have?")
+        self.assertNotIn("moons", (self.data / "conversation.json").read_text(), "ask once keeps no memory")
+        app.set_mode("hermes")
+        self.assertIn("My dog is called Biscuit.", self.shown())
+        self.assertNotIn("How many moons does Mars have?", self.shown())
+        self.assertEqual(len(app.history), 2)
+
+    def test_a_full_disk_is_mentioned(self):
+        with mock.patch("orbitpat.transcript.os.replace", side_effect=OSError("disk full")):
+            self.ask("Hello")
+        self.assertIn("could not be saved", self.text("topline"))
+        self.assertEqual(self.app.state, "done")
+
+    def test_older_exchanges_are_summed_up_when_nothing_happens(self):
+        app, asked = self.app, []
+        app.summariser.ready = lambda: True
+
+        def summarise(turn, stopped):
+            asked.append((turn.words, stopped))
+            return f"The user said: {turn.words}"
+
+        app.summariser.ask = summarise
+        for i in range(9):
+            self.ask(f"Thing {i}")
+        self.assertEqual(asked, [], "not while the conversation goes on")
+        with mock.patch.object(ui.recap, "QUIET", 1):
+            app.auto = True
+            app.show("done", "Hermes", "")
+            self.assertNotIn("fold", app.timers, "not in hands-free mode")
+            app.auto = False
+            app.show("done", "Hermes", "")
+            self.wait_for(lambda: len(app.transcript.turns) == 4, "the summary")
+        self.assertEqual([words for words, _ in asked], [f"Thing {i}" for i in range(5)])
+        self.assertEqual(len([text for text in self.shown() if text.startswith("Thing")]), 9, "still on screen")
+        self.ask("What is Mars?")
+        self.assertIn("The user said: Thing 0 The user said: Thing 1", self.asked[-1][1][1]["content"])
+        self.assertEqual(len(self.asked[-1][1]), 10)
+
+    def test_a_question_stops_the_summary(self):
+        app, held = self.app, []
+        app.summariser.ready = lambda: True
+
+        def summarise(turn, stopped):
+            held.append(stopped)
+            stopped.wait(20)
+            raise RuntimeError("exit 1")
+
+        app.summariser.ask = summarise
+        for i in range(9):
+            self.ask(f"Thing {i}")
+        with mock.patch.object(ui.recap, "QUIET", 1):
+            app.show("done", "Hermes", "")
+            self.wait_for(lambda: held, "the model")
+        self.ask("Thing 9")
+        self.assertTrue(held[0].is_set())
+        app.root.update()
+        self.assertEqual((app.state, app.transcript.summary), ("done", []), "no error on screen")
+        self.assertEqual(app.transcript.turns[0].words, "Thing 0", "it is summed up later")
+
+    def test_samples_come_in_pairs_also_after_a_restart(self):
+        app = self.app
+        app.speech_engine.hear = lambda pcm: pcm
+        app.hermes_sample = lambda index: f"Sample number {index}"
+        self.ask("My dog is called Biscuit.")
+        self.reopen()
+        app = self.app
+        app.speech_engine.hear = lambda pcm: pcm
+        app.hermes_sample = lambda index: f"Sample number {index}"
+        for index, following in ((0, "Next sample"), (1, "Hold to reply")):
+            app.sample_start()
+            self.wait_for(lambda: app.state == "review", "the sample")
+            self.assertEqual(app.words, f"Sample number {index}")
+            app.ask()
+            self.wait_for(lambda: app.state == "done", "the reply")
+            self.assertEqual(app.cv.itemcget(app.left.title, "text"), following)
 
     def test_missing_model_falls_back_to_everyday(self):
         (self.data / "models").mkdir()
@@ -373,7 +493,7 @@ class WindowTest(unittest.TestCase):
         with mock.patch.object(app, "handle") as handle:
             self.wait_for(lambda: handle.called, "the marker")
         handle.assert_called_once_with("marker", None)
-        self.assertEqual((app.state, app.player, app.draft, app.history), ("idle", None, "", []))
+        self.assertEqual((app.state, app.player, app.draft, app.history), ("idle", None, "", ()))
         self.assertEqual((self.shown(), self.said), (shown, ["One.", "Two."]))
 
     def test_stopping_after_the_last_word_keeps_the_model(self):
@@ -393,7 +513,7 @@ class WindowTest(unittest.TestCase):
         self.wait_for(lambda: self.sound(), "the first sentence")
         go_on()
         self.wait_for(lambda: app.state == "error", "the message")
-        self.assertEqual((app.player, app.turns[-1].answer, app.history), (None, "", []))
+        self.assertEqual((app.player, app.turns[-1].answer, app.history), (None, "", ()))
 
     def test_another_answer_than_the_parts_is_spoken_from_its_start(self):
         app = self.app

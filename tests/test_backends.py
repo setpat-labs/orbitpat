@@ -294,15 +294,15 @@ class HermesTest(Fixture):
         self.assertNotIn(str(home / ".env"), shown)
         self.assertEqual([p for p in shown if p.endswith(".gguf")], [str(self.data / "models/everyday.gguf")])
 
-    def test_one_process_per_model_and_four_exchanges(self):
+    def test_one_process_per_model(self):
         hermes = agent.Hermes(self.config)
         hermes.command = lambda tier: [sys.executable, "-c", ECHO, tier]
         self.addCleanup(hermes.stop)
         seen = []
         for tier in ("fast", "fast", "balanced", "deep", "fast"):
-            name, request = hermes.reply("Hello", turns(6), tier).split(" ", 1)
+            name, request = hermes.reply("Hello", turns(5), tier).split(" ", 1)
             self.assertEqual(name, tier)
-            self.assertEqual(json.loads(request), {"words": "Hello", "history": turns(6)[-8:]})
+            self.assertEqual(json.loads(request), {"words": "Hello", "history": turns(5)})
             self.assertEqual(processes.children, {hermes.process}, "only one model is loaded at a time")
             if hermes.process not in seen:
                 seen.append(hermes.process)
