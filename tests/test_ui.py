@@ -21,7 +21,7 @@ TURNS = (
     ("balanced", "Describe a sunset."),
     ("fast", "What is seven plus five?"),
 )
-TAB_OF = {"fast": "QUICK", "balanced": "EVERYDAY", "deep": "DEEP"}
+TAB_OF = {"fast": "Quick", "balanced": "Everyday", "deep": "Deep"}
 
 
 @unittest.skipUnless(os.environ.get("DISPLAY"), "needs a display, use tests/run.sh")
@@ -67,18 +67,26 @@ class WindowTest(unittest.TestCase):
         deadline = time.monotonic() + seconds
         while not condition():
             if time.monotonic() > deadline:
-                self.fail(f"Timed out waiting for {what}. State {self.app.state}, title {self.text('heading')!r}")
+                self.fail(f"Timed out waiting for {what}. State {self.app.state}, title {self.app.view[0]!r}")
             self.app.root.update()
             time.sleep(0.005)
 
     def text(self, name):
         return self.app.cv.itemcget(getattr(self.app, name), "text")
 
+    def credit(self):
+        """The sources below the last answer on screen."""
+        view = self.app.chat.view
+        last = view.find_withtag("all")[-1]
+        return view.itemcget(last, "text") if "found" in view.gettags(last) else ""
+
     def review(self, words):
         self.app.words = words
         self.app.show("review", "You asked", words)
         self.app.root.update()
-        self.assertLess(self.app.cv.bbox(self.app.badge)[2], 927, "the badge must not reach the model menu")
+        self.assertLess(
+            self.app.cv.bbox(self.app.badge)[2], self.app.route_button.frame[0], "it must not reach the menu"
+        )
 
     def ask(self, words):
         self.review(words)
@@ -161,7 +169,7 @@ class WindowTest(unittest.TestCase):
         app = self.app
         app.audio_check()
         app.handle("heard", "What is the capital of China?")
-        self.assertEqual((self.text("heading"), app.words), ("I heard", ""))
+        self.assertEqual((app.view[0], app.words), ("I heard", ""))
         app.audio_check()
         self.assertFalse(self.asked or app.history)
 
@@ -189,14 +197,13 @@ class WindowTest(unittest.TestCase):
     def test_start_auto_explains_hermes(self):
         app = self.app
         app.set_mode("deep")
-        self.assertEqual(self.text("auto_hint"), "Auto works in Hermes")
-        self.assertTrue(self.text("badge").startswith("ASK ONCE"))
-        self.assertIn("No memory", self.text("footnote"))
+        self.assertIn("no memory", self.text("badge"))
+        self.assertTrue(app.auto_button.disabled)
         app.toggle_auto()
         self.assertFalse(app.auto)
-        self.assertEqual(self.text("heading"), "Start Auto needs Hermes")
+        self.assertEqual(app.view[0], "Start Auto needs Hermes")
         app.set_mode("hermes")
-        self.assertEqual(self.text("auto_hint"), "")
+        self.assertFalse(app.auto_button.disabled)
 
     def test_creative_is_optional_and_tabs_fit(self):
         self.assertNotIn("creative", self.app.tabs)
@@ -212,9 +219,8 @@ class WindowTest(unittest.TestCase):
     def check_layout(self):
         box = self.app.cv.bbox
         for tab in self.app.tabs.values():
-            self.assertLessEqual(box(tab.box)[2], 1150)
+            self.assertLess(box(tab.box)[2], self.app.menu_button.frame[0])
             self.assertLessEqual(box(tab.title)[2], box(tab.box)[2])
-        self.assertLessEqual(box(self.app.group_hermes)[2] + 12, box(self.app.group_once)[0])
 
     def test_log_has_steps_and_errors_but_no_words(self):
         app, path = self.app, self.data / "log"
@@ -247,17 +253,17 @@ class WindowTest(unittest.TestCase):
         self.ask("What is my locker number?")
         self.assertIn("Mine is 42.", self.asked[-1][0])
         self.assertEqual(app.history[0]["content"], "What is my locker number?")
-        self.assertEqual(self.text("topline"), "Looked at: Note “Lockers”")
+        self.assertEqual(self.credit(), "Looked at: Note “Lockers”")
         app.set_mode("quick")
         self.ask("What is my locker number?")
         self.assertNotIn("42", app.response)
-        self.assertNotIn("Looked at", self.text("topline"))
+        self.assertEqual(self.credit(), "")
 
     def test_saving_a_note_needs_no_model(self):
         app, saved = self.app, []
         app.notes.save = lambda text: saved.append(text) or "2026-12-17"
         self.review("Remember that my locker is 42")
-        self.assertIn("YOUR NOTES", self.text("badge"))
+        self.assertIn("Your notes", self.text("badge"))
         self.assertEqual(app.cv.itemcget(app.left.title, "text"), "Save note")
         app.ask()
         self.wait_for(lambda: app.state == "done", "the saved note")
@@ -270,11 +276,11 @@ class WindowTest(unittest.TestCase):
         self.review("Remember that my locker is 43")
         app.ask()
         self.wait_for(lambda: app.state == "error", "the failure")
-        self.assertEqual(self.text("heading"), "The note was not saved")
+        self.assertEqual(app.view[0], "The note was not saved")
         app.auto, app.auto_started = True, time.monotonic()
         app.auto_event("heard", "Remember that my locker is 44")
         self.wait_for(lambda: not app.auto, "the end of Auto")
-        self.assertEqual(self.text("heading"), "The note was not saved")
+        self.assertEqual(app.view[0], "The note was not saved")
         app.toggle_notes()
         self.ask("Remember that my locker is 45")
         self.assertEqual(self.asked[-1][0], "Remember that my locker is 45", "with notes off, Hermes gets the words")
@@ -285,7 +291,7 @@ class WindowTest(unittest.TestCase):
             app.choose_policy()
             menu = app.policy_menu
             last = menu.index("end")
-            self.assertEqual(menu.entrycget(last - 1, "label").startswith("✓"), on)
+            self.assertEqual(bool(menu.entrycget(last - 1, "accelerator")), on)
             self.assertIn("vault", menu.entrycget(last, "label"))
             menu.unpost()
             menu.invoke(last - 1)
@@ -306,21 +312,21 @@ class WindowTest(unittest.TestCase):
         self.ask("How many moons does Mars have?")
         self.assertIn("Two moons.", self.asked[-1][0])
         self.assertEqual(app.history[0]["content"], "How many moons does Mars have?")
-        self.assertEqual(self.text("topline"), credit)
+        self.assertEqual(self.credit(), credit)
         app.set_mode("quick")
         self.ask("Look up Mars")
         self.assertIn("Two moons.", app.ask_question)
         self.assertIn("Question: Tell me about Mars", app.ask_question)
-        self.assertEqual(self.text("topline"), credit)
+        self.assertEqual(self.credit(), credit)
         app.set_mode("hermes")
         app.auto, app.auto_started = True, time.monotonic()
         app.auto_event("heard", "How many moons does Mars have?")
         self.wait_for(lambda: app.state == "done", "the hands-free reply")
-        self.assertEqual(self.text("topline"), credit, "hands-free answers are credited too")
+        self.assertEqual(self.credit(), credit, "hands-free answers are credited too")
         app.stop_auto()
         app.sources[:] = []
         self.ask("Hello there")
-        self.assertNotIn("Wikipedia", self.text("topline"))
+        self.assertNotIn("Wikipedia", app.turns[-1].found)
 
     def test_long_credits_fit_in_every_skin(self):
         app = self.app
@@ -334,11 +340,11 @@ class WindowTest(unittest.TestCase):
         for skin in SKINS:
             with self.subTest(skin):
                 app.select_skin(skin)
-                self.assertIn(wikipedia, self.text("topline").replace("\n", " "))
-                left, top, right, bottom = app.cv.bbox(app.topline)
-                self.assertLessEqual(right, 1150)
-                self.assertGreaterEqual(top, 467, "the credit must stay below the answer")
-                self.assertLess(bottom, 525, "the credit must stay above the buttons")
+                self.assertIn(wikipedia, self.credit())
+                view = app.chat.view
+                app.root.update()
+                self.assertLessEqual(view.bbox("found")[2], view.winfo_width())
+                self.assertLessEqual(view.bbox("found")[3], view.canvasy(view.winfo_height()), "it must be in sight")
 
     def test_a_failed_search_does_not_stop_the_answer(self):
         def broken(words):
@@ -347,3 +353,90 @@ class WindowTest(unittest.TestCase):
         self.app.sources[:] = [broken]
         self.ask("What is Mars?")
         self.assertEqual(self.asked[-1][0], "What is Mars?")
+
+    def shown(self):
+        """The words of the conversation, from top to bottom."""
+        view = self.app.chat.view
+        return [view.itemcget(item, "text") for item in view.find_all() if view.type(item) == "text"]
+
+    def test_the_conversation_has_its_own_panel(self):
+        app, view = self.app, self.app.chat.view
+        self.assertEqual(self.shown(), ["Where shall we go?"])
+        self.assertNotEqual(view.cget("bg"), app.cv.cget("bg"))
+        self.ask("What is the capital of China?")
+        self.ask("And of Japan?")
+        texts = ["What is the capital of China?", "Synthetic turn 1", "And of Japan?", "Synthetic turn 2"]
+        self.assertEqual([text for text in self.shown() if "•" not in text], texts)
+        question, answer = (view.bbox(item) for item in view.find_all()[1:4:2])
+        self.assertGreater(question[0], answer[0] + 100, "your words stand on the right")
+        app.reset_chat()
+        self.assertEqual((self.shown(), app.turns), (["Where shall we go?"], []))
+
+    def test_ask_once_shows_one_question_at_a_time(self):
+        self.app.set_mode("quick")
+        self.ask("How many moons does Mars have?")
+        self.app.action()
+        self.assertEqual(self.shown(), ["Where shall we go?"])
+
+    def test_the_talk_button_stays_visible_in_a_long_conversation(self):
+        app, view = self.app, self.app.chat.view
+        self.assertFalse(app.chat.scrolls())
+        for i in range(12):
+            self.ask(f"Question {i}: " + "why is the sky blue " * 8)
+        app.root.update()
+        left, top, right, bottom = app.cv.bbox(app.left.box)
+        self.assertTrue(app.left.visible and not app.left.disabled)
+        self.assertTrue(0 < left < right < app.cv.winfo_width() and bottom < app.cv.winfo_height())
+        self.assertLess(view.winfo_y() + view.winfo_height(), top, "messages must not cover the button")
+        self.assertEqual(app.cv.itemcget(app.chat.bar, "state"), "normal")
+        self.assertEqual(view.yview()[1], 1, "the last answer is in sight")
+        app.root.event_generate("<Prior>")
+        place = view.yview()
+        self.assertLess(place[1], 1)
+        app.refresh()
+        self.assertEqual(view.yview(), place, "someone who is reading back keeps their place")
+        app.root.event_generate("<Button-5>")
+        self.assertGreater(view.yview()[1], place[1])
+        view.event_generate("<ButtonPress-1>", x=50, y=50)
+        view.event_generate("<B1-Motion>", x=50, y=250)
+        self.assertLess(view.yview()[1], place[1], "a finger drags the conversation")
+
+    def choose(self, name, menu="menu"):
+        """Opens the menu and chooses an entry, also from one of its submenus."""
+        app = self.app
+        app.menu_button.action()
+        app.root.update()
+        self.assertGreaterEqual(app.menu.yposition(1) - app.menu.yposition(0), 44, "high enough for a finger")
+        app.menu.unpost()
+        entries = getattr(app, menu)
+        for i in range(entries.index("end") + 1):
+            if entries.type(i) != "separator" and entries.entrycget(i, "label").startswith(name):
+                state = entries.entrycget(i, "state")
+                entries.invoke(i)
+                return state
+        self.fail(f"{name} is not in the menu")
+
+    def test_the_menu_has_everything_else(self):
+        app = self.app
+        self.choose("Check audio")
+        self.assertTrue(app.checking)
+        self.assertEqual(self.choose("Clear chat"), "disabled")
+        app.back_button.action()
+        self.assertFalse(app.checking)
+        self.ask("What is the capital of China?")
+        self.choose("Clear chat")
+        self.assertFalse(app.turns or app.history)
+        self.choose("Joe", "voice_menu")
+        self.assertTrue(app.speech)
+        self.choose("Text only", "voice_menu")
+        self.assertFalse(app.speech)
+        self.choose("Paper", "skin_menu")
+        self.assertEqual(app.skin_name, "paper")
+        app.toggle_fullscreen = lambda: setattr(app, "filled", True)
+        self.choose("Full screen")
+        self.assertTrue(app.filled)
+
+    def test_buttons_are_large_enough_to_touch(self):
+        for button in self.app.cv.buttons:
+            left, top, right, bottom = button.frame
+            self.assertGreaterEqual(min(right - left, bottom - top), 44, self.app.cv.itemcget(button.title, "text"))

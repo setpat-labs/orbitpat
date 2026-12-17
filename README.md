@@ -2,7 +2,7 @@
 
 An offline voice assistant for a Linux handheld, made for Steam Deck. Hold a button, ask a question, and hear the answer. Speech recognition, the language models and the voices all run on the device.
 
-![The Orbit window after a sample question to Hermes: a smiling planet on the left, the reply “You called it Apollo” and the Hold to reply button on the right](docs/screenshot.png)
+![The Orbit window after a sample question to Hermes: a smiling planet on the left, and on the right a panel with the question, the reply “You called it Apollo” and the Next sample button](docs/screenshot.png)
 
 Orbitpat (Orbit on screen) has two ways to answer:
 
@@ -54,15 +54,15 @@ Then test it. Neither command needs a microphone:
 
 Start Orbitpat from the application menu, or with `~/.local/bin/orbitpat`. The [user guide](docs/guide.md) shows each feature with pictures.
 
-1. Choose **Check audio** the first time, to hear a test sentence and try the microphone.
+1. Choose **Check audio** in the **Menu** the first time, to hear a test sentence and try the microphone.
 2. Hold **Hold to talk**, ask a question, and release.
-3. Read what was recognised. Choose **Ask Hermes** to send it or **Discard** to drop it.
+3. Your words appear in the conversation. Choose **Ask Hermes** to send them or **Discard** to drop them.
 
 **Start Auto** makes Hermes hands-free. Wait for "Listening", speak, and pause. Auto sends your words without asking first. Say "stop listening" to finish. It also stops after five minutes, after 20 seconds without a question, or when the window loses focus.
 
-**Model** picks the model Hermes uses. Auto chooses by question, with simple rules on the device. **Voice** switches between Joe (US), Alba (UK) and text only. Escape stops Auto, or closes the window. Orbitpat understands and speaks English only.
+**Model** picks the model Hermes uses. Auto chooses by question, with simple rules on the device. The **Menu** holds the rest: the voice, the skin, full screen and **Clear chat**. The voices are Joe (US) and Alba (UK), or choose text only. Escape stops Auto, or closes the window. Orbitpat understands and speaks English only.
 
-**Skin**, at the bottom, changes the look at once and remembers it in the config file. High contrast also has larger text.
+**Skin**, in the **Menu**, changes the look at once and remembers it in the config file. High contrast also has larger text.
 
 ![The six skins: Orbit, Night, Paper, Terminal, High contrast and Bubblegum](docs/skins.png)
 
@@ -79,7 +79,7 @@ ORBITPAT_VOICE=alba ORBITPAT_THREADS=6 ~/.local/bin/orbitpat
 Orbitpat can remember things in a vault: a folder of Markdown files that [Obsidian](https://obsidian.md) can open too.
 
 - Say "remember that my locker is number 42", "take a note: call Ana" or "note the gate code is 7". The text goes into today's note. No model is involved, so this works in every tab.
-- Each question to Hermes is first looked up in the notes. At most three short pieces that match go along with it, and the window names the notes they came from. Ask once does not use notes.
+- Each question to Hermes is first looked up in the notes. At most three short pieces that match go along with it, and the notes they came from are named below the answer. Ask once does not use notes.
 
 The vault is `~/Documents/Orbitpat Vault`, made when you save the first note. To use a vault you already have, set `vault` to its folder. Orbitpat reads all of it, but writes only in the folder `Orbitpat` inside it. The **Model** menu shows the vault and has a switch that lasts until you close the window. Set `notes = false` to keep notes off.
 
@@ -93,9 +93,9 @@ Small models get facts wrong. Orbitpat can look them up in a Wikipedia stored on
 | `--only wiki-intros` | The introduction of every article in English Wikipedia | 14.4 GB |
 | `--only wiki-full` | English Wikipedia without pictures. Also finds words deep inside an article | 52.7 GB |
 
-Questions such as "who was", "when did", "how tall is" and "tell me about" are looked up, in every tab. Chat, sums and questions about you are not. Say "look up …" to search for anything, or "look it up" to Hermes for the question you just asked. The introduction of the article that fits, sometimes two, goes along with the question, cut to a few sentences. The window names the articles that the model was given. If none fits, the model answers on its own. The model can still get it wrong, so check anything that matters.
+Questions such as "who was", "when did", "how tall is" and "tell me about" are looked up, in every tab. Chat, sums and questions about you are not. Say "look up …" to search for anything, or "look it up" to Hermes for the question you just asked. The introduction of the article that fits, sometimes two, goes along with the question, cut to a few sentences. The articles that the model was given are named below the answer. If none fits, the model answers on its own. The model can still get it wrong, so check anything that matters.
 
-![An answer about the moons of Mars. Below it stands “Looked at: Wikipedia (CC BY-SA 4.0)” with the titles of two articles](docs/wikipedia.png)
+![An answer about the release date of the Steam Deck. Below it stands “Looked at: Wikipedia (CC BY-SA 4.0)” with the title of the article](docs/wikipedia.png)
 
 Set `wikipedia = false` to switch it off, or use `--skip wiki-simple --skip libzim` to leave it out. With several files in `~/.local/share/orbitpat/wikipedia`, the largest is used. Any other Wikipedia `.zim` file from [Kiwix](https://library.kiwix.org) works there too. Kiwix removes old versions after a few months. If a download is no longer there, update Orbitpat or put a newer file in that folder.
 

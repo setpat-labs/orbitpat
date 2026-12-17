@@ -14,21 +14,12 @@ STOP_WORDS = r"\b(?:stop|stopped|end conversation|end chat|end auto|quit listeni
 
 
 class HandsFree:
-    def show_auto(self, window):
-        self.text(self.footnote, "Local only   •   5 min session limit")
+    def show_auto(self):
         self.text(self.hint, "Mic live" if self.state == "recording" else "Mic off")
-        if self.state == "hearing" and self.cv.itemcget(self.heading, "text") == "Getting ready":
+        if self.state == "hearing" and self.view[0] == "Getting ready":
             self.text(self.status, "Preparing mic")
-        waiting = "Listening again in a moment…"
-        busy = "Mic off while I reply. Say “Stop listening” on the next turn."
-        self.text(self.topline, waiting if self.state == "done" else busy)
-        for mode, tab in self.tabs.items():
-            tab.set(mode.title(), False, True)
-        self.checker.set("Check audio", False, True)
-        self.reset.set("Clear chat", False, True)
-        self.full.set(window, False, True)
-        self.left.set("Stop Auto", True)
-        self.right.set("Hands-free", False, True)
+        self.advise("Listening again in a moment…" if self.state == "done" else "Say “Stop listening” to finish")
+        self.dock("Stop Auto")
 
     def toggle_auto(self):
         if self.auto:
@@ -40,8 +31,7 @@ class HandsFree:
             self.show(
                 "idle",
                 "Start Auto needs Hermes",
-                "Choose Hermes for hands-free chat. Hermes remembers recent turns and picks Quick, Everyday or "
-                "Deep for each question. These tabs answer one question at a time.",
+                "Choose the Hermes tab for hands-free chat.",
             )
             return
         if not self.speech or self.muted():
@@ -91,8 +81,7 @@ class HandsFree:
             return
         self.turn += 1
         self.source, self.words, self.wav = "auto", "", b""
-        note = "Wait for Listening, then speak. Pause after your question to send it to Hermes."
-        self.show("hearing", "Getting ready", note)
+        self.show("hearing", "Getting ready", "")
         try:
             detector = self.speech_engine.start_detector()
         except OSError:
@@ -116,8 +105,7 @@ class HandsFree:
             self.stop_auto("Mic unavailable", "Check the input in Audio Settings.")
             return
         self.mic, self.started = recorder, time.monotonic()
-        note = "Speak naturally. A short pause sends your words to Hermes. Say “Stop listening” to finish."
-        self.show("recording", "I’m listening.", note)
+        self.show("recording", "I’m listening.", "")
         self.work("segment", lambda: self._listen(recorder, detector))
 
     def _listen(self, recorder, detector):
@@ -175,7 +163,7 @@ class HandsFree:
             elif outcome == "long":
                 self.stop_auto("Try a shorter question", "That turn was too long. Nothing was sent.")
             else:
-                self.show("hearing", "Transcribing", "The microphone is off while Whisper checks your words.")
+                self.show("hearing", "Transcribing", "")
                 self.work("heard", lambda: self.speech_engine.hear(pcm))
         elif key == "heard":
             text = " ".join(data.split())
@@ -193,8 +181,7 @@ class HandsFree:
         elif key == "fail" and data == "note":
             self.stop_auto("The note was not saved", f"Check the vault folder: {self.vault_name()}")
         elif key == "fail":
-            spoken = data in ("voice", "played") and self.response
-            self.stop_auto("Auto paused", self.response if spoken else "Check audio or try again with push-to-talk.")
+            self.stop_auto("Auto paused", "Check audio or try again with push-to-talk.")
         else:
             return False
         return True

@@ -104,7 +104,7 @@ class Tour:
         self.caption("(The wait is shortened here.)", 1)
         self.wait(lambda: self.app.state in ("playing", "error"), "the answer", cut=True)
         if self.app.state == "error":
-            raise RuntimeError("the window shows an error: " + self.app.cv.itemcget(self.app.heading, "text"))
+            raise RuntimeError("the window shows an error: " + self.app.view[0])
         print("  reply:", self.app.response, flush=True)
         self.caption("Orbit: " + self.app.response, seconds(self.app.wav))
         self.shot(title)

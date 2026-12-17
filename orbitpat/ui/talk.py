@@ -12,6 +12,7 @@ from ..notes import note_in
 from ..router import TIERS, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
 from ..wiki.rules import for_model
+from .chat import Turn
 from .common import MIC_SECONDS, credits
 
 
@@ -49,8 +50,7 @@ class Talk:
             return
         self.mic, self.started = recorder, time.monotonic()
         deadline = self.started + MIC_SECONDS
-        advice = "The bars show your mic level. Hold through the last word, then release."
-        self.show("recording", "I’m listening.", advice)
+        self.show("recording", "I’m listening.", "")
         self.work("pcm", lambda: self._collect(recorder, deadline))
 
     def _collect(self, recorder, deadline):
@@ -94,8 +94,7 @@ class Talk:
     def sample_start(self):
         self.clear()
         self.source = "sample"
-        note = "Whisper is transcribing a synthetic recording. Your microphone stays off."
-        self.show("hearing", "Listening to a sample", note)
+        self.show("hearing", "Listening to a sample", "")
         hear = self.speech_engine.hear
         if self.mode == "hermes":
             index = 1 if self.history else 0
@@ -119,7 +118,8 @@ class Talk:
         if self.checking or self.state != "review" or not audio.valid_words(self.words):
             return
         words = self.words
-        self.found = ""
+        turn = Turn(words, self.speaker_name(), self.source == "sample")
+        self.turns.append(turn)
         note = self.note()
         if note:
             self.turn_tier = None
@@ -128,6 +128,7 @@ class Talk:
             return
         if self.mode != "hermes":
             slot = self.mode
+            turn.speaker += "  •  " + slot.title()
             style = "Answer in one sentence, naming both."
             if self.source != "sample":
                 style = "Reply briefly, in at most two short sentences."
@@ -143,6 +144,7 @@ class Talk:
             # There it answers in under two seconds, is right far more often, and needs no reload.
             tier, reason = "balanced", "Fast enough on the graphics chip"
         self.turn_tier, self.route_reason = tier, reason
+        turn.speaker += "  •  " + self.tier_names(tier)[0]
         recent = list(self.history)
         processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
         self.show("thinking", "Hermes is thinking", words)
@@ -175,7 +177,7 @@ class Talk:
         self.was_muted = self.muted()
         if self.was_muted:
             if self.auto:
-                self.stop_auto("Speakers muted", self.response)
+                self.stop_auto("Speakers muted", "Unmute them to hear replies.")
             else:
                 self.reply_ready()
             return

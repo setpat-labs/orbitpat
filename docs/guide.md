@@ -18,7 +18,7 @@ The installer shows the licence of each part and continues when you type `yes`. 
 
 Do this before your first question. The test words never reach a model.
 
-1. Choose **Check audio**, then **Play test**. You should hear "Orbit is ready."
+1. Open the **Menu** and choose **Check audio**, then **Play test**. You should hear "Orbit is ready."
 2. Hold **Hold to test mic**, say "What is the capital of China?", and let go.
 3. Orbit shows what it heard. Choose **Back to chat**.
 
@@ -28,11 +28,11 @@ Do this before your first question. The test words never reach a model.
 
 1. Hold **Hold to talk**, ask your question, and let go. You have 12 seconds.
 2. Read what Orbit heard. Choose **Ask Hermes** to send it, or **Discard**.
-3. To go on, hold **Hold to reply**. Hermes remembers the last four exchanges. **Clear chat** starts again.
+3. To go on, hold **Hold to reply**. Hermes remembers the last four exchanges. **Clear chat**, in the **Menu**, starts again.
 
 ![Orbit shows the question before sending it](guide/review.png)
 
-**Voice** switches between Joe, Alba and text only.
+**Voice**, in the **Menu**, switches between Joe, Alba and text only.
 
 ## Choose a model
 
@@ -131,6 +131,6 @@ Small models get facts wrong, so Orbit looks them up in a Wikipedia stored on th
 
 ## Skins
 
-Choose **Skin** at the bottom of the window. There are six, and High contrast also has larger text. The change is immediate, and Orbit remembers it.
+Open the **Menu** and choose **Skin**. There are six, and High contrast also has larger text. The change is immediate, and Orbit remembers it.
 
 ![The Skin menu](guide/skin-menu.png)
