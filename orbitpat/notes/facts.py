@@ -1,10 +1,40 @@
-"""Facts about the user, in a note of their own: what "forget that" and similar requests mean, and the answers."""
+"""Lasting facts about the user: which words may hold one, and what "forget that" and similar requests mean.
 
+A fact is always a piece of what the user said, word for word. The model only says whether to keep it,
+so it cannot add anything of its own.
+"""
+
+import dataclasses
+import json
 import re
+
+from .. import models, processes
 
 NOTE = "About me"
 MOST_SPOKEN = 200  # Characters of facts in one spoken answer.
 
+SLOT = "everyday"  # Quick cannot tell facts from small talk: it got none of 67 right.
+SURE = 20  # How many times likelier KEEP must be than DROP. At 1, a third of the small talk gets through.
+PROMPT = """You sort sentences that a user said to an assistant.
+Write KEEP if it is a personal detail such as a name, family member, pet, home, job, allergy, diet, hobby, \
+taste, birthday or plan.
+Write DROP if it is about the conversation, a mood, or what happens right now.
+
+My name is Ana -> KEEP
+I am hungry -> DROP
+We are moving to Oslo in March -> KEEP
+I think so too -> DROP
+I don't eat meat -> KEEP
+I did not hear that -> DROP
+My brother is called Tom -> KEEP
+My tea is too hot -> DROP
+I work in a bank -> KEEP
+I like your answer -> DROP
+I love old films -> KEEP
+I just came home -> DROP
+"""
+
+MINE = re.compile(r"\b(?:i|my|we|our)\b", re.IGNORECASE)
 OPENING = r"(?:(?:and|but|so|well|oh|okay|ok|hey|hi|hello|please|then|because|orbit)\b[, ]*)*"
 # How questions, requests and things that are not so begin. Whisper does not always write the question mark.
 ASKING = re.compile(
@@ -14,6 +44,19 @@ ASKING = re.compile(
     r"|.*\b(?:want|need|like|love) (?:you )?to (?:know|ask|hear)\b",
     re.IGNORECASE,
 )
+# About the conversation, hearsay, or only true right now.
+PASSING = re.compile(
+    r"\b(?:you|your|yours|that|it|this(?! (?:year|month|spring|summer|autumn|winter|christmas)\b)|question|answer|"
+    r"just|now|today|tonight|already|think|thought|mean|meant|guess|"
+    r"suppose|see|hear|heard|read|said|say|agree|hope|know|understand|understood|forgot|feel|asked|asking|wonder|"
+    r"wondering|sorry|joking)\b",
+    re.IGNORECASE,
+)
+# Where one statement ends and the next one about the user begins.
+BORDER = re.compile(
+    r"(?:[,;:]\s*(?:and|but|so|because)?|\s(?:and|but|so|because))\s+(?=(?:i|my|we|our)\b)", re.IGNORECASE
+)
+
 POLITE = r"(?:(?:please|hey|okay|ok|orbit|can you|could you|now)[, ]+)*"
 TELL = re.compile(
     POLITE + r"(?:tell me )?(?:what|everything|all)(?: do| have)? you(?:'ve)? "
@@ -43,6 +86,19 @@ def plain(words):
     return " ".join(words.replace("’", "'").split())
 
 
+def statements(words):
+    """The pieces in which the user says something about themselves that may last. Questions give none."""
+    found = []
+    for sentence in re.split(r"(?<=[.!?…])\s+", plain(words)):
+        if sentence.endswith("?") or ASKING.match(sentence):
+            continue
+        for piece in BORDER.split(sentence):
+            piece = re.sub("^" + OPENING, "", piece, flags=re.IGNORECASE).strip(" .,;:!…")
+            if MINE.search(piece) and not ASKING.match(piece) and not PASSING.search(piece):
+                found.append(piece[:1].upper() + piece[1:])
+    return found
+
+
 def terms(text):
     """The words that carry the meaning. Every kind of "no" counts as the same word."""
     found = set()
@@ -58,6 +114,17 @@ def terms(text):
 def bare(line):
     """A line of the note without its date."""
     return re.sub(r"^\d{4}-\d\d-\d\d:?\s+", "", line)
+
+
+def new(facts, lines):
+    """The facts that no line says already."""
+    known, found = [terms(bare(line)) for line in lines], []
+    for fact in facts:
+        words = terms(fact)
+        if not any(words <= old and ("not" in words) == ("not" in old) for old in known):
+            known.append(words)
+            found.append(fact)
+    return found
 
 
 def request(words):
@@ -100,3 +167,35 @@ def told(lines):
         return "I do not know anything about you yet."
     more = len(lines) - len(chosen)
     return f"You told me: {'; '.join(chosen)}." + (f" The note “{NOTE}” has {more} more." if more else "")
+
+
+class Picker:
+    """Asks a model which statements are worth keeping.
+
+    It runs on the processor, next to the model that Hermes keeps loaded, and leaves memory at once.
+    """
+
+    def __init__(self, config):
+        self.model = models.LlamaBackend(dataclasses.replace(config, gpu_layers=0))
+
+    def ready(self):
+        return self.model.ready() and self.model.config.model_path(SLOT).is_file()
+
+    def pick(self, statements, stop):
+        """The statements that are lasting facts. Setting the event `stop` ends it with an error."""
+        asked = [
+            {"question": PROMPT + f"{text} ->", "temperature": 0, "tokens": 1, "chances": True} for text in statements
+        ]
+        data = "".join(json.dumps(message) + "\n" for message in asked).encode()
+        output = processes.run(self.model.command(SLOT), data, 120, stop)
+        chances = [json.loads(line)["first"] for line in output.splitlines()]
+        return [text for text, first in zip(statements, chances, strict=True) if sure(first)]
+
+
+def sure(first):
+    """True when the model clearly wants to keep it. A token may be only the beginning of the word."""
+
+    def chance(verdict):
+        return sum(p for token, p in first.items() if token.strip() and verdict.startswith(token.strip().upper()))
+
+    return chance("KEEP") > SURE * (chance("DROP") + 0.0001)

@@ -4,6 +4,7 @@ Reads one JSON object per line and answers each with one line:
   {"find": "a question"}                                   {"found": [{"title": ..., "text": ...}]}
   {"save": "a text", "day": "2026-12-17", "time": "14:32"}  {"saved": "2026-12-17"}
   {"lines": "About me"}                                    {"lines": ["2026-12-17: My name is Ana"]}
+  {"add": ["2026-12-17: ..."], "to": "About me", "day": "2026-12-17"}   {"lines": [...]}
   {"drop": ["2026-12-17: ..."], "from": "About me"}                     {"lines": [...]}
 
 Indexing happens between requests, one file at a time, so a request never waits for all of it.
@@ -253,9 +254,11 @@ def serve(index, requests=0, answers=1):
         nonlocal scan
         if "save" in request:
             return {"saved": index.save(request["save"], request["day"], request["time"])}
+        if "add" in request:
+            index.append(request["to"], request["day"], "".join(f"- {line}\n" for line in request["add"]))
         if "drop" in request:
             index.drop(request["from"], request["drop"])
-        title = request.get("lines") or request.get("from")
+        title = request.get("lines") or request.get("to") or request.get("from")
         if title:
             return {"lines": list(index.read(title)[1].values())}
         scan = scan or index.scan()

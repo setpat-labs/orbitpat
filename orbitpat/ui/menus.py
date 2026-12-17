@@ -4,7 +4,7 @@ import tkinter as tk
 from pathlib import Path
 
 from .. import processes
-from ..config import VOICES, save_skin
+from ..config import VOICES, save_setting, save_skin
 from ..router import TIERS, pick_tier
 from ..scene import BASE
 from ..skins import SKINS
@@ -31,6 +31,7 @@ class Menus:
         self.history.clear()
         self.turns.clear()
         self.hermes.stop()
+        self.leave_memory()
         self.clear()
 
     def _menu(self, parent=None):
@@ -74,6 +75,9 @@ class Menus:
         self._entry("cascade", menu, f"Voice: {voice}", menu=self.voice_menu)
         self._entry("cascade", menu, f"Skin: {self.cv.skin.title}", menu=self.skin_menu)
         chat_only = "disabled" if self.checking else "normal"
+        able = "normal" if self.notes.on else "disabled"
+        title = "Remember facts about me"
+        self._entry("command", menu, title, self.learning(), command=self.toggle_learning, state=able)
         self._entry("command", menu, "Check audio", command=self.audio_check, state=chat_only)
         window = "Leave full screen" if self.root.attributes("-fullscreen") else "Full screen"
         self._entry("command", menu, window, command=self.toggle_fullscreen)
@@ -104,6 +108,21 @@ class Menus:
             except (OSError, ValueError) as error:
                 processes.note(f"skin not saved: {error}")
                 self.advise("Skin changed for now. The config file could not be saved.")
+
+    def toggle_learning(self):
+        """Remembering without being asked. It is about privacy, so the choice outlives the window."""
+        if self.auto or self.state not in RESTING:
+            return
+        self.learns = not self.learns
+        if not self.learns:
+            self.leave_memory()
+        self.refresh()
+        if self.config.file:
+            try:
+                save_setting(self.config.file, "remember", self.learns)
+            except (OSError, ValueError) as error:
+                processes.note(f"setting not saved: {error}")
+                self.advise("Changed for now. The config file could not be saved.")
 
     def can_select(self):
         return self.mode == "hermes" and not self.auto and not self.checking and self.state in RESTING

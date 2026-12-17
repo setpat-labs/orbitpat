@@ -105,6 +105,7 @@ class ConfigTest(unittest.TestCase):
             'data_dir = "relative"',
             'vault = "relative"',
             'notes = "maybe"',
+            'remember = "maybe"',
             "[models]\nhuge = 'x'",
             "[models]\nquick = ''",
             "not toml",

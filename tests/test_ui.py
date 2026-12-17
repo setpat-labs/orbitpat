@@ -285,6 +285,74 @@ class WindowTest(unittest.TestCase):
         self.ask("Remember that my locker is 45")
         self.assertEqual(self.asked[-1][0], "Remember that my locker is 45", "with notes off, Hermes gets the words")
 
+    def learn(self, words, kept=("My name is Ana",)):
+        """Says something to Hermes, with a stand-in for the model that picks the facts and for the note."""
+        app, self.picked = self.app, []
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda statements, stop: self.picked.append(statements) or list(kept)
+        app.notes.learn = lambda found: [f"2026-12-17: {fact}" for fact in found]
+        app.notes.unlearn = lambda lines: self.dropped.extend(lines)
+        self.dropped = []
+        with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+            self.ask(words)
+
+    def test_facts_are_remembered_and_undone(self):
+        app = self.app
+        self.assertFalse(app.undo_button.visible)
+        self.learn("My name is Ana. What is the capital of China?")
+        self.wait_for(lambda: app.remembered, "the fact")
+        self.assertEqual(self.picked, [["My name is Ana"]], "the question and the answer are not looked at")
+        self.assertEqual(self.text("memory_line"), "Remembered: My name is Ana")
+        self.assertIn(app.undo_button, self.walk())
+        app.set_focus(app.undo_button)
+        app.root.event_generate("<Return>")
+        self.wait_for(lambda: self.dropped, "the removal")
+        self.assertEqual(self.dropped, ["2026-12-17: My name is Ana"])
+        self.assertEqual((self.text("memory_line"), app.undo_button.visible), ("", False))
+        self.assertIs(app.focus, app.left)
+
+    def test_remembering_never_gets_in_the_way(self):
+        app = self.app
+        self.learn("My name is Ana.")
+        self.wait_for(lambda: app.remembered, "the first fact")
+        stopped = []
+
+        def slow(statements, stop):
+            stopped.append(stop.wait(20))
+            raise RuntimeError("stopped")
+
+        app.picker.pick = slow
+        with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+            self.ask("I live in Ghent.")
+            self.wait_for(lambda: app.stop_learning, "the search for facts")
+            app.show("recording", "", "")
+            self.wait_for(lambda: stopped, "the stop")
+            self.assertEqual(stopped, [True])
+            self.assertEqual(self.text("memory_line"), "")
+            self.wait_for(lambda: not app.stop_learning, "the end")
+            self.assertEqual(app.waiting, ["I live in Ghent"], "it gets another chance")
+            self.assertNotIn("learn", app.timers, "but not while Orbit is busy")
+            app.picker.pick = lambda statements, stop: statements
+            app.show("idle", "", "")
+            self.wait_for(lambda: app.remembered, "the second chance")
+        self.assertEqual(app.waiting, [])
+
+    def test_remembering_can_be_switched_off(self):
+        app = self.app
+        self.choose("Remember facts")
+        self.assertFalse(app.learning())
+        self.learn("My name is Ana.")
+        self.assertFalse(app.waiting or "learn" in app.timers)
+        self.choose("Remember facts")
+        app.set_mode("quick")
+        self.learn("My name is Ana.")
+        self.assertFalse(app.waiting, "ask once promises no memory")
+        app.set_mode("hermes")
+        app.notes.switch(False)
+        self.assertEqual(self.choose("Remember facts"), "disabled")
+        self.learn("My name is Ana.")
+        self.assertFalse(app.waiting)
+
     def test_facts_are_told_and_forgotten_on_request(self):
         app, lines = self.app, ["2026-12-17: My name is Ana", "2026-12-17: I like tea", "2026-12-17: I ski"]
         app.notes.facts = lambda: list(lines)

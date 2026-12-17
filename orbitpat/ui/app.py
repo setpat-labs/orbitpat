@@ -79,6 +79,8 @@ class App(Layout, Menus, Keys, Talk, HandsFree, AudioCheck, Remember):
         self.auto = False
         self.auto_started = 0.0
         self.auto_handle = None
+        self.timers = {}
+        self.set_up_memory()
         self.menu = self.voice_menu = self.skin_menu = self.policy_menu = None
 
         self.root = tk.Tk(className=SCREEN_NAME)
@@ -93,7 +95,6 @@ class App(Layout, Menus, Keys, Talk, HandsFree, AudioCheck, Remember):
         self._bind()
         self.clear()
         self.set_mode("hermes")
-        self.timers = {}
         self.pump()
         self.animate()
 
@@ -112,7 +113,9 @@ class App(Layout, Menus, Keys, Talk, HandsFree, AudioCheck, Remember):
     def pump(self):
         while not self.events.empty():
             turn, key, data = self.events.get()
-            if turn == self.turn and not (self.auto and self.auto_event(key, data)):
+            if key == "learned":
+                self.learned(*data)
+            elif turn == self.turn and not (self.auto and self.auto_event(key, data)):
                 self.handle(key, data)
         self.timers["pump"] = self.root.after(70, self.pump)
 
@@ -150,6 +153,8 @@ class App(Layout, Menus, Keys, Talk, HandsFree, AudioCheck, Remember):
                 self.history.append({"role": "user", "content": self.words})
                 self.history.append({"role": "assistant", "content": self.response})
                 del self.history[:-8]
+                if key == "answer":
+                    self.learn_from(self.words)
             if self.speech:
                 self.speak(self.speaker_name())
             else:
@@ -198,6 +203,7 @@ class App(Layout, Menus, Keys, Talk, HandsFree, AudioCheck, Remember):
         processes.closing.set()
         self.release()
         self.hermes.stop()
+        self.leave_memory()
         self.notes.stop()
         processes.kill_all()
         for timer in self.timers.values():

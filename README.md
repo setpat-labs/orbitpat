@@ -80,7 +80,7 @@ Orbitpat can remember things in a vault: a folder of Markdown files that [Obsidi
 
 - Say "remember that my locker is number 42", "take a note: call Ana" or "note the gate code is 7". The text goes into today's note. No model is involved, so this works in every tab.
 - Each question to Hermes is first looked up in the notes. At most three short pieces that match go along with it, and the notes they came from are named below the answer. Ask once does not use notes.
-- Facts about you go in the note `Orbitpat/About me.md`, one list entry each. Ask "what do you know about me?" to hear them, or say "forget that I like tea" to remove one.
+- Lasting facts that you tell Hermes about yourself, such as your name, go into the note `About me` without being asked. Below the name **orbit.** you see what was remembered, with **Undo**. Ask "what do you know about me?", or say "forget that" or "forget that I like tea". To switch this off, use **Remember facts about me** in the **Menu**, or set `remember = false`.
 
 The vault is `~/Documents/Orbitpat Vault`, made when you save the first note. To use a vault you already have, set `vault` to its folder. Orbitpat reads all of it, but writes only in the folder `Orbitpat` inside it. The **Model** menu shows the vault and has a switch that lasts until you close the window. Set `notes = false` to keep notes off.
 
@@ -146,7 +146,7 @@ Once installed, Orbitpat works without a network connection and sends nothing an
 
 - The speech and language models, Hermes and the voices run inside [bubblewrap](https://github.com/containers/bubblewrap) sandboxes with **no network access**. They cannot see your files either, only their own program files, read-only.
 - The parts outside the sandbox are the window, the tools that record and play sound, and `ffmpeg` for the sample questions. Orbitpat's code there opens no connections.
-- Recordings and chats stay in memory and are not written to disk, unless you ask for a log with `--log` or tell Orbitpat to remember something. **Clear chat** or closing the window removes them.
+- Recordings and chats stay in memory and are not written to disk, unless you ask for a log with `--log` or tell Orbitpat to remember something. The exception is lasting facts about you, which go into a note in your own words (see [Notes](#notes), also for how to switch it off). **Clear chat** or closing the window removes them.
 - Notes are read and written by a separate sandboxed program without network access. The models get only the few pieces that match a question. The search index in `~/.local/share/orbitpat/notes` contains a copy of the text of your notes.
 - Hermes' home folder is hidden from Hermes while it runs. Anything it writes goes to a temporary folder that disappears with the process.
 

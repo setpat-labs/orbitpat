@@ -99,6 +99,11 @@ class SaveTest(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("DISPLAY"), "needs a display, use tests/run.sh")
 class SkinWindowTest(unittest.TestCase):
+    def test_a_switch_is_saved_the_same_way(self):
+        self.file.write_text('remember = true  # facts\nskin = "night"\n')
+        config.save_setting(self.file, "remember", False)
+        self.assertEqual(self.file.read_text(), 'remember = false  # facts\nskin = "night"\n')
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

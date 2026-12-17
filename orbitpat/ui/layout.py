@@ -67,6 +67,7 @@ class Layout:
         about = "Hands-free: speak, pause, and hear the answer"
         self.auto_button = Button(cv, 156, 592, 200, ROW, "Start Auto", self.toggle_auto, help=about)
 
+        self._build_memory()
         roundbox(cv, LEFT, TOP, RIGHT - LEFT, BOTTOM - TOP, skin.radius, skin.surface, outline=skin.line, width=2)
         self.badge = label(cv, IN, 120, "", SMALL, skin.dim, room=OUT - IN - 200)
         about = "The size of the model, and your notes"
@@ -123,6 +124,7 @@ class Layout:
         self.state = state
         processes.note(f"{state}: {title}")
         self.view = (title, body)
+        self.mind_memory()
         self.refresh()
 
     def speaker_name(self):
@@ -191,6 +193,7 @@ class Layout:
             if state == "thinking" and hermes and not self.auto:
                 advice = self.route_reason
         self.advise(advice)
+        self.show_memory()
         self.show_route()
         if self.checking:
             self.show_check()

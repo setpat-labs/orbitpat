@@ -123,10 +123,15 @@ Notes are Markdown files in `~/Documents/Orbitpat Vault`. The **Model** menu sho
 
 ## Facts about you
 
-The note `Orbitpat/About me.md` in your notes folder is for facts about you, one list entry each, such as "- My name is Ana".
+Orbit remembers lasting facts that you tell Hermes about yourself, without being asked: your name, family, pets, home, job, diet, likes and plans. Say "My name is Ana and I'm vegetarian", and a few seconds after the answer you see **Remembered** at the top left.
 
-- "What do you know about me?" reads them to you.
-- "Forget that I'm vegetarian" removes the one you name. "Forget that" removes the newest one that starts with a date. Check the words, then choose **Forget it**.
+- **Undo**, next to it, removes it again. With the D-pad, go left from **Model**. It stays until you talk again.
+- "What do you know about me?" reads the facts to you.
+- "Forget that" removes the newest fact. "Forget that I'm vegetarian" removes the one you name. Check the words, then choose **Forget it**.
+
+Only your own words are kept, never an answer or anything from Wikipedia. Questions are skipped, and so is whatever a small model takes for small talk. It can be wrong both ways: if a fact is missing, say "Remember that", and if one should not be there, choose **Undo**. Orbit does this only while it has nothing else to do, so answers do not get slower. In hands-free mode it waits until Auto has stopped.
+
+The facts are in `Orbitpat/About me.md` in your notes folder, one line each with the date. You can edit them there. To switch this off, open the **Menu** and choose **Remember facts about me**. Facts you already have stay until you remove them.
 
 ## Wikipedia
 

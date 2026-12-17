@@ -1,9 +1,21 @@
-"""What the notes do without a model: save, tell and forget."""
+"""What the notes do without a model answering: save, tell and forget. And learning facts about the user.
 
+Learning waits until Orbit has been idle for a moment, and stops as soon as there is something else to do.
+"""
+
+import textwrap
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .. import processes
 from ..notes import facts, note_in
+from ..scene import SMALL, label
+from .common import Button
+
+IDLE_MS = 1500
+MOST_WAITING = 12  # Statements kept for later while the user goes on talking.
+QUIET = ("idle", "done", "error")
 
 
 @dataclass
@@ -16,6 +28,16 @@ class Wish:
 
 
 class Remember:
+    def set_up_memory(self):
+        self.learns = self.config.remember
+        self.picker = facts.Picker(self.config)
+        self.waiting = []  # what the user said and nobody has looked at yet
+        self.remembered = []  # the new lines in the note that Undo removes
+        self.memory_text = ""
+        self.stop_learning = None
+
+    # Asked for
+
     def wish(self):
         """What the words ask of the notes, if anything. Works in every tab, because no model is needed."""
         if not self.notes.on:
@@ -38,3 +60,87 @@ class Remember:
             return "I have nothing like that in my notes about you."
         self.notes.unlearn([line])
         return f"I forgot that {facts.spoken(line)}."
+
+    # Without being asked
+
+    def learning(self):
+        return self.learns and self.notes.on
+
+    def learn_from(self, words):
+        """Keeps what may be a fact for a quiet moment. The samples are not about the user."""
+        if self.learning() and self.source != "sample" and self.picker.ready():
+            self.waiting = [*self.waiting, *facts.statements(words)][-MOST_WAITING:]
+
+    def mind_memory(self):
+        """Called whenever the state changes."""
+        if "learn" in self.timers:
+            self.root.after_cancel(self.timers.pop("learn"))
+        if self.state in QUIET and not self.auto and not self.checking:
+            if self.waiting and not self.stop_learning:
+                self.timers["learn"] = self.root.after(IDLE_MS, self._learn)
+            return
+        if self.stop_learning:
+            self.stop_learning.set()
+        if self.state == "recording":
+            self.remembered, self.memory_text = [], ""
+
+    def _learn(self):
+        del self.timers["learn"]
+        if not self.learning():
+            self.leave_memory()
+            return
+        statements, stop = list(self.waiting), threading.Event()
+        self.stop_learning = stop
+
+        def job():
+            lines, done = [], True
+            try:
+                lines = self.notes.learn(self.picker.pick(statements, stop))
+            except Exception as error:
+                processes.note(f"learning stopped: {type(error).__name__}")
+                done = not stop.is_set()  # What was interrupted gets another chance, what failed does not.
+            self.events.put((0, "learned", (stop, statements if done else [], lines)))
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def learned(self, stop, statements, lines):
+        if stop is self.stop_learning:
+            self.stop_learning = None
+        self.waiting = [words for words in self.waiting if words not in statements]
+        if lines:
+            self.remembered = lines
+            text = "Remembered: " + "  •  ".join(map(facts.bare, lines))
+            self.memory_text = textwrap.shorten(text, width=90, placeholder="…")
+        self.mind_memory()
+        self.show_memory()
+
+    def leave_memory(self):
+        """Drops what is not in the note yet."""
+        self.waiting, self.remembered, self.memory_text = [], [], ""
+        if self.stop_learning:
+            self.stop_learning.set()
+
+    def undo(self):
+        lines, self.remembered = self.remembered, []
+        self.memory_text = ""
+
+        def job():
+            try:
+                self.notes.unlearn(lines)
+            except Exception as error:
+                processes.note(f"undo failed: {type(error).__name__}")
+                self.events.put((self.turn, "fail", "note"))
+
+        threading.Thread(target=job, daemon=True).start()
+        self.show_memory()
+        self.set_focus(self.left)
+
+    def _build_memory(self):
+        cv = self.cv
+        self.memory_line = label(cv, 40, 114, "", SMALL, cv.skin.dim, width=340)
+        self.undo_button = Button(cv, 392, 92, 88, 44, "Undo", self.undo, help="Removes this from your notes again")
+
+    def show_memory(self):
+        visible = self.state in QUIET and not self.auto and not self.checking
+        self.text(self.memory_line, self.memory_text if visible else "")
+        self.undo_button.show(visible and bool(self.remembered))

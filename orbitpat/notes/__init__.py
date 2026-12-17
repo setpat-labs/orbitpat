@@ -134,10 +134,25 @@ class Notes:
             folder.mkdir(exist_ok=True)
             self._discard()  # The folder is new, so the sandbox has to be set up again.
 
+    def _facts(self):
+        return self._request({"lines": facts.NOTE}, 2)["lines"] if (self.vault / FOLDER).is_dir() else []
+
     def facts(self):
         """The lines of the note about the user, oldest first."""
         with self.lock:
-            return self._request({"lines": facts.NOTE}, 2)["lines"] if (self.vault / FOLDER).is_dir() else []
+            return self._facts()
+
+    def learn(self, found):
+        """Adds facts that are not in the note yet. Returns the new lines."""
+        with self.lock:
+            found = facts.new(found, self._facts()) if self.on and found else []
+            if not found:
+                return []
+            self._open_folder()
+            day = time.strftime("%Y-%m-%d")
+            lines = [f"{day}: {fact}" for fact in found]
+            self._request({"add": lines, "to": facts.NOTE, "day": day}, 10)
+            return lines
 
     def unlearn(self, lines):
         with self.lock:
