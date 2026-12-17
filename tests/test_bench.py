@@ -6,6 +6,7 @@ from unittest import mock
 
 from orbitpat import bench, models
 from orbitpat.config import Config
+from orbitpat.speech import Speech
 
 # One right and one wrong answer for each question, in order.
 ANSWERS = (
@@ -47,16 +48,21 @@ class BenchTest(unittest.TestCase):
             settings.model_path(slot).touch()
         right = {question + bench.STYLE: answer for (question, _), (answer, _) in zip(bench.QUIZ, ANSWERS, strict=True)}
 
-        def details(backend, slot, question):
+        def details(backend, slot, question, on_part=lambda text: None):
             answer = right.get(question, "Hello.") if slot == "deep" else "I do not know."
+            on_part(answer + " And")
             timings = {"prompt_ms": 250, "predicted_per_second": 8.0, "predicted_n": 20}
             return {"answer": answer, "load": 1.5, "timings": timings}
 
-        lines = []
-        with mock.patch.object(models.LlamaBackend, "details", details):
+        lines, spoken = [], []
+        voice = mock.patch.object(Speech, "voice", lambda speech, text, name: spoken.append(text))
+        with voice, mock.patch.object(models.LlamaBackend, "details", details):
             report = bench.run(settings, show=lines.append)
         self.assertEqual({slot: r["correct"] for slot, r in report["models"].items()}, {"quick": 0, "deep": 17})
         self.assertEqual(report["models"]["deep"]["first_token_seconds"], 0.25)
+        self.assertEqual(spoken[:2], ["", "I do not know."], "the voice is loaded, then says the first sentence")
+        self.assertEqual(len(spoken), 2 + 2 * len(bench.QUIZ), "one sentence for each question")
+        self.assertIsNotNone(report["models"]["deep"]["first_word_seconds"])
         self.assertTrue(any("everyday" in line and "not installed" in line for line in lines))
         (saved,) = (settings.data_dir / "bench").glob("*.json")
         self.assertEqual(json.loads(saved.read_text()), report)

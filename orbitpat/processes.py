@@ -32,11 +32,14 @@ def start(cmd, **options):
     return process
 
 
-def run(cmd, data=b"", timeout=45):
+def run(cmd, data=b"", timeout=45, started=None):
+    """The output of a program. `started` gets the process, for whoever may want to end it early."""
     if closing.is_set():
         raise RuntimeError("closing")
     process = start(cmd, stdin=sp.PIPE, stdout=sp.PIPE)
     try:
+        if started:
+            started(process)
         if closing.is_set():
             raise RuntimeError("closing")
         output = process.communicate(input=data, timeout=timeout)[0]
@@ -50,9 +53,9 @@ def run(cmd, data=b"", timeout=45):
         children.discard(process)
 
 
-def kill_all(keep=None):
+def kill_all(keep=()):
     for process in list(children):
-        if process is not keep and process.poll() is None:
+        if process not in keep and process.poll() is None:
             process.kill()
 
 

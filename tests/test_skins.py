@@ -11,7 +11,7 @@ from unittest import mock
 
 from orbitpat import config, ui
 from orbitpat.skins import SKINS, Skin
-from orbitpat.ui.chat import Turn
+from orbitpat.transcript import Turn
 
 NOT_COLOURS = {"title", "family", "scale", "radius"}
 PARTS = {"stars": 3, "planet": 3, "orbit": 2, "rim": 2, "face": 2, "rays": 2, "trail": 2}
