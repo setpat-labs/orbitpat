@@ -59,6 +59,7 @@ class ConfigTest(unittest.TestCase):
             "threads = 0",
             'backend = "cloud"',
             'voice = "nobody"',
+            'skin = "plaid"',
             'data_dir = "relative"',
             'vault = "relative"',
             'notes = "maybe"',

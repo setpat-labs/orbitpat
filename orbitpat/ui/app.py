@@ -13,7 +13,6 @@ import tkinter as tk
 
 from .. import SCREEN_NAME, agent, audio, models, processes
 from ..notes import Notes
-from ..scene import BG, Scene
 from ..speech import Speech
 from .audio_check import AudioCheck
 from .common import AUTO_SESSION_SECONDS, AUTO_TURN_SECONDS, MAX_QUESTION, MIC_SECONDS
@@ -68,16 +67,16 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
         self.auto = False
         self.auto_started = 0.0
         self.auto_handle = None
-        self.voice_menu = self.policy_menu = None
+        self.voice_menu = self.policy_menu = self.skin_menu = None
 
         self.root = tk.Tk(className=SCREEN_NAME)
         self.root.title(f"{SCREEN_NAME}   •   Local ship computer")
         self.root.geometry("1184x680+42+26")
         self.root.resizable(False, False)
-        self.cv = tk.Canvas(self.root, width=1184, height=680, highlightthickness=0, bg=BG)
+        self.cv = tk.Canvas(self.root, width=1184, height=680, highlightthickness=0)
         self.cv.pack()
-        self.scene = Scene(self.cv)
-        self._build()
+        self.scene = None
+        self._paint(config.skin)
         self._bind()
         self.clear()
         self.set_mode("hermes")

@@ -61,6 +61,8 @@ class ManifestTest(unittest.TestCase):
                 self.assertIn(str(folder / file), paths)
         for path in (settings.vad_model, settings.llama_dir, settings.colibri_dir, settings.espeak_dir):
             self.assertIn(str(path), paths)
+        self.assertIn(str(settings.libzim_dir), paths)
+        self.assertEqual(sum(Path(path).parent == settings.wikipedia_dir for path in paths), 3)
 
     def test_packages_are_pinned_by_hash(self):
         text = install.REQUIREMENTS.read_text()
@@ -183,5 +185,20 @@ class DownloadTest(unittest.TestCase):
         self.assertIn("adi-everyday", ids([], ["adi-everyday"], []))
         self.assertEqual(ids(["whisper"], [], []), {"whisper"})
         self.assertNotIn("colibri", ids([], [], ["colibri"]))
+        self.assertFalse({"libzim", "wiki-simple"} & ids([], [], []), "Wikipedia is optional")
+        self.assertLessEqual({"libzim", "wiki-simple"}, ids([], ["wiki-simple"], []))
+        self.assertEqual(ids(["wiki-full"], [], []), {"wiki-full", "libzim"})
         with self.assertRaises(install.InstallError):
             ids(["typo"], [], [])
+
+    def test_a_large_download_needs_the_space(self):
+        settings = config.Config(data_dir=self.data)
+        full = [c for c in install.load_manifest() if c["id"] == "wiki-full"]
+        with mock.patch.object(install.shutil, "disk_usage", return_value=mock.Mock(free=30e9)):
+            with self.assertRaisesRegex(install.InstallError, "53,191 MB needed, 30,000 MB free"):
+                install.check_space(settings, full)
+        output = io.StringIO()
+        with mock.patch.object(install.shutil, "disk_usage", return_value=mock.Mock(free=90e9)):
+            with contextlib.redirect_stdout(output):
+                install.check_space(settings, full)
+        self.assertIn("To download: 52,691 MB", output.getvalue())
