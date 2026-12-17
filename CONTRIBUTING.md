@@ -26,6 +26,8 @@ Every release also needs a test on a Steam Deck. [RELEASING.md](RELEASING.md) ha
 | `orbitpat/ui/`, `scene.py` | The window and the picture |
 | `orbitpat/speech.py`, `audio.py` | Speech models, microphone and speakers |
 | `orbitpat/models.py`, `agent.py`, `router.py` | Ask-once models, Hermes, and the choice of model |
+| `orbitpat/notes/`, `context.py` | The notes, and how found text gets into a question |
+| `orbitpat/wiki/` | Looks up questions in an offline Wikipedia |
 | `orbitpat/sandbox.py` | What a model process may see |
 | `orbitpat/workers/` | Small programs that run inside the sandbox |
 | `orbitpat/install.py`, `components.toml` | The installer and its list of downloads |

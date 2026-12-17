@@ -7,7 +7,8 @@ import select
 import subprocess as sp
 import time
 
-from .. import audio, processes
+from .. import audio, context, processes
+from ..notes import note_in
 from ..router import TIERS, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
 from .common import MIC_SECONDS
@@ -117,6 +118,13 @@ class Talk:
         if self.checking or self.state != "review" or not audio.valid_words(self.words):
             return
         words = self.words
+        self.found = ""
+        note = self.note()
+        if note:
+            self.turn_tier = None
+            self.show("thinking", "Saving your note", words)
+            self.work("note", lambda: self.notes.save(note) and "I saved that in today’s note.")
+            return
         if self.mode != "hermes":
             slot = self.mode
             style = "Answer in one sentence, naming both."
@@ -131,10 +139,20 @@ class Talk:
         if self.policy == "auto" and not self._has_model(tier) and self._has_model("balanced"):
             tier, reason = "balanced", "Selected model unavailable"
         self.turn_tier, self.route_reason = tier, reason
-        recent = list(self.history)
+        recent, turn = list(self.history), self.turn
         processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
         self.show("thinking", "Hermes is thinking", words)
-        self.work("answer", lambda: self.hermes_reply(words, recent, tier))
+
+        def answer():
+            snippets = context.gather(self.sources, words)
+            self.events.put((turn, "found", ", ".join(dict.fromkeys(snippet.label for snippet in snippets))))
+            return self.hermes_reply(context.prompt(words, snippets), recent, tier)
+
+        self.work("answer", answer)
+
+    def note(self):
+        """The text to save if the words ask for a note. Works in every tab, because no model is needed."""
+        return note_in(self.words) if self.notes.on else ""
 
     def _has_model(self, tier):
         return self.config.model_path(TIERS[tier]).is_file()
