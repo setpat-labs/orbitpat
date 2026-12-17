@@ -29,7 +29,7 @@ class Button:
 
     def __init__(self, cv, x, y, w, h, text, action, primary=False, help="", tab=False, size=BASE):
         self.cv, self.action, self.help, self.tab = cv, action, help, tab
-        self.visible, self.disabled = True, False
+        self.visible, self.focused, self.disabled = True, False, False
         self.box = roundbox(cv, x, y, w, h, cv.skin.radius, "", width=2)
         self.title = label(cv, 0, 0, text, size, None, True, "center", room=w - 20)
         self.place(x, y, w, h)
@@ -68,8 +68,14 @@ class Button:
             fill, ink, edge = skin.accent, skin.primary_text, skin.edge
         else:
             fill, ink, edge = skin.button, skin.button_text, skin.edge
-        self.cv.itemconfig(self.box, fill=fill, outline=edge)
+        if self.focused:
+            edge = skin.text if self.primary and not self.tab else skin.accent
+        self.cv.itemconfig(self.box, fill=fill, outline=edge, width=4 if self.focused else 2)
         self.cv.itemconfig(self.title, fill=ink)
+
+    def focus(self, on):
+        self.focused = on
+        self._colour()
 
     def show(self, visible):
         self.visible = visible

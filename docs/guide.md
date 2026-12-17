@@ -34,6 +34,10 @@ Do this before your first question. The test words never reach a model.
 
 **Voice**, in the **Menu**, switches between Joe, Alba and text only.
 
+### With the buttons
+
+In Desktop Mode, the D-pad moves a frame from button to button. **A** presses the button in the frame, and you can hold it to talk. **B** closes a menu. Without an open menu, B stops Auto or closes the window. On a keyboard these are the arrow keys, Enter and Escape.
+
 ## Choose a model
 
 | Name | Good for |

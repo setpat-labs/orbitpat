@@ -53,6 +53,7 @@ class Menus:
         _, _, right, bottom = button.frame
         x = self.cv.winfo_rootx() + right - menu.winfo_reqwidth()
         menu.tk_popup(x, self.cv.winfo_rooty() + bottom + 6)
+        self.held = False  # The menu gets the end of a held key.
 
     def open_menu(self):
         """Everything that is not needed for a conversation."""

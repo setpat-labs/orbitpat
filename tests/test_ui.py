@@ -401,6 +401,59 @@ class WindowTest(unittest.TestCase):
         view.event_generate("<B1-Motion>", x=50, y=250)
         self.assertLess(view.yview()[1], place[1], "a finger drags the conversation")
 
+    def walk(self):
+        """Every button that the arrow keys lead to from the talk button."""
+        app, ways = self.app, ("Left", "Right", "Up", "Down")
+        app.set_focus(app.left)
+        found, todo = {app.left}, [app.left]
+        while todo:
+            start = todo.pop()
+            for way in ways:
+                app.set_focus(start)
+                app.root.event_generate(f"<{way}>")
+                if app.focus not in found:
+                    found.add(app.focus)
+                    todo.append(app.focus)
+        return found
+
+    def test_arrow_keys_reach_every_button(self):
+        app = self.app
+        self.assertEqual(self.walk(), set(app.stops()))
+        app.audio_check()
+        self.assertIn(app.back_button, self.walk())
+        app.audio_check()
+        for i in range(6):
+            self.ask(f"Question {i}")
+        self.assertIn(app.chat, app.stops())
+        app.set_focus(app.chat)
+        app.root.event_generate("<Up>")
+        self.assertIs(app.focus, app.chat, "it scrolls first")
+        app.chat.scroll(-5000)
+        self.assertEqual(self.walk(), set(app.stops()))
+
+    def test_enter_holds_the_talk_button(self):
+        app, calls = self.app, []
+        app.left.action = lambda: calls.append("down")
+        app.release = lambda: calls.append("up")
+        for _ in range(3):  # The way a held key repeats.
+            app.root.event_generate("<Return>")
+            app.root.event_generate("<KeyRelease-Return>")
+        self.assertEqual(calls, ["down"])
+        self.wait_for(lambda: len(calls) > 1, "the release")
+        self.assertEqual(calls, ["down", "up"])
+
+    def test_enter_opens_a_menu_every_time(self):
+        app = self.app
+        for _ in range(2):
+            app.root.focus_force()
+            app.root.update()
+            app.set_focus(app.menu_button)
+            app.root.event_generate("<Return>")
+            app.root.update()
+            self.assertTrue(app.menu.winfo_ismapped())
+            app.menu.destroy()
+            app.menu = None
+
     def choose(self, name, menu="menu"):
         """Opens the menu and chooses an entry, also from one of its submenus."""
         app = self.app

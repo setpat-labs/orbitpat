@@ -19,12 +19,13 @@ from .audio_check import AudioCheck
 from .chat import MOST_TURNS
 from .common import AUTO_SESSION_SECONDS, AUTO_TURN_SECONDS, MAX_QUESTION, MIC_SECONDS
 from .hands_free import HandsFree
+from .keys import Keys
 from .layout import ROW, Layout
 from .menus import Menus
 from .talk import Talk
 
 
-class App(Layout, Menus, Talk, HandsFree, AudioCheck):
+class App(Layout, Menus, Keys, Talk, HandsFree, AudioCheck):
     def __init__(self, config):
         self.config = config
         self.speech_engine = Speech(config)
