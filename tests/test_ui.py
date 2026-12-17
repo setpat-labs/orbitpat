@@ -6,7 +6,7 @@ import time
 import unittest
 from pathlib import Path
 
-from orbitpat import SCREEN_NAME, processes, ui
+from orbitpat import SCREEN_NAME, context, processes, ui
 from orbitpat.config import Config
 
 TURNS = (
@@ -27,7 +27,7 @@ class WindowTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.data = Path(folder.name)
-        self.open(Config(data_dir=self.data))
+        self.open(Config(data_dir=self.data, vault=self.data / "vault"))
 
     def open(self, config):
         app = self.app = ui.App(config)
@@ -225,6 +225,56 @@ class WindowTest(unittest.TestCase):
             self.assertIn(expected, log)
         self.assertNotIn("capital", log)
         self.assertNotIn("Synthetic", log)
+
+    def test_notes_reach_hermes_but_not_the_chat(self):
+        app = self.app
+        app.sources[:] = [lambda words: [context.Snippet("Note", "Lockers", "Mine is 42.")]]
+        self.ask("What is my locker number?")
+        self.assertIn("Mine is 42.", self.asked[-1][0])
+        self.assertEqual(app.history[0]["content"], "What is my locker number?")
+        self.assertEqual(self.text("topline"), "Looked at: Note “Lockers”")
+        app.set_mode("quick")
+        self.ask("What is my locker number?")
+        self.assertNotIn("42", app.response)
+        self.assertNotIn("Looked at", self.text("topline"))
+
+    def test_saving_a_note_needs_no_model(self):
+        app, saved = self.app, []
+        app.notes.save = lambda text: saved.append(text) or "2026-12-17"
+        self.review("Remember that my locker is 42")
+        self.assertIn("YOUR NOTES", self.text("badge"))
+        self.assertEqual(app.cv.itemcget(app.left.title, "text"), "Save note")
+        app.ask()
+        self.wait_for(lambda: app.state == "done", "the saved note")
+        self.assertEqual((saved, self.asked), (["my locker is 42"], []))
+
+        def broken(text):
+            raise OSError("read-only")
+
+        app.notes.save = broken
+        self.review("Remember that my locker is 43")
+        app.ask()
+        self.wait_for(lambda: app.state == "error", "the failure")
+        self.assertEqual(self.text("heading"), "The note was not saved")
+        app.auto, app.auto_started = True, time.monotonic()
+        app.auto_event("heard", "Remember that my locker is 44")
+        self.wait_for(lambda: not app.auto, "the end of Auto")
+        self.assertEqual(self.text("heading"), "The note was not saved")
+        app.toggle_notes()
+        self.ask("Remember that my locker is 45")
+        self.assertEqual(self.asked[-1][0], "Remember that my locker is 45", "with notes off, Hermes gets the words")
+
+    def test_notes_are_in_the_model_menu(self):
+        app = self.app
+        for on in (True, False):
+            app.choose_policy()
+            menu = app.policy_menu
+            last = menu.index("end")
+            self.assertEqual(menu.entrycget(last - 1, "label").startswith("✓"), on)
+            self.assertIn("vault", menu.entrycget(last, "label"))
+            menu.unpost()
+            menu.invoke(last - 1)
+            self.assertEqual(app.notes.on, not on)
 
     def test_name_is_on_screen(self):
         self.assertTrue(self.app.root.title().startswith(SCREEN_NAME))

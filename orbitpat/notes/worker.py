@@ -1,0 +1,248 @@
+"""Runs in the sandbox. Indexes a folder of Markdown notes, searches it and saves new notes.
+
+Reads one JSON object per line and answers each with one line:
+  {"find": "a question"}                                   {"found": [{"title": ..., "text": ...}]}
+  {"save": "a text", "day": "2026-12-17", "time": "14:32"}  {"saved": "2026-12-17"}
+
+Indexing happens between requests, one file at a time, so a request never waits for all of it.
+"""
+
+import contextlib
+import json
+import math
+import os
+import re
+import select
+import sqlite3
+import stat
+import sys
+import textwrap
+import time
+
+VERSION = 1  # Raise it when the tables or the way notes are split change.
+PIECE = 300  # Characters in a snippet. Every one costs the model reading time.
+PIECES = 1000  # Most pieces kept per note. A piece's row number is note * PIECES + position.
+MOST_BYTES = 262144
+MOST_FOUND = 3
+MOST_TERMS = 12
+COVERAGE = 0.35  # Share of the question's words, rare ones counting more, that a piece must have.
+CATCH_UP = 0.02  # Seconds a search may spend on noticing changed files first.
+COMMON = frozenset(
+    "a about all am an and any anything are as at be been but by can could did do does for from get give had has "
+    "have he her hers him his how i if in is it its just know ll long many me mine much my near no not note notes "
+    "of on or our ours please re remember remind said say she should so some tell that the their them then there "
+    "these they this those to told us ve was we were what when where which who whose why will with would you "
+    "your yours".split()
+)
+FRONT = re.compile(r"﻿?---[ \t]*\r?\n(.*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+
+
+def keywords(front):
+    """Tags and aliases from the YAML block at the top of a note, as plain words."""
+    found, key = [], ""
+    for line in front.splitlines():
+        name = re.match(r"([\w-]+):", line)
+        if name:
+            key, line = name[1].lower(), line[name.end() :]
+        if key in ("tag", "tags", "alias", "aliases"):
+            found += re.findall(r"[^\s\[\],\"'#-][^\s\[\],\"'#]*", line)
+    return " ".join(found)
+
+
+def split_note(text):
+    """(tags, [(heading, text), ...]) with texts of about PIECE characters."""
+    front = FRONT.match(text)
+    tags = keywords(front[1]) if front else ""
+    pieces, heading, piece = [], "", []
+
+    def finish():
+        if "".join(piece).strip():
+            pieces.append((heading, "\n".join(piece).strip()))
+        piece.clear()
+
+    for line in text[front.end() if front else 0 :].splitlines():
+        title = re.match(r"#{1,6}\s+(.+)", line)
+        if title:
+            finish()
+            heading = title[1].strip()
+            continue
+        for part in textwrap.wrap(line, PIECE) if len(line) > PIECE else [line]:
+            if sum(map(len, piece)) + len(part) > PIECE:
+                finish()
+            piece.append(part)
+    finish()
+    return tags, pieces[:PIECES]
+
+
+def question_terms(words):
+    found = dict.fromkeys(re.findall(r"\w+", words.lower()))
+    return [w for w in found if w not in COMMON and (len(w) > 1 or w.isdigit())][:MOST_TERMS]
+
+
+class Index:
+    def __init__(self, vault, folder, db):
+        self.vault, self.folder, self.db = vault, folder, db
+        self.changes = 0
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=NORMAL")
+        self.db.execute("CREATE TABLE IF NOT EXISTS about (version, vault)")
+        if self.db.execute("SELECT version, vault FROM about").fetchall() != [(VERSION, vault)]:
+            self.db.executescript(
+                "DROP TABLE IF EXISTS files; DROP TABLE IF EXISTS pieces; DELETE FROM about;"
+                "CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT UNIQUE, stamp TEXT);"
+                "CREATE VIRTUAL TABLE pieces USING fts5(title, heading, body, "
+                "tokenize='porter unicode61 remove_diacritics 2');"
+            )
+            self.db.execute("INSERT INTO about VALUES (?, ?)", (VERSION, vault))
+            self.db.commit()
+
+    def scan(self):
+        """Brings the index up to date. A generator: every step handles at most one note."""
+        known = dict(self.db.execute("SELECT path, stamp FROM files"))
+        for folder, folders, names in os.walk(self.vault):
+            folders[:] = [name for name in folders if not name.startswith(".")]
+            yield
+            for name in names:
+                if name.startswith(".") or not name.lower().endswith(".md"):
+                    continue
+                path = os.path.relpath(os.path.join(folder, name), self.vault)
+                try:
+                    self.update(path, known)
+                except (OSError, UnicodeError):
+                    pass  # Unreadable, or a link that leads out of the vault.
+                yield
+        for path in known:
+            self.forget(path)
+        self.db.commit()
+
+    def update(self, path, known):
+        full = os.path.join(self.vault, path)
+        info = os.stat(full)
+        if not stat.S_ISREG(info.st_mode):
+            return
+        stamp = f"{info.st_mtime_ns} {info.st_size}"
+        if known.pop(path, None) == stamp:
+            return
+        with open(full, "rb") as handle:
+            text = handle.read(MOST_BYTES).decode("utf-8", "replace")
+        self.forget(path)
+        title = os.path.splitext(os.path.basename(path))[0]
+        tags, pieces = split_note(text)
+        note = self.db.execute("INSERT INTO files (path, stamp) VALUES (?, ?)", (path, stamp)).lastrowid
+        self.db.executemany(
+            "INSERT INTO pieces (rowid, title, heading, body) VALUES (?, ?, ?, ?)",
+            [(note * PIECES + i, f"{title} {tags}", heading, body) for i, (heading, body) in enumerate(pieces)],
+        )
+        self.changes += 1
+        if self.changes % 200 == 0:
+            self.db.commit()
+
+    def forget(self, path):
+        row = self.db.execute("SELECT id FROM files WHERE path = ?", (path,)).fetchone()
+        if row:
+            first = row[0] * PIECES
+            self.db.execute("DELETE FROM pieces WHERE rowid BETWEEN ? AND ?", (first, first + PIECES - 1))
+            self.db.execute("DELETE FROM files WHERE id = ?", row)
+
+    def find(self, words):
+        terms = question_terms(words)
+        total = self.db.execute("SELECT count(*) FROM pieces_docsize").fetchone()[0]
+        if not terms or not total:
+            return []
+        # Words found almost everywhere are slow to rank and say little, so rarer ones pick the candidates.
+        count = "SELECT count(*) FROM pieces WHERE pieces MATCH ?"
+        counts = {term: self.db.execute(count, (f'"{term}"',)).fetchone()[0] for term in terms}
+        known = sorted(filter(counts.get, terms), key=counts.get)
+        chosen = [term for term in known if counts[term] <= max(500, total / 20)] or known[:1]
+        if not chosen:
+            return []
+        best = self.db.execute(
+            "SELECT rowid, heading, body FROM pieces WHERE pieces MATCH ? ORDER BY bm25(pieces, 3, 2, 1) LIMIT 40",
+            (" OR ".join(f'"{term}"' for term in chosen),),
+        ).fetchall()
+        marks = ", ".join("?" * len(best))
+        among = f"SELECT rowid FROM pieces WHERE pieces MATCH ? AND rowid IN ({marks})"  # noqa: S608
+        rows = [row for row, _, _ in best]
+        hits = [{row for (row,) in self.db.execute(among, (f'"{term}"', *rows))} for term in terms]
+        # A word that is in no note at all counts most: the notes are then probably about something else.
+        weights = [math.log(1 + total / (counts[term] + 0.5)) for term in terms]
+        found = {}
+        for row, heading, body in best:
+            covered = sum(weight for weight, having in zip(weights, hits, strict=True) if row in having)
+            if row // PIECES not in found and covered >= COVERAGE * sum(weights):
+                found[row // PIECES] = f"{heading}\n{body}" if heading else body
+                if len(found) == MOST_FOUND:
+                    break
+        path = "SELECT path FROM files WHERE id = ?"
+        paths = [self.db.execute(path, (note,)).fetchone()[0] for note in found]
+        titles = [os.path.splitext(os.path.basename(path))[0] for path in paths]
+        return [{"title": title, "text": text} for title, text in zip(titles, found.values(), strict=True)]
+
+    def save(self, text, day, clock):
+        path = os.path.join(self.folder, day + ".md")
+        flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW
+        with open(os.open(os.path.join(self.vault, path), flags, 0o600), "r+b", buffering=0) as note:
+            size = note.seek(0, os.SEEK_END)
+            start = f"---\ncreated: {day}\ntags: [orbitpat]\n---\n\n" if not size else ""
+            if size:
+                note.seek(-1, os.SEEK_END)
+                start = "" if note.read(1) == b"\n" else "\n"
+            note.write(f"{start}- {clock} {' '.join(text.split())}\n".encode())
+            os.fsync(note.fileno())
+        self.update(path, {})
+        self.db.commit()
+        return day
+
+
+def serve(index, requests=0, answers=1):
+    waiting, scan = b"", index.scan()
+
+    def step():
+        nonlocal scan
+        try:
+            next(scan)
+        except (StopIteration, sqlite3.OperationalError):  # Finished, or another window is indexing.
+            scan = None
+
+    def answer(request):
+        nonlocal scan
+        if "save" in request:
+            return {"saved": index.save(request["save"], request["day"], request["time"])}
+        scan = scan or index.scan()
+        deadline = time.monotonic() + CATCH_UP
+        while scan and time.monotonic() < deadline:
+            step()
+        return {"found": index.find(request["find"])}
+
+    while True:
+        if not select.select([requests], [], [], 0 if scan else None)[0]:
+            step()
+            continue
+        block = os.read(requests, 65536)
+        if not block:
+            return
+        *lines, waiting = (waiting + block).split(b"\n")
+        for line in lines:
+            try:
+                result = answer(json.loads(line))
+            except (OSError, sqlite3.OperationalError) as error:
+                result = {"error": str(error)}
+            os.write(answers, json.dumps(result).encode() + b"\n")
+
+
+def main(vault, folder, database):
+    try:
+        with contextlib.closing(sqlite3.connect(database, timeout=0.5)) as db:
+            serve(Index(vault, folder, db))
+    except sqlite3.OperationalError:
+        raise
+    except sqlite3.DatabaseError:
+        # A damaged index is only a copy. Without it, the next start builds a new one.
+        for ending in ("", "-wal", "-shm"):
+            if os.path.exists(database + ending):
+                os.remove(database + ending)
+        raise
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:4])

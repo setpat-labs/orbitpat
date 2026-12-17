@@ -3,6 +3,7 @@
 # cleared   true once a person has checked the licence. Change it here and nowhere else.
 # decision  where that check is recorded.
 # default   installed unless the user skips it. Others need --with <id>.
+# needs     other components that come along with this one.
 #
 # Every file is pinned by address and sha256. An unpacked archive is checked before unpacking.
 
@@ -334,3 +335,87 @@ url = "https://raw.githubusercontent.com/NousResearch/hermes-agent/3158e0779add5
 sha256 = "834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39"
 size = 71922
 path = "hermes/install.sh"
+
+[[component]]
+id = "libzim"
+name = "libzim (python-libzim)"
+purpose = "Reads the offline Wikipedia"
+revision = "4.1.0"
+homepage = "https://github.com/openzim/python-libzim"
+licence = "GPL-3.0-or-later"
+licence_url = "https://github.com/openzim/python-libzim/blob/v4.1.0/LICENSE"
+attribution = "python-libzim and libzim by the openZIM project and contributors"
+note = "Contains the C++ libzim and Xapian (GPL-2.0-or-later), ICU, Zstandard and liblzma. Source code: https://github.com/openzim/python-libzim/tree/v4.1.0 and https://github.com/openzim/libzim"
+default = false
+cleared = true
+decision = "maintainer, 2026-12-17"
+
+[[component.file]]
+url = "https://files.pythonhosted.org/packages/52/bd/a87402490110377c1411ef83b802f64ac1cc76ab7654ce1802a8b42ac9a7/libzim-4.1.0-cp311-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+sha256 = "cd26c60e90a2d7f619a6db98e89892d1f429cdbb80d47a4318a659b1d985db1f"
+size = 20020495
+path = "libzim"
+unpack = "zip"
+
+[[component]]
+id = "wiki-simple"
+name = "Simple English Wikipedia, introductions"
+purpose = "Offline Wikipedia, small. The suggested one"
+revision = "wikipedia_en-simple_all_mini_2026-09"
+homepage = "https://library.kiwix.org"
+licence = "CC-BY-SA-4.0"
+licence_url = "https://creativecommons.org/licenses/by-sa/4.0/"
+attribution = "Wikipedia contributors, https://www.wikipedia.org. Packaged as a ZIM file by Kiwix."
+note = "One Wikipedia is enough. With several, Orbitpat uses the largest."
+needs = ["libzim"]
+default = false
+cleared = true
+decision = "maintainer, 2026-12-17"
+
+[[component.file]]
+url = "https://download.kiwix.org/zim/wikipedia/wikipedia_en-simple_all_mini_2026-09.zim"
+sha256 = "a6a56861f8dedca2e2434d921c61c74e552c80310623173b1ec31e80ce1a692e"
+size = 530482005
+path = "wikipedia/simple.zim"
+
+[[component]]
+id = "wiki-intros"
+name = "English Wikipedia, introductions"
+purpose = "Offline Wikipedia, the introduction of every article"
+revision = "wikipedia_en_all_mini_2026-09"
+homepage = "https://library.kiwix.org"
+licence = "CC-BY-SA-4.0"
+licence_url = "https://creativecommons.org/licenses/by-sa/4.0/"
+attribution = "Wikipedia contributors, https://www.wikipedia.org. Packaged as a ZIM file by Kiwix."
+note = "One Wikipedia is enough. With several, Orbitpat uses the largest."
+needs = ["libzim"]
+default = false
+cleared = true
+decision = "maintainer, 2026-12-17"
+
+[[component.file]]
+url = "https://download.kiwix.org/zim/wikipedia/wikipedia_en_all_mini_2026-09.zim"
+sha256 = "350d8956ee3d7abe2839c464c3a983f93d6934a16c7f04b10715b49439dfd349"
+size = 14386799064
+path = "wikipedia/intros.zim"
+
+[[component]]
+id = "wiki-full"
+name = "English Wikipedia, full text without pictures"
+purpose = "Offline Wikipedia, complete. Also finds words deep inside an article"
+revision = "wikipedia_en_all_nopic_2026-06"
+homepage = "https://library.kiwix.org"
+licence = "CC-BY-SA-4.0"
+licence_url = "https://creativecommons.org/licenses/by-sa/4.0/"
+attribution = "Wikipedia contributors, https://www.wikipedia.org. Packaged as a ZIM file by Kiwix."
+note = "One Wikipedia is enough. With several, Orbitpat uses the largest."
+needs = ["libzim"]
+default = false
+cleared = true
+decision = "maintainer, 2026-12-17"
+
+[[component.file]]
+url = "https://download.kiwix.org/zim/wikipedia/wikipedia_en_all_nopic_2026-06.zim"
+sha256 = "441a56d9e05b2d98f8ae9acb7986a513ed47904d73852c92dc6b7d50baa122e5"
+size = 52690706555
+path = "wikipedia/full.zim"
