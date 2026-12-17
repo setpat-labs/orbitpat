@@ -1,5 +1,6 @@
 """The real window on a virtual screen, with stand-ins for the models and the sound system."""
 
+import gc
 import os
 import tempfile
 import time
@@ -28,7 +29,13 @@ class WindowTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.data = Path(folder.name)
+        self.addCleanup(self.forget_window)
         self.open(Config(data_dir=self.data, vault=self.data / "vault"))
+
+    def forget_window(self):
+        """Frees the closed window here. Tcl aborts if Python does it later, in the thread of another test."""
+        self.app = None
+        gc.collect()
 
     def open(self, config):
         app = self.app = ui.App(config)
