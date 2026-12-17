@@ -82,6 +82,14 @@ By default the models run on the processor. An optional build of llama.cpp runs 
 
 Orbitpat uses it from then on, and Auto then answers short questions with Everyday instead of Quick, which is wrong more often. Model processes can then also reach the graphics chip, but still no network and none of your files. If the chip cannot be used, the model runs on the processor. Set `gpu_layers = 0` to switch it off.
 
+### Measure the models
+
+```sh
+~/.local/bin/orbitpat --bench
+```
+
+For each model this prints the loading time, the wait for the first word, the speed, and the score in a quiz of 17 short questions. The numbers and all answers are saved in `~/.local/share/orbitpat/bench`. Compare two settings by running it twice, for example with `ORBITPAT_GPU_LAYERS=0`.
+
 ### A separate test copy
 
 Everything can live in one folder, apart from any other installation. Write a config file with its own `data_dir`, and name that file each time:
