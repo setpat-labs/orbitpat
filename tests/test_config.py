@@ -45,15 +45,32 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(settings.data_dir, self.home / "elsewhere")
         self.assertIsNone(settings.model_path("creative"))
 
+    def test_wikipedia_can_be_switched_off(self):
+        self.assertTrue(config.load().wikipedia)
+        self.write("wikipedia = false")
+        self.assertFalse(config.load().wikipedia)
+        with mock.patch.dict(os.environ, {ENV_PREFIX + "WIKIPEDIA": "true"}):
+            self.assertTrue(config.load().wikipedia)
+
+    def test_notes(self):
+        self.assertEqual((config.load().notes, config.load().vault), (True, config.default_vault()))
+        self.write('notes = false\nvault = "~/Vault"\n')
+        self.assertEqual((config.load().notes, config.load().vault), (False, self.home / "Vault"))
+        with mock.patch.dict(os.environ, {ENV_PREFIX + "NOTES": "true", ENV_PREFIX + "VAULT": "/notes"}):
+            self.assertEqual((config.load().notes, config.load().vault), (True, Path("/notes")))
+
     def test_mistakes_are_reported(self):
         for text in (
             "thread = 4",
             'threads = "many"',
             "threads = 0",
+            'wikipedia = "maybe"',
             'backend = "cloud"',
             'voice = "nobody"',
             'skin = "plaid"',
             'data_dir = "relative"',
+            'vault = "relative"',
+            'notes = "maybe"',
             "[models]\nhuge = 'x'",
             "[models]\nquick = ''",
             "not toml",

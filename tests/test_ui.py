@@ -6,8 +6,9 @@ import time
 import unittest
 from pathlib import Path
 
-from orbitpat import SCREEN_NAME, processes, ui
+from orbitpat import SCREEN_NAME, context, processes, ui
 from orbitpat.config import Config
+from orbitpat.skins import SKINS
 
 TURNS = (
     ("fast", "What is the capital of China?"),
@@ -27,7 +28,7 @@ class WindowTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.data = Path(folder.name)
-        self.open(Config(data_dir=self.data))
+        self.open(Config(data_dir=self.data, vault=self.data / "vault"))
 
     def open(self, config):
         app = self.app = ui.App(config)
@@ -42,7 +43,12 @@ class WindowTest(unittest.TestCase):
             return f"Synthetic turn {len(self.asked)}"
 
         app.hermes_reply = reply
-        app.ask_model = lambda slot, question, temperature: f"{slot} {temperature} {question}"
+
+        def ask_model(slot, question, temperature):
+            app.ask_question = question
+            return f"{slot} {temperature} {question}"
+
+        app.ask_model = ask_model
         app.root.geometry("1184x680+0+0")
         app.root.focus_force()
         app.refresh()
@@ -216,5 +222,109 @@ class WindowTest(unittest.TestCase):
         self.assertNotIn("capital", log)
         self.assertNotIn("Synthetic", log)
 
+    def test_notes_reach_hermes_but_not_the_chat(self):
+        app = self.app
+        app.sources[:] = [lambda words: [context.Snippet("Note", "Lockers", "Mine is 42.")]]
+        self.ask("What is my locker number?")
+        self.assertIn("Mine is 42.", self.asked[-1][0])
+        self.assertEqual(app.history[0]["content"], "What is my locker number?")
+        self.assertEqual(self.text("topline"), "Looked at: Note “Lockers”")
+        app.set_mode("quick")
+        self.ask("What is my locker number?")
+        self.assertNotIn("42", app.response)
+        self.assertNotIn("Looked at", self.text("topline"))
+
+    def test_saving_a_note_needs_no_model(self):
+        app, saved = self.app, []
+        app.notes.save = lambda text: saved.append(text) or "2026-12-17"
+        self.review("Remember that my locker is 42")
+        self.assertIn("YOUR NOTES", self.text("badge"))
+        self.assertEqual(app.cv.itemcget(app.left.title, "text"), "Save note")
+        app.ask()
+        self.wait_for(lambda: app.state == "done", "the saved note")
+        self.assertEqual((saved, self.asked), (["my locker is 42"], []))
+
+        def broken(text):
+            raise OSError("read-only")
+
+        app.notes.save = broken
+        self.review("Remember that my locker is 43")
+        app.ask()
+        self.wait_for(lambda: app.state == "error", "the failure")
+        self.assertEqual(self.text("heading"), "The note was not saved")
+        app.auto, app.auto_started = True, time.monotonic()
+        app.auto_event("heard", "Remember that my locker is 44")
+        self.wait_for(lambda: not app.auto, "the end of Auto")
+        self.assertEqual(self.text("heading"), "The note was not saved")
+        app.toggle_notes()
+        self.ask("Remember that my locker is 45")
+        self.assertEqual(self.asked[-1][0], "Remember that my locker is 45", "with notes off, Hermes gets the words")
+
+    def test_notes_are_in_the_model_menu(self):
+        app = self.app
+        for on in (True, False):
+            app.choose_policy()
+            menu = app.policy_menu
+            last = menu.index("end")
+            self.assertEqual(menu.entrycget(last - 1, "label").startswith("✓"), on)
+            self.assertIn("vault", menu.entrycget(last, "label"))
+            menu.unpost()
+            menu.invoke(last - 1)
+            self.assertEqual(app.notes.on, not on)
+
     def test_name_is_on_screen(self):
         self.assertTrue(self.app.root.title().startswith(SCREEN_NAME))
+
+    def test_wikipedia_text_is_credited_and_stays_out_of_the_chat(self):
+        app = self.app
+        source = "Wikipedia (CC BY-SA 4.0)"
+
+        def facts(words):
+            return [context.Snippet(source, title, "Two moons.") for title in ("Mars", "Moon")]
+
+        app.sources[:] = app.once_sources[:] = [facts]
+        credit = f"Looked at: {source} “Mars”, “Moon”"
+        self.ask("How many moons does Mars have?")
+        self.assertIn("Two moons.", self.asked[-1][0])
+        self.assertEqual(app.history[0]["content"], "How many moons does Mars have?")
+        self.assertEqual(self.text("topline"), credit)
+        app.set_mode("quick")
+        self.ask("Look up Mars")
+        self.assertIn("Two moons.", app.ask_question)
+        self.assertIn("Question: Tell me about Mars", app.ask_question)
+        self.assertEqual(self.text("topline"), credit)
+        app.set_mode("hermes")
+        app.auto, app.auto_started = True, time.monotonic()
+        app.auto_event("heard", "How many moons does Mars have?")
+        self.wait_for(lambda: app.state == "done", "the hands-free reply")
+        self.assertEqual(self.text("topline"), credit, "hands-free answers are credited too")
+        app.stop_auto()
+        app.sources[:] = []
+        self.ask("Hello there")
+        self.assertNotIn("Wikipedia", self.text("topline"))
+
+    def test_long_credits_fit_in_every_skin(self):
+        app = self.app
+        wikipedia = "Wikipedia (CC BY-SA 4.0)"
+        long = "A very long title that goes on and on {} " * 3
+        app.sources[:] = [
+            lambda words: [context.Snippet("Note", long.format(*"abc"), "x"), context.Snippet("Note", "B" * 60, "x")],
+            lambda words: [context.Snippet(wikipedia, long.format(*"def"), "x")],
+        ]
+        self.ask("What is a long title?")
+        for skin in SKINS:
+            with self.subTest(skin):
+                app.select_skin(skin)
+                self.assertIn(wikipedia, self.text("topline").replace("\n", " "))
+                left, top, right, bottom = app.cv.bbox(app.topline)
+                self.assertLessEqual(right, 1150)
+                self.assertGreaterEqual(top, 467, "the credit must stay below the answer")
+                self.assertLess(bottom, 525, "the credit must stay above the buttons")
+
+    def test_a_failed_search_does_not_stop_the_answer(self):
+        def broken(words):
+            raise RuntimeError("exit 1")
+
+        self.app.sources[:] = [broken]
+        self.ask("What is Mars?")
+        self.assertEqual(self.asked[-1][0], "What is Mars?")

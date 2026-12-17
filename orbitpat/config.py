@@ -8,11 +8,12 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import APP_SLUG, ENV_PREFIX
+from . import APP_NAME, APP_SLUG, ENV_PREFIX
 from .skins import SKINS
 
 TIERS = ("quick", "everyday", "deep")
 BACKENDS = ("auto", "llama", "colibri")
+SETTINGS = ("data_dir", "backend", "threads", "voice", "skin", "notes", "vault", "wikipedia")
 # Menu name -> (Piper voice, region). Only installed voices are offered.
 VOICES = {
     "joe": ("en_US-joe-medium", "US"),
@@ -44,12 +45,19 @@ def default_data_dir():
     return _xdg("XDG_DATA_HOME", ".local/share") / APP_SLUG
 
 
+def default_vault():
+    return Path.home() / "Documents" / f"{APP_NAME} Vault"
+
+
 @dataclass(frozen=True)
 class Config:
     data_dir: Path = field(default_factory=default_data_dir)
     backend: str = "auto"
     threads: int = 4
     voice: str = "joe"
+    wikipedia: bool = True
+    notes: bool = True
+    vault: Path = field(default_factory=default_vault)
     skin: str = "orbit"
     file: Path | None = None  # where the window saves the skin; nothing is saved without it
     models: dict = field(default_factory=dict)
@@ -125,7 +133,7 @@ def load(environ=None):
     path = Path(chosen).expanduser() if chosen else default_config_file()
     data = _read_file(path, required=bool(chosen))
 
-    unknown = set(data) - {"data_dir", "backend", "threads", "voice", "skin", "models", "labels"}
+    unknown = set(data) - {*SETTINGS, "models", "labels"}
     if unknown:
         raise ConfigError(f"{path}: unknown setting {', '.join(sorted(unknown))}")
     slots = (*TIERS, "creative")
@@ -136,7 +144,7 @@ def load(environ=None):
         if not all(isinstance(value, str) for value in values.values()):
             raise ConfigError(f"{path}: values in [{table}] must be text")
 
-    for key in ("data_dir", "backend", "threads", "voice", "skin"):
+    for key in SETTINGS:
         if env.get(ENV_PREFIX + key.upper()):
             data[key] = env[ENV_PREFIX + key.upper()]
     for slot in slots:
@@ -144,16 +152,25 @@ def load(environ=None):
         if ENV_PREFIX + "MODEL_" + slot.upper() in env:
             data["models"][slot] = env[ENV_PREFIX + "MODEL_" + slot.upper()]
 
-    if "data_dir" in data:
-        data["data_dir"] = Path(str(data["data_dir"])).expanduser()
-        if not data["data_dir"].is_absolute():
-            raise ConfigError("data_dir must be an absolute path")
+    for key in ("data_dir", "vault"):
+        if key in data:
+            data[key] = Path(str(data[key])).expanduser()
+            if not data[key].is_absolute():
+                raise ConfigError(f"{key} must be an absolute path")
+    notes = str(data.get("notes", True)).lower()
+    if notes not in ("true", "false"):
+        raise ConfigError("notes must be true or false")
+    data["notes"] = notes == "true"
     try:
         data["threads"] = int(data.get("threads", 4))
     except (TypeError, ValueError):
         raise ConfigError("threads must be a number") from None
     if not 1 <= data["threads"] <= 256:
         raise ConfigError("threads must be between 1 and 256")
+    wikipedia = str(data.get("wikipedia", True)).lower()
+    if wikipedia not in ("true", "false"):
+        raise ConfigError("wikipedia must be true or false")
+    data["wikipedia"] = wikipedia == "true"
     if data.get("backend", "auto") not in BACKENDS:
         raise ConfigError(f"backend must be one of {', '.join(BACKENDS)}")
     if data.get("voice", "joe") not in VOICES:

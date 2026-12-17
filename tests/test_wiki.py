@@ -11,7 +11,7 @@ from unittest import mock
 from orbitpat import context, processes
 from orbitpat.config import Config
 from orbitpat.wiki import SOURCE, Wiki, worker
-from orbitpat.wiki.rules import search_words
+from orbitpat.wiki.rules import for_model, search_words
 
 # tests/setup-debian.sh puts the pinned libzim here.
 LIBZIM = Path("/opt/orbitpat-test/libzim")
@@ -21,6 +21,8 @@ ARTICLES = {
     "Moons_of_Jupiter": "<p>Jupiter has 97 known moons.</p>",
     "Eiffel_Tower": "<table><tr><td>Box</td></tr></table><p>The <b>Eiffel Tower</b> is 330 metres tall.</p>",
     "Tower": "<p>A tower is a tall building.</p>",
+    "Steam_Deck": "<p>The Steam Deck is a computer made by Valve and released in 2022.</p>",
+    "Terraria": "<p>Terraria is a game. It was released in 2011 and runs on the Steam Deck.</p>",
 }
 # Runs apart from the tests, because libzim is GPL and Orbitpat's own code never loads it.
 MAKE_ZIM = """
@@ -71,6 +73,12 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(search_words("Can you look that up, please?", history), "Is Pluto a planet")
         self.assertIsNone(search_words("Look it up"))
 
+    def test_the_model_gets_a_question_instead_of_a_command(self):
+        self.assertEqual(for_model("Look up Mount Everest."), "Tell me about Mount Everest.")
+        self.assertEqual(for_model("Please search Wikipedia for black holes"), "Tell me about black holes")
+        for words in ("Look it up.", "Who was Ada Lovelace?", "Is Pluto a planet? Look it up."):
+            self.assertEqual(for_model(words), words)
+
 
 class TextTest(unittest.TestCase):
     def test_only_the_introduction_is_read(self):
@@ -106,6 +114,8 @@ class WikiTest(unittest.TestCase):
             self.assertEqual(self.wiki.find("What is Mars?"), [])
             (self.config.wikipedia_dir / "simple.zim").write_text("1")
             self.assertEqual(self.wiki.find("Hello"), [])
+            off = Wiki(Config(data_dir=self.config.data_dir, wikipedia=False))
+            self.assertEqual(off.find("Look up Mars"), [])
         run.assert_not_called()
 
     def test_the_largest_file_is_used_and_the_question_stays_private(self):
@@ -143,3 +153,6 @@ class WikiTest(unittest.TestCase):
                 self.assertEqual((best.source, best.title), (SOURCE, title))
                 self.assertIn(part, best.text)
         self.assertEqual(self.wiki.find("What is a blorptangle?"), [])
+        # Terraria has every word of the question, but it is not what the question is about.
+        titles = [snippet.title for snippet in self.wiki.find("When was the Steam Deck released?")]
+        self.assertEqual(titles, ["Steam Deck"])

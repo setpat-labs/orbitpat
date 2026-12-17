@@ -1,13 +1,53 @@
-"""The index of the notes vault."""
+"""The notes vault: what counts as a note, the index, and the sandboxed program that owns it."""
 
+import os
+import shutil
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from orbitpat.notes import worker
+from orbitpat import context, processes
+from orbitpat.config import Config
+from orbitpat.notes import FOLDER, Notes, note_in, worker
 
-FOLDER = "Orbitpat"
+from .test_sandbox import bubblewrap_works
+
+
+class PhraseTest(unittest.TestCase):
+    def test_requests_to_save(self):
+        for words, text in (
+            ("Remember that my locker is 42.", "my locker is 42."),
+            ("Please remember to buy milk", "buy milk"),
+            ("Take a note: call Ana", "call Ana"),
+            ("Note the gate code is 7", "the gate code is 7"),
+            ("Can you remember that I am Ana?", "I am Ana"),
+        ):
+            self.assertEqual(note_in(words), text)
+
+    def test_questions_are_not_notes(self):
+        for words in (
+            "Remember my name?",
+            "Do you remember that I like tea?",
+            "Remember what I said",
+            "Notebooks are useful",
+            "What is a note?",
+            "Remember",
+        ):
+            self.assertEqual(note_in(words), "", words)
+
+
+class ContextTest(unittest.TestCase):
+    def test_prompt_names_the_source_and_survives_a_broken_one(self):
+        def broken(words):
+            raise OSError("gone")
+
+        snippets = context.gather([broken, lambda words: [context.Snippet("Note", "Lockers", "It is 42.")]], "Which?")
+        text = context.prompt("Which?", snippets)
+        self.assertIn("[Note “Lockers”]\nIt is 42.", text)
+        self.assertTrue(text.endswith("Question: Which?"))
+        self.assertEqual(context.prompt("Which?", []), "Which?")
 
 
 class VaultFixture(unittest.TestCase):
@@ -17,6 +57,7 @@ class VaultFixture(unittest.TestCase):
         self.home = Path(folder.name).resolve()
         self.vault = self.home / "My vault"
         self.vault.mkdir()
+        processes.closing.clear()
 
     def write(self, name, text):
         path = self.vault / name
@@ -95,3 +136,56 @@ class IndexTest(VaultFixture):
         with self.assertRaises(sqlite3.DatabaseError):
             worker.main(str(self.vault), FOLDER, str(database))
         self.assertFalse(database.exists())
+
+
+class NotesTest(VaultFixture):
+    def setUp(self):
+        super().setUp()
+        self.notes = Notes(Config(data_dir=self.home / "data", vault=self.vault))
+        self.addCleanup(self.notes.stop)
+
+    def test_only_the_orbitpat_folder_is_writable(self):
+        def writable():
+            cmd = self.notes.command()
+            return [cmd[i + 1] for i, part in enumerate(cmd) if part == "--bind"]
+
+        index, folder = str(self.home / "data/notes"), self.vault / FOLDER
+        self.assertEqual(writable(), [index])
+        folder.symlink_to(self.home)
+        self.assertEqual(writable(), [index], "a link must not open another folder")
+        folder.unlink()
+        folder.mkdir()
+        self.assertEqual(sorted(writable()), sorted([str(folder), index]))
+
+    def test_off_or_missing_vault_starts_nothing(self):
+        with mock.patch.object(processes, "start", side_effect=AssertionError):
+            self.notes.on = False
+            self.assertEqual(self.notes.find("car"), [])
+            self.notes.on = True
+            self.notes.vault = self.home / "gone/vault"
+            self.notes.prepare()
+            self.assertEqual(self.notes.find("car"), [])
+            self.assertRaises(OSError, self.notes.save, "text")
+        self.assertFalse((self.home / "gone").exists(), "a vault on a missing disk must not be made anew")
+
+    def test_in_the_sandbox(self):
+        if not bubblewrap_works():
+            if os.environ.get("REQUIRE_SANDBOX"):
+                self.fail("bubblewrap does not work here, but REQUIRE_SANDBOX is set")
+            self.skipTest("bubblewrap cannot create namespaces here")
+        mine = self.write("Boat.md", "The mooring is number twelve.")
+        outside = self.home / "outside.md"
+        outside.write_text("The mooring is secret.")
+        (self.vault / "Link.md").symlink_to(outside)
+        self.notes.prepare()
+        self.assertEqual([s.title for s in self.notes.find("Which mooring is it?")], ["Boat"])
+        title = self.notes.save("the gate code is 7")
+        (snippet,) = self.notes.find("What is the gate code?")
+        self.assertEqual((snippet.source, snippet.title), ("Note", title))
+        self.assertEqual(mine.read_text(), "The mooring is number twelve.")
+        self.notes.process.kill()  # As when Auto is stopped: the next question starts it again.
+        self.notes.process.wait()
+        self.assertEqual(len(self.notes.find("What is the gate code?")), 1)
+        shutil.rmtree(self.vault / FOLDER)
+        self.notes.save("the gate code is 8")
+        self.assertIn("is 8", self.notes.find("What is the gate code?")[0].text)

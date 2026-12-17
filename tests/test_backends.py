@@ -1,13 +1,14 @@
 """Ask-once backends and the Hermes process, with small stand-ins for the real programs."""
 
 import json
+import subprocess as sp
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import agent, models, processes
+from orbitpat import agent, models, processes, speech
 from orbitpat.config import Config
 
 # Answers like the real worker: one JSON line per request, plus noise that must be ignored.
@@ -17,6 +18,23 @@ for line in sys.stdin:
     request = json.loads(line)
     print("a log line")
     print(json.dumps({"answer": sys.argv[1] + " " + json.dumps(request)}), flush=True)
+"""
+
+# Answers with the identity it would give the model, like the real one.
+FAKE_HERMES = """
+import os
+class AIAgent:
+    tools = None
+    def __init__(self, **options):
+        self.own = options.get("load_soul_identity")
+    def run_conversation(self, words, conversation_history):
+        path = os.path.join(os.environ["HERMES_HOME"], "SOUL.md")
+        return {"final_response": open(path).read() if self.own else "what's verified, and what's left"}
+"""
+FAKE_SERVER = """
+from unittest import mock
+URL = ALIAS = "local"
+start = mock.Mock()
 """
 
 
@@ -118,3 +136,16 @@ class HermesTest(Fixture):
         hermes.command = lambda tier: [sys.executable, "-c", ECHO, tier]
         self.addCleanup(hermes.stop)
         self.assertTrue(hermes.reply("Hello", [], "fast").startswith("fast"))
+
+    def test_hermes_gets_the_identity_of_a_voice_assistant(self):
+        """Its own asks for a report of what is verified and what is left, and models put that in answers."""
+        home, source = self.data / "home", self.data / "source"
+        home.mkdir()
+        source.mkdir()
+        (source / "run_agent.py").write_text(FAKE_HERMES)
+        (source / "llama_server.py").write_text(FAKE_SERVER)
+        worker = [sys.executable, str(speech.WORKERS / "conversation.py"), "llama", "model", "4", str(source)]
+        request = json.dumps({"words": "Look up Mount Everest", "history": []}).encode()
+        result = sp.run(worker, input=request, capture_output=True, env={"HERMES_HOME": str(home)}, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("voice assistant", json.loads(result.stdout)["answer"])

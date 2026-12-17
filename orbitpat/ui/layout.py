@@ -1,5 +1,7 @@
 """Where everything is in the window, and what each state shows."""
 
+import textwrap
+
 from .. import SCREEN_NAME, processes
 from ..scene import Scene, fit, label
 from ..skins import SKINS
@@ -132,7 +134,7 @@ class Layout:
             self.left.set("Release to finish", True)
             self.right.set("Recording", False, True)
         elif state == "review":
-            self.left.set("Ask " + self.speaker_name(), True)
+            self.left.set("Save note" if self.note() else "Ask " + self.speaker_name(), True)
             self.right.set("Discard")
             self.text(self.topline, SPEAKERS_MUTED if muted else "If any words are wrong, discard and try again.")
         elif state == "done":
@@ -158,11 +160,13 @@ class Layout:
             self.show_check()
         if self.auto:
             self.show_auto(window)
+        if self.found and state in ("talking", "playing", "done"):
+            self.text(self.topline, textwrap.fill("Looked at: " + self.found, 76, max_lines=2, placeholder="…"))
         self.show_route()
 
     def clear(self):
         self.turn += 1
-        self.words = self.source = ""
+        self.words = self.source = self.found = ""
         self.wav = b""
         if self.mode == "hermes":
             body = (
