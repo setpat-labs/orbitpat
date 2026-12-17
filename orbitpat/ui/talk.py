@@ -11,7 +11,8 @@ from .. import audio, context, processes
 from ..notes import note_in
 from ..router import TIERS, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
-from .common import MIC_SECONDS
+from ..wiki.rules import for_model
+from .common import MIC_SECONDS, credits
 
 
 class Talk:
@@ -133,20 +134,25 @@ class Talk:
             processes.note(f"asking {self.config.label(slot)}")
             self.show("thinking", "On it.", words)
             temperature = 0.6 if slot == "creative" else 0.0
-            self.work("answer", lambda: self.ask_model(slot, f"{words} {style}", temperature))
+            self.look_up(self.once_sources, words, lambda q: self.ask_model(slot, f"{q} {style}", temperature))
             return
         tier, reason = pick_tier(words, self.history, self.last_tier, self.policy)
         if self.policy == "auto" and not self._has_model(tier) and self._has_model("balanced"):
             tier, reason = "balanced", "Selected model unavailable"
         self.turn_tier, self.route_reason = tier, reason
-        recent, turn = list(self.history), self.turn
+        recent = list(self.history)
         processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
         self.show("thinking", "Hermes is thinking", words)
+        self.look_up(self.sources, words, lambda question: self.hermes_reply(question, recent, tier))
+
+    def look_up(self, sources, words, ask):
+        """Asks with whatever the sources found. The chat history keeps only the words themselves."""
+        turn = self.turn
 
         def answer():
-            snippets = context.gather(self.sources, words)
-            self.events.put((turn, "found", ", ".join(dict.fromkeys(snippet.label for snippet in snippets))))
-            return self.hermes_reply(context.prompt(words, snippets), recent, tier)
+            snippets = context.gather(sources, words)
+            self.events.put((turn, "found", credits(snippets)))
+            return ask(context.prompt(for_model(words) if snippets else words, snippets))
 
         self.work("answer", answer)
 

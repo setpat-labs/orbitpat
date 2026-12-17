@@ -1,5 +1,7 @@
 """The limits and the button that the parts of the window share."""
 
+import textwrap
+
 from ..scene import fit, label, roundbox
 
 RESTING = ("idle", "review", "done", "error")
@@ -7,6 +9,18 @@ MIC_SECONDS = 12
 AUTO_TURN_SECONDS = 20
 AUTO_SESSION_SECONDS = 300
 MAX_QUESTION = 250
+
+
+def credits(snippets):
+    """The titles that were looked at, by source.
+
+    The last source comes first. That is Wikipedia, whose licence must not be cut off by long notes.
+    """
+    titles = {}
+    for snippet in snippets:
+        title = textwrap.shorten(snippet.title, width=40, placeholder="…")
+        titles.setdefault(snippet.source, {})[f"“{title}”"] = None
+    return ", ".join(f"{source} {', '.join(names)}" for source, names in reversed(titles.items()))
 
 
 class Button:

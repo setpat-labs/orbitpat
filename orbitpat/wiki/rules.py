@@ -26,6 +26,12 @@ def plain(words):
     return " ".join(re.sub(r"[^\w' -]", " ", words.replace("’", "'")).split())
 
 
+def for_model(words):
+    """Turns "Look up Mars" into a question. The search is done by then, and a model would say that it cannot search."""
+    subject = re.sub(rf"^{ASKED} (?=\w)", "", words.strip(), flags=re.I)
+    return words if subject == words.strip() else f"Tell me about {subject}"
+
+
 def search_words(words, history=()):
     """What to search for, or None when Wikipedia is not needed.
 

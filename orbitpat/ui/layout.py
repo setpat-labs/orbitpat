@@ -146,8 +146,6 @@ class Layout:
             self.right.set("Play reply" if self.wav else "Read on screen", False, not self.wav)
             if self.was_muted and self.wav:
                 advice = "Speakers muted  •  Unmute to hear the reply"
-            elif self.found:
-                advice = textwrap.shorten("Looked at: " + self.found, width=72, placeholder="…")
             elif hermes:
                 advice = "Hermes remembers up to four exchanges. Clear chat to reset."
             else:
@@ -162,11 +160,13 @@ class Layout:
             self.show_check()
         if self.auto:
             self.show_auto(window)
+        if self.found and state in ("talking", "playing", "done"):
+            self.text(self.topline, textwrap.fill("Looked at: " + self.found, 76, max_lines=2, placeholder="…"))
         self.show_route()
 
     def clear(self):
         self.turn += 1
-        self.words = self.source = ""
+        self.words = self.source = self.found = ""
         self.wav = b""
         if self.mode == "hermes":
             body = (
