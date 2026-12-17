@@ -8,7 +8,7 @@ source=$(cd "${ORBITPAT_SOURCE:-$here/../..}" && pwd)
 mkdir -p "$1"
 out=$(cd "$1" && pwd)
 shift
-docker build --quiet --platform linux/amd64 --tag orbitpat-tour --file "$here/Dockerfile" "$source" >/dev/null
+docker build --quiet --platform linux/amd64 --tag orbitpat-tour "$here" >/dev/null
 exec docker run --rm --init --privileged --platform linux/amd64 \
   --volume orbitpat-tour-home:/home/deck --volume "$source:/home/deck/orbitpat:ro" \
   --tmpfs /home/deck/Documents:mode=1777 --tmpfs /home/deck/.config:mode=1777 \

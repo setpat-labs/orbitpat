@@ -6,10 +6,10 @@ The window runs in a container with a virtual screen, mouse, microphone and spea
 
 ## Once: install Orbitpat in the container's volume
 
-This needs Docker and downloads about 13 GB. Read the licences with `./install.sh --list` first.
+This needs Docker and downloads about 14 GB. Read the licences with `./install.sh --list` first.
 
 ```sh
-docker build --platform linux/amd64 -t orbitpat-tour -f tools/tour/Dockerfile .
+docker build --platform linux/amd64 -t orbitpat-tour tools/tour
 docker run --rm -it --init --privileged --platform linux/amd64 -v orbitpat-tour-home:/home/deck \
   -v "$PWD":/home/deck/orbitpat:ro -w /home/deck/orbitpat orbitpat-tour ./install.sh --no-launcher
 ```

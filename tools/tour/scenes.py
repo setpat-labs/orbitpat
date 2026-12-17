@@ -184,6 +184,18 @@ def notes_vault(t):
     t.say("That lasts until you close the window.")
 
 
+def wikipedia(t):
+    app = t.open()
+    t.say("Orbit can look up facts in a Wikipedia stored on the Deck. Just ask.")
+    t.ask("When was the Steam Deck released?", app.left)
+    t.wait(lambda: app.state == "review", "the words", cut=True)
+    t.click(app.left)
+    t.reply("answer")
+    t.shot("credit")
+    t.say("The line above the buttons names the articles it looked at.")
+    t.say("To search for anything else, say look up, and then the subject.")
+
+
 SCENES = {
     "install": install,
     "first-start": first_start,
@@ -194,4 +206,5 @@ SCENES = {
     "skins": skins,
     "notes": notes,
     "notes-vault": notes_vault,
+    "wikipedia": wikipedia,
 }
