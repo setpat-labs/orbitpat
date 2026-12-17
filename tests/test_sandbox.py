@@ -2,11 +2,12 @@ import os
 import shutil
 import subprocess as sp
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import sandbox
+from orbitpat import processes, sandbox
 
 PROBE = """
 import os, pathlib, sys
@@ -54,11 +55,39 @@ class SandboxTest(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             sandbox.command([self.folder / "missing"])
 
-    def test_process_is_contained(self):
+    def need_bubblewrap(self):
         if not bubblewrap_works():
             if os.environ.get("REQUIRE_SANDBOX"):
                 self.fail("bubblewrap does not work here, but REQUIRE_SANDBOX is set")
             self.skipTest("bubblewrap cannot create namespaces here")
+
+    def test_process_outlives_the_thread_that_asked_for_it(self):
+        """The window asks from a new thread every turn. A loaded model must still be there next turn."""
+        self.need_bubblewrap()
+        started = []
+
+        def turn():
+            cmd = [*sandbox.command([]), "/usr/bin/cat"]
+            started.append(processes.start(cmd, stdin=sp.PIPE, stdout=sp.PIPE))
+            started[0].stdin.write(b"first\n")
+            started[0].stdin.flush()
+            started[0].stdout.readline()
+
+        thread = threading.Thread(target=turn)
+        thread.start()
+        thread.join()
+        (process,) = started
+        self.addCleanup(processes.children.discard, process)
+        try:
+            with self.assertRaises(sp.TimeoutExpired, msg="the sandbox ended with the thread"):
+                process.wait(1)
+            self.assertEqual(process.communicate(b"second\n", timeout=10)[0], b"second\n")
+        finally:
+            process.kill()
+            process.wait()
+
+    def test_process_is_contained(self):
+        self.need_bubblewrap()
         shown, hidden = self.folder / "shown", self.folder / "hidden"
         shown.write_text("shown")
         hidden.write_text("hidden")
