@@ -5,6 +5,11 @@
 # threads = 4                            # ORBITPAT_THREADS
 # voice = "joe"                          # ORBITPAT_VOICE: joe or alba
 
+# Notes: a folder of Markdown files. It can be an Obsidian vault you already have. Orbitpat reads
+# all of it and writes only in the folder "Orbitpat" inside it.
+# notes = true                           # ORBITPAT_NOTES: true or false
+# vault = "~/Documents/Orbitpat Vault"   # ORBITPAT_VAULT
+
 # Runs the ask-once models. "auto" uses Colibri when it is installed and llama.cpp otherwise.
 # backend = "auto"                       # ORBITPAT_BACKEND: auto, colibri or llama
 

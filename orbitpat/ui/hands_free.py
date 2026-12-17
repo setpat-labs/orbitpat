@@ -190,6 +190,8 @@ class HandsFree:
         elif key == "played":
             self.show("done", "Hermes", self.response)
             self.auto_handle = self.root.after(650, self.listen_next)
+        elif key == "fail" and data == "note":
+            self.stop_auto("The note was not saved", f"Check the vault folder: {self.vault_name()}")
         elif key == "fail":
             spoken = data in ("voice", "played") and self.response
             self.stop_auto("Auto paused", self.response if spoken else "Check audio or try again with push-to-talk.")

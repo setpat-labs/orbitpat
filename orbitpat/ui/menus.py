@@ -1,6 +1,7 @@
 """The tabs, and the menus for the voice and the Hermes model."""
 
 import tkinter as tk
+from pathlib import Path
 
 from ..config import VOICES
 from ..router import TIERS, pick_tier
@@ -84,7 +85,20 @@ class Menus:
             menu.add_command(
                 label=self._ticked(key == self.policy, title), command=lambda key=key: self.set_policy(key)
             )
+        menu.add_separator()
+        menu.add_command(label=self._ticked(self.notes.on, "Use my notes"), command=self.toggle_notes)
+        menu.add_command(label="    " + self.vault_name(), state="disabled")
         menu.tk_popup(self.root.winfo_rootx() + 872, self.root.winfo_rooty() + 232)
+
+    def toggle_notes(self):
+        if self.can_select():
+            self.notes.switch(not self.notes.on)
+            self.refresh()
+
+    def vault_name(self):
+        path = str(self.notes.vault)
+        home = str(Path.home())
+        return "~" + path[len(home) :] if path.startswith(home + "/") else path
 
     def show_route(self):
         visible = self.mode == "hermes" and not self.checking
@@ -96,7 +110,7 @@ class Menus:
         title = "HERMES   /   ON DEVICE"
         if self.state == "review":
             preview = pick_tier(self.words, self.history, self.last_tier, self.policy)[0]
-            title = "NEXT   /   " + "   •   ".join(self.tier_names(preview)).upper()
+            title = "NEXT   /   " + ("YOUR NOTES" if self.note() else "   •   ".join(self.tier_names(preview)).upper())
         elif self.state in ("thinking", "talking", "playing", "done") and self.turn_tier:
             title = "HERMES   /   " + "   •   ".join(self.tier_names(self.turn_tier)).upper()
             if self.state == "thinking" and not self.auto:
