@@ -64,7 +64,7 @@ Auto also stops after five minutes, after 20 seconds without a question, or when
 
 Hold the button and say "Remember that my locker is number 42", "Take a note: call Ana" or "Note the gate code is 7". Check the words, then choose **Save note**. In hands-free mode Orbit saves without asking.
 
-Later, ask Hermes: "What is the number of my locker?" **Looked at**, below the answer, names the notes that were found for your question. Quick, Everyday and Deep do not use notes.
+Later, ask Hermes: "What is the number of my locker?" **Looked at**, below the answer, names the notes that were found for your question. Quick, Everyday and Deep do not use notes, only Wikipedia.
 
 ![An answer with the note it looked at](guide/notes.png)
 
@@ -75,12 +75,12 @@ Notes are Markdown files in `~/Documents/Orbitpat Vault`. The **Model** menu sho
 Small models get facts wrong, so Orbit looks them up in a Wikipedia stored on the Deck. The installer offers a small one of 0.5 GB. The README lists the larger ones.
 
 - Just ask: "When was the Steam Deck released?" Questions such as "who was", "when did", "how tall is" and "tell me about" are looked up in every tab.
-- Say "look up", and then the subject, to search for anything else.
+- Say "look up", and then the subject, to search for anything else. "Look up Mount Everest" gets the same answer as "Tell me about Mount Everest".
 - After an answer from Hermes, say "look it up" to check the question you just asked.
 
 ![An answer with the Wikipedia articles it looked at](guide/wikipedia.png)
 
-**Looked at** names the articles that were found. One of them may have nothing to do with your question, and the model can still get the answer wrong. To switch this off, set `wikipedia = false` in the config file.
+**Looked at** names the article the model was given, sometimes two. If no article fits your question, the line is missing and the model answers on its own. It can still get the answer wrong, so check anything that matters. To switch this off, set `wikipedia = false` in the config file.
 
 ## Skins
 
