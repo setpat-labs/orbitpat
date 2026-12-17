@@ -5,6 +5,7 @@ import random
 import time
 
 X, Y = 256, 314  # centre of the planet
+SMALL, BASE, LARGE = 14, 18, 28  # The sizes of all text, except for the wordmark.
 
 
 def mix(a, b, x):
@@ -12,7 +13,7 @@ def mix(a, b, x):
     return "#" + "".join(f"{c:02x}" for c in channels)
 
 
-def label(cv, x, y, text, size=16, colour=None, bold=False, anchor="w", room=None, **options):
+def label(cv, x, y, text, size=BASE, colour=None, bold=False, anchor="w", room=None, **options):
     colour, font = colour or cv.skin.text, cv.skin.font(size, bold)
     item = cv.create_text(x, y, text=text, fill=colour, anchor=anchor, font=font, **options)
     if room:
@@ -21,10 +22,11 @@ def label(cv, x, y, text, size=16, colour=None, bold=False, anchor="w", room=Non
     return item
 
 
-TWO_LINES = 42  # The height between the answer and the buttons.
+def measure(cv, text, size, bold=False):
+    return int(cv.tk.call("font", "measure", cv.skin.font(size, bold), text))
 
 
-def fit(cv, item, room=None):
+def fit(cv, item):
     """Shrinks the font of a label until the text fits its room.
 
     Only measuring tells. The desktop's font DPI scales every size: text on a Steam Deck comes
@@ -32,28 +34,26 @@ def fit(cv, item, room=None):
     """
     if item not in cv.rooms:
         return
-    size, bold, limit = cv.rooms[item]
-    room = room or limit
+    size, bold, room = cv.rooms[item]
     text = cv.itemcget(item, "text")
-    lines = text.split("\n")
-
-    def too_big():
-        font = cv.skin.font(size, bold)
-        if len(lines) > 1 and int(cv.tk.call("font", "metrics", font, "-linespace")) * len(lines) > TWO_LINES:
-            return True
-        return max(int(cv.tk.call("font", "measure", font, line)) for line in lines) > room
-
-    while size > 6 and too_big():
+    while size > 6 and measure(cv, text, size, bold) > room:
         size -= 1
     cv.itemconfig(item, font=cv.skin.font(size, bold))
 
 
+def corners(x, y, w, h, r):
+    """The outline of a box with round corners. Tk's own smooth lines cut them off."""
+    points = []
+    for step in range(36):  # Nine points for each corner.
+        a = math.pi * (1 + (step - step // 9) / 16)
+        cx = x + r if step // 9 in (0, 3) else x + w - r
+        cy = y + r if step < 18 else y + h - r
+        points += [cx + r * math.cos(a), cy + r * math.sin(a)]
+    return points
+
+
 def roundbox(cv, x, y, w, h, r, colour, **options):
-    points = [
-        x + r, y, x + w - r, y, x + w, y, x + w, y + r, x + w, y + h - r, x + w, y + h,
-        x + w - r, y + h, x + r, y + h, x, y + h, x, y + h - r, x, y + r, x, y,
-    ]  # fmt: skip
-    return cv.create_polygon(points, fill=colour, smooth=True, splinesteps=26, **options)
+    return cv.create_polygon(corners(x, y, w, h, r), fill=colour, **options)
 
 
 def path_point(angle, a=223, b=77):
@@ -104,7 +104,7 @@ class Scene:
         for k in range(104, 0, -1):
             self._ball(251, 307, k, mix(*skin.face, k / 104))
         for x in (219, 283):
-            roundbox(cv, x - 8, 275, 16, 39, 8, skin.eyes, tags="eyes")
+            roundbox(cv, x - 8, 275, 16, 39, 4, skin.eyes, tags="eyes")
         smile = (231, 333, 251, 349, 271, 333)
         cv.create_line(*smile, fill=skin.smile, width=5, capstyle="round", smooth=True, tags="smile")
         self._arc(0, math.pi, skin.orbit[1], 2)

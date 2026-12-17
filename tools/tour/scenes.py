@@ -49,9 +49,10 @@ def first_start(t):
     t.say("Hermes is for conversations. It remembers your last four exchanges.")
     t.point(app.tabs["everyday"])
     t.say("Quick, Everyday and Deep each answer a single question, and then forget it.")
-    t.click(app.speaker)
+    t.click(app.menu_button)
+    t.choose(app.menu, 0)
     t.shot("voice-menu")
-    t.say("Under Voice, choose Joe, Alba, or text only.")
+    t.say("In the menu, under Voice, choose Joe, Alba, or text only.")
     t.choose(app.voice_menu, 0)
     t.point(app.left)
     t.say("And this is the button you hold to talk.")
@@ -59,8 +60,9 @@ def first_start(t):
 
 def audio_check(t):
     app = t.open()
-    t.say("Before your first question, choose Check audio.")
-    t.click(app.checker)
+    t.say("Before your first question, choose Check audio in the menu.")
+    t.click(app.menu_button)
+    t.choose(app.menu, 2)
     t.shot("start")
     t.click(app.right)
     t.wait(lambda: app.state == "playing", "the test sentence", cut=True)
@@ -72,7 +74,7 @@ def audio_check(t):
     t.wait(lambda: app.state == "idle", "the words", cut=True)
     t.shot("microphone")
     t.say("Orbit shows what it heard. These test words never reach a model.")
-    t.click(app.checker)
+    t.click(app.back_button)
 
 
 def talk(t):
@@ -130,9 +132,10 @@ def hands_free(t):
 
 def skins(t):
     app = t.open()
-    t.click(app.skin_button)
+    t.click(app.menu_button)
+    t.choose(app.menu, 1)
     t.shot("menu")
-    t.say("The Skin button changes how Orbit looks. There are six skins.")
+    t.say("Skin, in the menu, changes how Orbit looks. There are six skins.")
     lines = {
         "paper": "Paper is light, for bright rooms.",
         "terminal": "Terminal is green on black.",
@@ -141,7 +144,8 @@ def skins(t):
     }
     for name, line in lines.items():
         if not app.skin_menu.winfo_ismapped():
-            t.click(app.skin_button)
+            t.click(app.menu_button)
+            t.choose(app.menu, 1)
         t.choose(app.skin_menu, list(SKINS).index(name))
         t.shot(name)
         t.say(line)
@@ -157,7 +161,8 @@ def notes(t):
     t.say("Check the words, and choose Save note.")
     t.click(app.left)
     t.reply("saved")
-    t.click(app.reset)
+    t.click(app.menu_button)
+    t.choose(app.menu, 5)
     t.say("Even in a new chat, Hermes looks in your notes before it answers.")
     t.ask("What is the number of my locker?", app.left)
     t.wait(lambda: app.state == "review", "the words", cut=True)
@@ -192,7 +197,7 @@ def wikipedia(t):
     t.click(app.left)
     t.reply("answer")
     t.shot("credit")
-    t.say("The line above the buttons names the articles it looked at.")
+    t.say("The line below the answer names the articles it looked at.")
     t.say("To search for anything else, say look up, and then the subject.")
 
 

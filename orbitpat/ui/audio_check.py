@@ -15,13 +15,12 @@ class AudioCheck:
             self.saved_view = None
             self.show(state, title, body)
             return
-        title, body = (self.cv.itemcget(item, "text") for item in (self.heading, self.body))
-        self.saved_view = (self.state, title, body, self.words, self.wav, self.source)
+        self.saved_view = (self.state, *self.view, self.words, self.wav, self.source)
         self.checking = True
         self.words, self.wav, self.source = "", b"", "check"
         advice = (
-            f"Choose Play test to hear {SCREEN_NAME}. Then hold the mic button, say “What is the capital of China?” "
-            "and release. You can check the words here without sending them to Hermes."
+            f"Choose Play test to hear {SCREEN_NAME}. Then hold the mic button and say “What is the capital of China?” "
+            "No model gets these words."
         )
         self.show("idle", "Check audio", self.mic_status()[1] or advice)
 
@@ -40,13 +39,8 @@ class AudioCheck:
         self.work("test_voice", lambda: self.speech_engine.voice(phrase, name))
 
     def show_check(self):
-        self.text(self.badge, "AUDIO CHECK     /     LOCAL ONLY")
+        self.text(self.badge, "Audio check")
         if self.state in ("idle", "error"):
             self.text(self.status, "Audio check")
-            self.left.set("Hold to test mic", True)
-            self.right.set("Play test")
-            quiet = "Speakers muted  •  Unmute to hear the test"
-            note = "No model call. Back to chat discards test words."
-            self.text(self.topline, quiet if self.muted() else note)
-        elif self.state != "recording":
-            self.text(self.topline, "No model call. No recording saved.")
+            self.dock("Hold to test mic", "Play test")
+            self.advise("Speakers muted  •  Unmute to hear the test" if self.muted() else "")

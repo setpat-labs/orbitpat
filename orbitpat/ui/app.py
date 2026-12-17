@@ -16,9 +16,10 @@ from ..notes import Notes
 from ..speech import Speech
 from ..wiki import Wiki
 from .audio_check import AudioCheck
+from .chat import MOST_TURNS
 from .common import AUTO_SESSION_SECONDS, AUTO_TURN_SECONDS, MAX_QUESTION, MIC_SECONDS
 from .hands_free import HandsFree
-from .layout import Layout
+from .layout import ROW, Layout
 from .menus import Menus
 from .talk import Talk
 
@@ -56,8 +57,10 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
         self.speech = True
         self.voices = config.installed_voices()
         self.voice_name = config.voice if config.voice in self.voices else self.voices[0]
-        self.history = []
-        self.words = self.source = self.response = self.found = ""
+        self.history = []  # what Hermes remembers
+        self.turns = []  # what the conversation shows
+        self.view = ("", "")
+        self.words = self.source = self.response = ""
         self.wav = b""
         self.turn = 0
         self.mic = None
@@ -74,14 +77,15 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
         self.auto = False
         self.auto_started = 0.0
         self.auto_handle = None
-        self.voice_menu = self.policy_menu = self.skin_menu = None
+        self.menu = self.voice_menu = self.skin_menu = self.policy_menu = None
 
         self.root = tk.Tk(className=SCREEN_NAME)
         self.root.title(f"{SCREEN_NAME}   •   Local ship computer")
         self.root.geometry("1184x680+42+26")
         self.root.resizable(False, False)
         self.cv = tk.Canvas(self.root, width=1184, height=680, highlightthickness=0)
-        self.cv.pack()
+        self.cv.pack(expand=True)  # In the middle of a full screen.
+        self.spacer = tk.PhotoImage(master=self.root, width=14, height=ROW)  # for the menus
         self.scene = None
         self._paint(config.skin)
         self._bind()
@@ -130,14 +134,15 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
             if len(data) < 9600 or max(memoryview(data).cast("h"), default=0) < 140:
                 self.show("error", "I didn’t catch that.", "Hold a little longer, or check your input level.")
                 return
-            self.show("hearing", "Turning speech into text", "Whisper is working on this device.")
+            self.show("hearing", "Turning speech into text", "")
             self.work("heard", lambda: self.speech_engine.hear(data))
         elif key == "heard":
             self.heard(data)
         elif key == "found":
-            self.found = data
+            self.turns[-1].found = data
         elif key in ("answer", "note") and not self.checking:
-            self.response = textwrap.shorten(data, width=250, placeholder="…")
+            self.response = self.turns[-1].answer = textwrap.shorten(data, width=250, placeholder="…")
+            del self.turns[:-MOST_TURNS]
             if self.mode == "hermes":
                 self.last_tier = self.turn_tier
                 self.history.append({"role": "user", "content": self.words})
@@ -156,7 +161,7 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
             self.show("error", "The note was not saved", f"Check the vault folder: {self.vault_name()}")
         elif key == "fail" and data in ("voice", "played"):
             self.show("done", SCREEN_NAME, self.response)
-            self.text(self.topline, "Speech unavailable. You can still read the reply.")
+            self.advise("Speech unavailable. You can still read the reply.")
         else:
             advice = "Check the input and model files. Nothing was sent online."
             self.show("error", "Let’s try that again.", advice)
@@ -182,9 +187,9 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
             self.stop_auto("Time limit reached", "The microphone is off. Start Auto to continue.")
         if self.state == "recording" and self.auto:
             left = max(0, AUTO_TURN_SECONDS - int(now - self.started))
-            self.text(self.topline, f"Mic live   •   Pause to send   •   {left} s remaining")
+            self.advise(f"Pause to send  •  {left} s left")
         elif self.state == "recording":
-            self.text(self.topline, f"Recording    {min(MIC_SECONDS, now - self.started):.1f} / 12 s")
+            self.advise(f"Recording  •  {max(0, MIC_SECONDS - int(now - self.started))} s left")
         self.timers["animate"] = self.root.after(delay, self.animate)
 
     def close(self):

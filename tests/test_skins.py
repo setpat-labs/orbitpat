@@ -11,6 +11,7 @@ from unittest import mock
 
 from orbitpat import config, ui
 from orbitpat.skins import SKINS, Skin
+from orbitpat.ui.chat import Turn
 
 NOT_COLOURS = {"title", "family", "scale", "radius"}
 PARTS = {"stars": 3, "planet": 3, "orbit": 2, "rim": 2, "face": 2, "rays": 2, "trail": 2}
@@ -28,7 +29,7 @@ def contrast(a, b):
     return (high + 0.05) / (low + 0.05)
 
 
-TEXTS = ("group_hermes", "group_once", "auto_hint", "badge", "heading", "status", "hint", "topline", "footnote")
+TEXTS = ("badge", "status", "hint", "topline")
 
 
 class SkinTest(unittest.TestCase):
@@ -50,7 +51,9 @@ class SkinTest(unittest.TestCase):
             least = 7 if name == "contrast" else 4.5
             pairs = [(colour, skin.bg) for colour in (skin.text, skin.body, skin.dim, skin.accent)]
             pairs += [(skin.button_text, skin.button), (skin.primary_text, skin.accent)]
-            pairs += [(skin.text, skin.menu), (skin.bg, skin.accent)]
+            pairs += [(skin.text, skin.menu), (skin.dim, skin.menu), (skin.bg, skin.accent)]
+            pairs += [(colour, skin.surface) for colour in (skin.text, skin.body, skin.dim, skin.accent)]
+            pairs += [(skin.text, skin.raised), (skin.accent, skin.raised)]
             for pair in pairs:
                 with self.subTest(skin=name, pair=pair):
                     self.assertGreaterEqual(contrast(*pair), least)
@@ -114,8 +117,7 @@ class SkinWindowTest(unittest.TestCase):
         cv, box = app.cv, app.cv.bbox
         self.assertEqual(cv.cget("bg"), skin.bg)
         self.assertEqual(font.Font(font=skin.font(16)).actual("family"), skin.family)
-        buttons = [value for value in vars(app).values() if isinstance(value, ui.common.Button)]
-        for button in (*buttons, *app.tabs.values()):
+        for button in cv.buttons:
             if cv.itemcget(button.box, "state") == "hidden":
                 continue
             title, frame = box(button.title), box(button.box)
@@ -124,14 +126,20 @@ class SkinWindowTest(unittest.TestCase):
         places = {name: box(getattr(app, name)) for name in TEXTS if cv.itemcget(getattr(app, name), "text")}
         for name, place in places.items():
             self.assertTrue(0 <= place[0] and place[2] <= 1154, name)
-        self.assertLess(places["group_hermes"][2] + 12, places["group_once"][0])
-        self.assertLess(box(app.skin_button.box)[2] + 12, places["footnote"][0])
+        if "topline" in places:
+            self.assertLess(places["topline"][3], app.left.frame[1], "the advice must stay above the buttons")
+            self.assertGreater(places["topline"][1], app.chat.frame[3] - 4, "and below the conversation")
+        view = app.chat.view
+        self.assertEqual(view.cget("bg"), skin.surface)
+        for item in view.find_all():
+            left, _, right, _ = view.bbox(item)
+            self.assertTrue(-4 <= left and right <= app.chat.w + 4, "the words must fit in the panel")
         if cv.itemcget(app.route_button.box, "state") != "hidden":
             self.assertLess(places["badge"][2] + 6, box(app.route_button.box)[0])
         wordmark = next(
             item for item in cv.find_all() if cv.type(item) == "text" and cv.itemcget(item, "text") == "orbit."
         )
-        self.assertLess(box(wordmark)[2] + 6, box(app.auto_button.box)[0])
+        self.assertLess(box(wordmark)[2] + 6, box(app.tabs["hermes"].box)[0])
 
     def test_the_window_starts_in_every_skin(self):
         self.check_every_skin()
@@ -149,10 +157,11 @@ class SkinWindowTest(unittest.TestCase):
                 try:
                     self.check_drawing(app, skin)
                     for state in ("recording", "thinking", "playing", "review", "done"):
+                        app.words = "word " * 50
+                        app.turns = [Turn(app.words, "Hermes", True, app.words, "Note “" + app.words + "”")]
                         app.show(state, "Title", "word " * 50)
                         app.scene.tick(state, [0.9] * 60, app.scene.last_tick, 0.5)
                         self.check_drawing(app, skin)
-                        self.assertLess(app.cv.bbox(app.body)[3], 467, "the longest reply must fit")
                     app.set_mode("creative")
                     self.check_drawing(app, skin)
                     app.toggle_auto()
@@ -172,7 +181,7 @@ class SkinWindowTest(unittest.TestCase):
         for name in (*SKINS, "terminal"):
             app.select_skin(name)
             self.check_drawing(app, SKINS[name])
-        self.assertEqual((app.state, app.cv.itemcget(app.body, "text")), ("review", app.words))
+        self.assertEqual((app.state, app.view[1]), ("review", app.words))
         self.assertEqual(len(app.cv.find_withtag(fixed)), items, "nothing of the old skin stays")
         with mock.patch.dict(os.environ, {"ORBITPAT_CONFIG": str(self.file)}):
             self.assertEqual(config.load().skin, "terminal")
@@ -191,15 +200,14 @@ class SkinWindowTest(unittest.TestCase):
     def test_the_menu_opens_clear_of_the_pointer(self):
         app = self.open()
         self.addCleanup(app.close)
-        app.choose_skin()
+        app.open_menu()
         app.root.update()
         menu = app.skin_menu
         self.assertEqual(menu.index("end"), len(SKINS) - 1)
-        self.assertTrue(menu.entrycget(0, "label").startswith("✓"))
-        bottom = menu.winfo_rooty() + menu.winfo_height() - app.root.winfo_rooty()
-        self.assertLessEqual(bottom, app.cv.bbox(app.skin_button.box)[1])
-        self.assertIsNone(menu.index("active"), "letting go of the button must not choose anything")
-        menu.unpost()
+        self.assertTrue(menu.entrycget(0, "accelerator"))
+        self.assertGreaterEqual(app.menu.winfo_rooty() - app.root.winfo_rooty(), app.menu_button.frame[3])
+        self.assertIsNone(app.menu.index("active"), "letting go of the button must not choose anything")
+        app.menu.unpost()
 
 
 if __name__ == "__main__":

@@ -41,7 +41,7 @@ python3 -m orbitpat --version  # the new version
 ### Ask once
 
 - [ ] Start the window with a log: `python3 -m orbitpat --log ~/orbitpat-rc/test.log`
-- [ ] Choose the **Quick** tab. "Auto works in Hermes" appears below **Start Auto**. Choosing **Start Auto** here shows "Start Auto needs Hermes" and does not open the microphone.
+- [ ] Choose the **Quick** tab. **Start Auto** turns grey. Choosing it here shows "Start Auto needs Hermes" and does not open the microphone.
 - [ ] In **Quick**, **Everyday** and **Deep**, hold **Hold to talk**, ask the same short question, release, and choose **Ask Orbit**. Each one answers on screen and aloud. A wrong fact from a small model is not a failure. No answer, no sound or an unrelated answer is.
 
 ### Hermes

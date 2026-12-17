@@ -20,7 +20,7 @@ The commands and the expected results are in [RELEASING.md](https://github.com/s
 - [ ] Installed into its own folder with `./install.sh --no-launcher`; `--version` shows the new version
 - [ ] Each licence was shown, and nothing was downloaded before `yes`
 - [ ] `--check` and `--check-hermes` passed
-- [ ] "Auto works in Hermes" shows in the Quick tab, and Start Auto does not start there
+- [ ] Start Auto is grey in the Quick tab, and does not start there
 - [ ] Quick, Everyday and Deep each answered aloud
 - [ ] Hermes remembered the name in a two-turn question
 - [ ] Start Auto answered a question from the live microphone, then listened again
