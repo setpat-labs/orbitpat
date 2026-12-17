@@ -29,6 +29,7 @@ Every release also needs a test on a Steam Deck. [RELEASING.md](RELEASING.md) ha
 | `orbitpat/sandbox.py` | What a model process may see |
 | `orbitpat/workers/` | Small programs that run inside the sandbox |
 | `orbitpat/install.py`, `components.toml` | The installer and its list of downloads |
+| `docs/guide.md`, `tools/tour/` | The user guide, and the script that records its pictures |
 
 ## Rules
 
