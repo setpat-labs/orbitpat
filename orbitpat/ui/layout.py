@@ -1,7 +1,7 @@
 """Where everything is in the window, and what each state shows."""
 
 from .. import SCREEN_NAME, processes
-from ..scene import Scene, label
+from ..scene import Scene, fit, label
 from ..skins import SKINS
 from .common import RESTING, Button
 
@@ -27,27 +27,28 @@ class Layout:
         self.root.config(bg=skin.margin)
         self.cv.config(bg=skin.bg, cursor="")
         self.cv.delete("all")
+        self.cv.rooms = {}  # How wide each text may get, see scene.fit.
         self.scene = Scene(self.cv, self.scene.phase if self.scene else 0.0)
         self._build()
 
     def _build(self):
         cv, skin = self.cv, self.cv.skin
-        label(cv, 40, 47, SCREEN_NAME.lower() + ".", 33, skin.accent, True)
+        label(cv, 40, 47, SCREEN_NAME.lower() + ".", 33, skin.accent, True, room=133)
         cv.create_line(38, 93, 1144, 93, fill=skin.line, width=1)
         cv.create_line(38, 624, 1144, 624, fill=skin.line)
-        label(cv, 37, 651, "OFFLINE VOICE ASSISTANT", 13, skin.dim, True)
-        self.footnote = label(cv, 1150, 651, "", 14, skin.dim, anchor="e")
+        label(cv, 37, 651, "OFFLINE VOICE ASSISTANT", 13, skin.dim, True, room=440)
+        self.footnote = label(cv, 1150, 651, "", 14, skin.dim, anchor="e", room=390)
 
-        self.skin_button = Button(cv, 500, 631, 210, 42, "Skin", self.choose_skin, size=14)
+        self.skin_button = Button(cv, 500, 631, 240, 42, "Skin", self.choose_skin, size=14)
 
         self.tabs = {}
         places = [(500, 150, "hermes")] + [(676 + 118 * i, 112, slot) for i, slot in enumerate(self.slots)]
         for x, width, mode in places:
             action = lambda mode=mode: self.set_mode(mode)  # noqa: E731
             self.tabs[mode] = Button(cv, x, 128, width, 46, mode.title(), action, size=14)
-        self.group_hermes = label(cv, 500, 111, "MEMORY  •  AUTO", 12, skin.dim, True)
-        self.group_once = label(cv, 676, 111, "ASK ONCE  •  ONE MODEL  •  NO MEMORY", 12, skin.dim, True)
-        self.auto_hint = label(cv, 277, 82, "", 12, skin.dim, False, "center")
+        self.group_hermes = label(cv, 500, 111, "MEMORY  •  AUTO", 12, skin.dim, True, room=156)
+        self.group_once = label(cv, 676, 111, "ASK ONCE  •  ONE MODEL  •  NO MEMORY", 12, skin.dim, True, room=468)
+        self.auto_hint = label(cv, 277, 82, "", 12, skin.dim, False, "center", room=200)
 
         self.auto_button = Button(cv, 185, 26, 185, 45, "Start Auto", self.toggle_auto)
         self.checker = Button(cv, 393, 26, 151, 45, "Check audio", self.audio_check, size=15)
@@ -57,12 +58,12 @@ class Layout:
         Button(cv, 1059, 26, 86, 45, "Exit", self.close)
         self.route_button = Button(cv, 931, 185, 210, 44, "Model: Auto ▾", self.choose_policy, size=15)
 
-        self.badge = label(cv, 500, 208, "", 16, skin.accent, True)
-        self.heading = label(cv, 500, 253, "", 29, skin.text, True)
+        self.badge = label(cv, 500, 208, "", 16, skin.accent, True, room=644)
+        self.heading = label(cv, 500, 253, "", 29, skin.text, True, room=644)
         self.body = label(cv, 500, 293, "", 22, skin.body, False, "nw", width=628)
-        self.status = label(cv, 256, 528, "", 22, skin.text, True, "center")
-        self.hint = label(cv, 256, 564, "", 15, skin.dim, False, "center")
-        self.topline = label(cv, 500, 489, "", 15, skin.dim)
+        self.status = label(cv, 256, 528, "", 22, skin.text, True, "center", room=430)
+        self.hint = label(cv, 256, 564, "", 15, skin.dim, False, "center", room=430)
+        self.topline = label(cv, 500, 489, "", 15, skin.dim, room=644)
         self.left = Button(cv, 500, 525, 294, 66, "Hold to talk", self.action, True, 20)
         self.right = Button(cv, 808, 525, 302, 66, "Try a sample", self.secondary, False, 19)
 
@@ -74,8 +75,9 @@ class Layout:
         root.bind("<Unmap>", lambda event: self.on_blur() if event.widget == root else None)
         root.protocol("WM_DELETE_WINDOW", self.close)
 
-    def text(self, item, value):
+    def text(self, item, value, room=None):
         self.cv.itemconfig(item, text=value)
+        fit(self.cv, item, room)
 
     def show(self, state, title, body):
         self.state = state

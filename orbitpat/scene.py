@@ -12,9 +12,29 @@ def mix(a, b, x):
     return "#" + "".join(f"{c:02x}" for c in channels)
 
 
-def label(cv, x, y, text, size=16, colour=None, bold=False, anchor="w", **options):
+def label(cv, x, y, text, size=16, colour=None, bold=False, anchor="w", room=None, **options):
     colour, font = colour or cv.skin.text, cv.skin.font(size, bold)
-    return cv.create_text(x, y, text=text, fill=colour, anchor=anchor, font=font, **options)
+    item = cv.create_text(x, y, text=text, fill=colour, anchor=anchor, font=font, **options)
+    if room:
+        cv.rooms[item] = (size, bold, room)
+        fit(cv, item)
+    return item
+
+
+def fit(cv, item, room=None):
+    """Shrinks the font of a label until the text fits its room.
+
+    Only measuring tells. The desktop's font DPI scales every size: text on a Steam Deck comes
+    out a third larger than the same size elsewhere.
+    """
+    if item not in cv.rooms:
+        return
+    size, bold, limit = cv.rooms[item]
+    room = room or limit
+    text = cv.itemcget(item, "text")
+    while size > 6 and int(cv.tk.call("font", "measure", cv.skin.font(size, bold), text)) > room:
+        size -= 1
+    cv.itemconfig(item, font=cv.skin.font(size, bold))
 
 
 def roundbox(cv, x, y, w, h, r, colour, **options):

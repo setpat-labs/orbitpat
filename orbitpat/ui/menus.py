@@ -136,4 +136,4 @@ class Menus:
             title = "AUTO   /   HERMES   •   " + self.voice_name.upper()
         if self.source == "sample":
             title = "SAMPLE   /   " + title.split("/")[-1].strip()
-        self.text(self.badge, title)
+        self.text(self.badge, title, room=415)  # up to the model menu

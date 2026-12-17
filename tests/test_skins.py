@@ -4,7 +4,7 @@ import os
 import tempfile
 import tomllib
 import unittest
-from dataclasses import fields
+from dataclasses import fields, replace
 from pathlib import Path
 from tkinter import font
 from unittest import mock
@@ -26,6 +26,9 @@ def contrast(a, b):
 
     low, high = sorted((luminance(a), luminance(b)))
     return (high + 0.05) / (low + 0.05)
+
+
+TEXTS = ("group_hermes", "group_once", "auto_hint", "badge", "heading", "status", "hint", "topline", "footnote")
 
 
 class SkinTest(unittest.TestCase):
@@ -113,13 +116,33 @@ class SkinWindowTest(unittest.TestCase):
         self.assertEqual(font.Font(font=skin.font(16)).actual("family"), skin.family)
         buttons = [value for value in vars(app).values() if isinstance(value, ui.common.Button)]
         for button in (*buttons, *app.tabs.values()):
+            if cv.itemcget(button.box, "state") == "hidden":
+                continue
             title, frame = box(button.title), box(button.box)
-            self.assertTrue(frame[0] < title[0] and title[2] < frame[2], cv.itemcget(button.title, "text"))
-        self.assertLess(box(app.group_hermes)[2] + 12, box(app.group_once)[0])
-        self.assertLess(box(app.skin_button.box)[2], box(app.footnote)[0])
-        self.assertLess(box(app.badge)[2], box(app.route_button.box)[0])
+            margins = (title[0] - frame[0], frame[2] - title[2])
+            self.assertGreaterEqual(min(margins), 6, cv.itemcget(button.title, "text"))
+        places = {name: box(getattr(app, name)) for name in TEXTS if cv.itemcget(getattr(app, name), "text")}
+        for name, place in places.items():
+            self.assertTrue(0 <= place[0] and place[2] <= 1154, name)
+        self.assertLess(places["group_hermes"][2] + 12, places["group_once"][0])
+        self.assertLess(box(app.skin_button.box)[2] + 12, places["footnote"][0])
+        if cv.itemcget(app.route_button.box, "state") != "hidden":
+            self.assertLess(places["badge"][2] + 6, box(app.route_button.box)[0])
+        wordmark = next(
+            item for item in cv.find_all() if cv.type(item) == "text" and cv.itemcget(item, "text") == "orbit."
+        )
+        self.assertLess(box(wordmark)[2] + 6, box(app.auto_button.box)[0])
 
     def test_the_window_starts_in_every_skin(self):
+        self.check_every_skin()
+
+    def test_every_skin_fits_with_a_larger_font_dpi(self):
+        # The Steam Deck desktop draws text a third larger than asked. Go a little beyond that.
+        larger = {name: replace(skin, scale=skin.scale * 1.5) for name, skin in SKINS.items()}
+        with mock.patch.dict(SKINS, larger):
+            self.check_every_skin()
+
+    def check_every_skin(self):
         for name, skin in SKINS.items():
             with self.subTest(skin=name):
                 app = self.open(ORBITPAT_SKIN=name)
@@ -130,6 +153,12 @@ class SkinWindowTest(unittest.TestCase):
                         app.scene.tick(state, [0.9] * 60, app.scene.last_tick, 0.5)
                         self.check_drawing(app, skin)
                         self.assertLess(app.cv.bbox(app.body)[3], 467, "the longest reply must fit")
+                    app.set_mode("creative")
+                    self.check_drawing(app, skin)
+                    app.toggle_auto()
+                    self.check_drawing(app, skin)
+                    app.audio_check()
+                    self.check_drawing(app, skin)
                 finally:
                     app.close()
 
