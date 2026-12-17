@@ -152,10 +152,11 @@ Notes are Markdown files in `~/Documents/Orbitpat Vault`. The **Model** menu sho
 Orbit remembers lasting facts that you tell Hermes about yourself, without being asked: your name, family, pets, home, job, diet, likes and plans. Say "My name is Ana and I'm vegetarian", and about fifteen seconds later, if you do not go on talking, you see **Remembered** at the top left.
 
 - **Undo**, next to it, removes it again. With the D-pad, go left from **Model**. It stays until you talk again.
-- "What do you know about me?" reads the facts to you.
-- "Forget that" removes the newest fact. "Forget that I'm vegetarian" removes the one you name. Check the words, then choose **Forget it**.
+- "What do you know about me?" reads the facts to you, together with what you asked Orbit to remember about yourself.
+- "Forget that", right after you said it or right after Orbit remembered it, removes just that.
+- "Forget that I'm vegetarian" removes the fact you name. Say the whole sentence. If Orbit is not sure which one you mean, it asks and removes nothing. Check the words, then choose **Forget it**.
 
-Only your own words are kept, never an answer or anything from Wikipedia. Questions are skipped, and so is whatever a small model takes for small talk. It can be wrong both ways: if a fact is missing, say "Remember that", and if one should not be there, choose **Undo**. Orbit does this only while it has nothing else to do, so answers do not get slower. In hands-free mode it waits until Auto has stopped.
+Only your own words are kept, never an answer or anything from Wikipedia. Questions are skipped, text that Orbit should translate, correct or act out too, and so is whatever a small model takes for small talk. It can be wrong both ways: if a fact is missing, say "Remember that", and if one should not be there, choose **Undo**. Orbit does this only while it has nothing else to do, so answers do not get slower. In hands-free mode it waits until Auto has stopped.
 
 The facts are in `Orbitpat/About me.md` in your notes folder, one line each with the date. You can edit them there. To switch this off, open the **Menu** and choose **Remember facts about me**. Facts you already have stay until you remove them.
 

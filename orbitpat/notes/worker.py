@@ -3,7 +3,7 @@
 Reads one JSON object per line and answers each with one line:
   {"find": "a question"}                                   {"found": [{"title": ..., "text": ...}]}
   {"save": "a text", "day": "2026-12-17", "time": "14:32"}  {"saved": "2026-12-17"}
-  {"lines": "About me"}                                    {"lines": ["2026-12-17: My name is Ana"]}
+  {"lines": "About me"}        {"lines": ["2026-12-17: My name is Ana", "2026-12-17 14:32 a text"]}
   {"add": ["2026-12-17: ..."], "to": "About me", "day": "2026-12-17"}   {"lines": [...]}
   {"drop": ["2026-12-17: ..."], "from": "About me"}                     {"lines": [...]}
 
@@ -217,16 +217,31 @@ class Index:
 
     def drop(self, title, texts):
         """Removes list entries. The rest of the note stays exactly as the user left it."""
-        lines, entries = self.read(title)
-        if not lines:
+        path = os.path.join(self.folder, title + ".md")
+        full = os.path.join(self.vault, path)
+        if not os.path.exists(full):
             return
+        for _ in range(5):
+            if self._drop(full, title, texts):
+                self.update(path, {})
+                self.db.commit()
+                return
+        raise OSError("the note keeps changing")
+
+    def _drop(self, full, title, texts):
+        """False when somebody else, such as Obsidian, saved the note in the meantime."""
+
+        def stamp():
+            info = os.stat(full)
+            return info.st_mtime_ns, info.st_size, info.st_ino
+
+        before = stamp()
+        lines, entries = self.read(title)
         for text in texts:
             number = next((n for n in reversed(entries) if entries[n] == text), None)
             if number is not None:
                 lines[number] = b""
                 del entries[number]
-        path = os.path.join(self.folder, title + ".md")
-        full = os.path.join(self.vault, path)
         # A finished copy takes the place of the note, so a crash cannot leave half of it.
         flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
         copy = os.path.join(self.vault, self.folder, ".orbitpat-copy")
@@ -235,9 +250,22 @@ class Index:
             note.flush()
             os.fsync(note.fileno())
         os.chmod(copy, stat.S_IMODE(os.stat(full).st_mode))
+        if stamp() != before:
+            os.remove(copy)
+            return False
         os.replace(copy, full)
-        self.update(path, {})
-        self.db.commit()
+        return True
+
+    def entries(self, title):
+        """The list entries of the note, and what was saved in the daily notes, as {line: (note, entry)}."""
+        found = {text: (title, text) for text in self.read(title)[1].values()}
+        for name in sorted(os.listdir(os.path.join(self.vault, self.folder))):
+            if re.fullmatch(r"\d{4}-\d\d-\d\d\.md", name):
+                with contextlib.suppress(OSError):  # A link, or not readable.
+                    for text in self.read(name[:-3])[1].values():
+                        if re.match(r"\d\d:\d\d ", text):
+                            found.setdefault(f"{name[:-3]} {text}", (name[:-3], text))
+        return found
 
 
 def serve(index, requests=0, answers=1):
@@ -256,11 +284,14 @@ def serve(index, requests=0, answers=1):
             return {"saved": index.save(request["save"], request["day"], request["time"])}
         if "add" in request:
             index.append(request["to"], request["day"], "".join(f"- {line}\n" for line in request["add"]))
-        if "drop" in request:
-            index.drop(request["from"], request["drop"])
         title = request.get("lines") or request.get("to") or request.get("from")
         if title:
-            return {"lines": list(index.read(title)[1].values())}
+            if "drop" in request:
+                known = index.entries(title)
+                places = [known[line] for line in request["drop"] if line in known]
+                for note in {note for note, _ in places}:
+                    index.drop(note, [text for place, text in places if place == note])
+            return {"lines": list(index.entries(title))}
         scan = scan or index.scan()
         deadline = time.monotonic() + CATCH_UP
         while scan and time.monotonic() < deadline:

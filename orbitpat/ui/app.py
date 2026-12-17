@@ -120,6 +120,8 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
             turn, key, data = self.events.get()
             if key == "learned":
                 self.learned(*data)
+            elif key == "forgot":
+                self.forgot(*data)
             elif turn == self.turn and not (self.auto and self.auto_event(key, data)):
                 self.handle(key, data)
         self.show_draft()
@@ -225,8 +227,8 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
         self.hush()
         self.summariser.stop()
         self.hermes.stop()
-        self.leave_memory()
         self.notes.stop()
+        self.leave_memory()
         processes.kill_all()
         self.speech_engine.stop()
         for timer in self.timers.values():

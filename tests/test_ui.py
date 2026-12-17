@@ -464,6 +464,62 @@ class WindowTest(unittest.TestCase):
             self.wait_for(lambda: app.remembered == ["2026-12-17: I have a dog"], "the second chance")
         self.assertEqual(app.waiting, [])
 
+    def test_nothing_is_written_once_it_is_called_off(self):
+        app, written = self.app, []
+        for call_off in (app.toggle_learning, app.reset_chat):
+            self.learn("My name is Ana.")  # Sets the stand-ins.
+            self.wait_for(lambda: app.remembered, "the first fact")
+            app.notes.learn = lambda found: written.extend(found) or [f"2026-12-17: {fact}" for fact in found]
+            app.picker.pick = lambda statements, stop: (stop.wait(20) and statements[:1], 1)
+            with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+                self.ask("I have diabetes and I live in Ghent.")
+                self.wait_for(lambda: app.stop_learning, "the search for facts")
+                call_off()
+                self.wait_for(lambda: not app.stop_learning, "the end")
+            self.assertEqual((written, app.waiting, app.remembered), ([], [], []), call_off.__name__)
+            self.assertEqual(self.text("memory_line"), "")
+            app.learns = True
+
+    def test_forget_that_works_before_learning_has_finished(self):
+        app, lines = self.app, ["2026-12-01: I am allergic to peanuts"]
+
+        def learn(found):
+            lines.extend(f"2026-12-17: {fact}" for fact in found)
+            return lines[-len(found) :]
+
+        def meanwhile(words, request):
+            """Says something, and asks to forget it while the model has judged one of two statements."""
+            app.picker.pick = lambda statements, stop: (stop.wait(20) and statements[:1], 1)
+            with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+                self.ask(words)
+                self.wait_for(lambda: app.stop_learning, "the search for facts")
+                app.show("recording", "", "")
+                app.picker.pick = lambda statements, stop: (statements, len(statements))
+                self.ask(request)
+                self.wait_for(lambda: not (app.waiting or app.stop_learning or "learn" in app.timers), "the rest")
+
+        app.picker.ready = lambda: True
+        app.notes.unknown, app.notes.learn, app.notes.facts = list, learn, lambda: list(lines)
+        app.notes.unlearn = lambda gone: [lines.remove(line) for line in gone]
+        meanwhile("We are moving to Oslo in March and I ski.", "Forget that.")
+        self.assertEqual(app.response, "I forgot that you're moving to Oslo in March; you ski.".replace("'re", " are"))
+        self.assertEqual((lines, app.remembered), (["2026-12-01: I am allergic to peanuts"], []))
+        meanwhile("I have a dog and I have diabetes.", "Forget that I have diabetes.")
+        self.assertEqual(app.response, "I forgot that you have diabetes.")
+        self.assertEqual(lines[1:], ["2026-12-17: I have a dog"])
+        self.ask("Forget that.")
+        self.assertIn("What should I forget?", app.response)
+        # What is on screen counts as "that" as well, even if it was said a while ago.
+        self.ask("I live in Ghent.")
+        app.show("recording", "", "")
+        self.ask("What is the capital of China?")
+        with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+            app.mind_memory()
+            self.wait_for(lambda: app.remembered, "the fact")
+        self.assertEqual(lines[2:], ["2026-12-17: I live in Ghent"])
+        self.ask("Forget that.")
+        self.assertEqual(lines[1:], ["2026-12-17: I have a dog"])
+
     def test_remembering_can_be_switched_off(self):
         app = self.app
         self.choose("Remember facts")
@@ -488,14 +544,35 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(app.cv.itemcget(app.left.title, "text"), "Tell me")
         for words, answer in (
             ("What do you know about me?", "You told me: your name is Ana; you like tea; you ski."),
-            ("Forget that.", "I forgot that you ski."),
             ("Forget that I like tea.", "I forgot that you like tea."),
-            ("Forget my dog.", "I have nothing like that in my notes about you."),
+            ("Forget my dog.", "I have nothing like that in my notes."),
+            ("Forget that I have a name.", "Do you mean: your name is Ana?"),
         ):
             self.ask(words)
-            self.assertEqual(app.response, answer)
-        self.assertEqual(lines, ["2026-12-17: My name is Ana"])
+            self.assertIn(answer, app.response)
+        self.assertEqual(lines, ["2026-12-17: My name is Ana", "2026-12-17: I ski"])
         self.assertEqual(self.asked, [], "no model is needed")
+
+    def test_forget_that_means_what_was_just_saved(self):
+        app, lines = self.app, ["2026-12-17: I am allergic to peanuts"]
+
+        def save(text):
+            app.notes.saved = f"2026-12-17 14:32 {text}"
+            lines.append(app.notes.saved)
+
+        app.notes.save, app.notes.facts = save, lambda: list(lines)
+        app.notes.unlearn = lambda gone: [lines.remove(line) for line in gone]
+        self.ask("Forget that.")
+        self.assertIn("What should I forget?", app.response)
+        self.ask("Remember that my locker is 42.")
+        self.ask("Forget that.")
+        self.assertEqual(app.response, "I forgot that your locker is 42.")
+        self.ask("Remember that my locker is 43.")
+        self.ask("What is the capital of China?")
+        self.ask("Forget that.")
+        self.assertIn("What should I forget?", app.response, "that was something else")
+        self.assertEqual(len(lines), 2)
+        self.assertIn("peanuts", lines[0])
 
     def test_notes_are_in_the_model_menu(self):
         app = self.app

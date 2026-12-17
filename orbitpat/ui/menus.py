@@ -39,6 +39,7 @@ class Menus:
         """Opens a tab. Hermes goes on with its conversation, the others start with an empty panel."""
         self.last_tier = self.turn_tier = None
         self.route_reason = self.response = ""
+        self.just_saved = ()
         self.turns = list(self.transcript.turns) if self.mode == "hermes" else []
         self.hermes.stop()
         self.leave_memory()

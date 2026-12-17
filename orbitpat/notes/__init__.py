@@ -51,6 +51,7 @@ class Notes:
         self.lock = threading.Lock()
         self.process = None
         self.can_save = False
+        self.saved = ""  # the last line that save() wrote, as facts() gives it
 
     def command(self):
         self.index.mkdir(parents=True, exist_ok=True)
@@ -123,7 +124,9 @@ class Notes:
             self._open_folder()
             # The sandbox does not know the time zone.
             day, clock = time.strftime("%Y-%m-%d %H:%M").split()
-            return self._request({"save": text, "day": day, "time": clock}, 10)["saved"]
+            title = self._request({"save": text, "day": day, "time": clock}, 10)["saved"]
+            self.saved = f"{day} {clock} {' '.join(text.split())}"
+            return title
 
     def _open_folder(self):
         if not self.vault.is_dir():
@@ -134,23 +137,20 @@ class Notes:
             folder.mkdir(exist_ok=True)
             self._discard()  # The folder is new, so the sandbox has to be set up again.
 
-    def _facts(self):
-        return self._request({"lines": facts.NOTE}, 2)["lines"] if (self.vault / FOLDER).is_dir() else []
-
     def facts(self):
-        """The lines of the note about the user, oldest first."""
+        """The lines of the note about the user and of the daily notes, oldest first."""
         with self.lock:
             return self._facts()
 
     def unknown(self, statements):
         """Those that the note does not say yet."""
         with self.lock:
-            return facts.new(statements, self._facts()) if self.on else []
+            return facts.new(statements, facts.about_user(self._facts())) if self.on else []
 
     def learn(self, found):
         """Adds facts that are not in the note yet. Returns the new lines."""
         with self.lock:
-            found = facts.new(found, self._facts()) if self.on and found else []
+            found = facts.new(found, facts.about_user(self._facts())) if self.on and found else []
             if not found:
                 return []
             self._open_folder()
@@ -158,6 +158,11 @@ class Notes:
             lines = [f"{day}: {fact}" for fact in found]
             self._request({"add": lines, "to": facts.NOTE, "day": day}, 10)
             return lines
+
+    def _facts(self):
+        if not (self.vault / FOLDER).is_dir():
+            return []
+        return sorted(self._request({"lines": facts.NOTE}, 5)["lines"], key=facts.day)
 
     def unlearn(self, lines):
         with self.lock:
