@@ -62,6 +62,10 @@ Start Orbitpat from the application menu, or with `~/.local/bin/orbitpat`.
 
 **Model** picks the model Hermes uses. Auto chooses by question, with simple rules on the device. **Voice** switches between Joe (US), Alba (UK) and text only. Escape stops Auto, or closes the window. Orbitpat understands and speaks English only.
 
+**Skin**, at the bottom, changes the look at once and remembers it in the config file. High contrast also has larger text.
+
+![The six skins: Orbit, Night, Paper, Terminal, High contrast and Bubblegum](docs/skins.png)
+
 ## Settings
 
 Copy [config.example.toml](config.example.toml) to `~/.config/orbitpat/config.toml`. It lists every setting with its default. Each one also has an environment variable, which wins over the file:
@@ -69,6 +73,17 @@ Copy [config.example.toml](config.example.toml) to `~/.config/orbitpat/config.to
 ```sh
 ORBITPAT_VOICE=alba ORBITPAT_THREADS=6 ~/.local/bin/orbitpat
 ```
+
+### Notes
+
+Orbitpat can remember things in a vault: a folder of Markdown files that [Obsidian](https://obsidian.md) can open too.
+
+- Say "remember that my locker is number 42", "take a note: call Ana" or "note the gate code is 7". The text goes into today's note. No model is involved, so this works in every tab.
+- Each question to Hermes is first looked up in the notes. At most three short pieces that match go along with it, and the window names the notes they came from. Ask once does not use notes.
+
+The vault is `~/Documents/Orbitpat Vault`, made when you save the first note. To use a vault you already have, set `vault` to its folder. Orbitpat reads all of it, but writes only in the folder `Orbitpat` inside it. The **Model** menu shows the vault and has a switch that lasts until you close the window. Set `notes = false` to keep notes off.
+
+### Models
 
 Any GGUF model that llama.cpp can run will work. To use the Creative tab, put a model in `~/.local/share/orbitpat/models` and set `creative` to its file name. Check that model's licence yourself.
 
@@ -114,7 +129,8 @@ Once installed, Orbitpat works without a network connection and sends nothing an
 
 - The speech and language models, Hermes and the voices run inside [bubblewrap](https://github.com/containers/bubblewrap) sandboxes with **no network access**. They cannot see your files either, only their own program files, read-only.
 - The parts outside the sandbox are the window, the tools that record and play sound, and `ffmpeg` for the sample questions. Orbitpat's code there opens no connections.
-- Recordings and chats stay in memory and are not written to disk, unless you ask for a log with `--log`. **Clear chat** or closing the window removes them.
+- Recordings and chats stay in memory and are not written to disk, unless you ask for a log with `--log` or tell Orbitpat to remember something. **Clear chat** or closing the window removes them.
+- Notes are read and written by a separate sandboxed program without network access. The models get only the few pieces that match a question. The search index in `~/.local/share/orbitpat/notes` contains a copy of the text of your notes.
 - Hermes' home folder is hidden from Hermes while it runs. Anything it writes goes to a temporary folder that disappears with the process.
 
 Three things to know:

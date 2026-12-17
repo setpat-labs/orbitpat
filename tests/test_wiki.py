@@ -1,0 +1,145 @@
+import json
+import os
+import platform
+import subprocess as sp
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from orbitpat import context, processes
+from orbitpat.config import Config
+from orbitpat.wiki import SOURCE, Wiki, worker
+from orbitpat.wiki.rules import search_words
+
+# tests/setup-debian.sh puts the pinned libzim here.
+LIBZIM = Path("/opt/orbitpat-test/libzim")
+ARTICLES = {
+    "Mars": "<p>Mars is the fourth planet.<sup>[1]</sup> It is red. It has two moons, Phobos and Deimos.</p>"
+    "<h2>History</h2><p>Not in the introduction.</p>",
+    "Moons_of_Jupiter": "<p>Jupiter has 97 known moons.</p>",
+    "Eiffel_Tower": "<table><tr><td>Box</td></tr></table><p>The <b>Eiffel Tower</b> is 330 metres tall.</p>",
+    "Tower": "<p>A tower is a tall building.</p>",
+}
+# Runs apart from the tests, because libzim is GPL and Orbitpat's own code never loads it.
+MAKE_ZIM = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from libzim.writer import Creator, Hint, Item, StringProvider
+
+class Article(Item):
+    def __init__(self, path, html):
+        super().__init__()
+        self.path, self.html = path, html
+    def get_path(self): return self.path
+    def get_title(self): return self.path.replace("_", " ")
+    def get_mimetype(self): return "text/html"
+    def get_contentprovider(self): return StringProvider(self.html)
+    def get_hints(self): return {Hint.FRONT_ARTICLE: True}
+
+with Creator(sys.argv[2]).config_indexing(True, "eng") as zim:
+    zim.set_mainpath("Mars")
+    for path, html in json.load(sys.stdin).items():
+        zim.add_item(Article(path, f"<html><body><h1>{path}</h1>{html}</body></html>"))
+    zim.add_redirection("Red_Planet", "Red Planet", "Mars", {Hint.FRONT_ARTICLE: True})
+"""
+
+
+class RulesTest(unittest.TestCase):
+    def test_facts_are_looked_up(self):
+        for words, search in (
+            ("How many moons does Mars have?", "How many moons does Mars have"),
+            ("What’s the capital of France?", "What's the capital of France"),
+            ("Tell me about black holes.", "black holes"),
+            ("Who is the president of the U.S.?", "Who is the president of the United States"),
+        ):
+            self.assertEqual(search_words(words), search)
+
+    def test_chat_commands_and_sums_are_not(self):
+        for words in (
+            "Hello there", "Tell me a joke", "What is your name?", "What did we call our spaceship?",
+            "How old is he?", "What is that?", "What's the weather?", "What time is it?",
+            "What is seven plus five?", "What is 7 * 5?", "Write a poem about Mars", "Why?",
+        ):  # fmt: skip
+            self.assertIsNone(search_words(words), words)
+
+    def test_look_it_up(self):
+        self.assertEqual(search_words("Look up my favourite, the Eiffel Tower"), "my favourite the Eiffel Tower")
+        self.assertEqual(search_words("Is Pluto a planet? Look it up."), "Is Pluto a planet")
+        history = [{"role": "user", "content": "Is Pluto a planet?"}, {"role": "assistant", "content": "Yes."}]
+        self.assertEqual(search_words("Can you look that up, please?", history), "Is Pluto a planet")
+        self.assertIsNone(search_words("Look it up"))
+
+
+class TextTest(unittest.TestCase):
+    def test_only_the_introduction_is_read(self):
+        self.assertEqual(
+            worker.lead(ARTICLES["Mars"]), "Mars is the fourth planet. It is red. It has two moons, Phobos and Deimos."
+        )
+        self.assertEqual(worker.lead(ARTICLES["Eiffel_Tower"]), "The Eiffel Tower is 330 metres tall.")
+        noise = '<p><span class="geo">1; 2</span>Nile (Arabic: النيل) is<style>x</style> a river<br> in Africa .</p>'
+        self.assertEqual(worker.lead(noise), "Nile is a river in Africa.")
+
+    def test_an_excerpt_keeps_the_sentence_that_answers(self):
+        text = "Mars is a planet. " + "It is very dusty there. " * 40 + "It has two moons."
+        short = worker.excerpt(text, {"mar", "moon"}, 100)
+        self.assertTrue(short.startswith("Mars is a planet.") and short.endswith("It has two moons."))
+        self.assertLessEqual(len(short), 100)
+        self.assertLessEqual(len(worker.excerpt("word " * 200, set(), 100)), 100)
+
+
+class WikiTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(dir=Path.home())
+        self.addCleanup(folder.cleanup)
+        self.config = Config(data_dir=Path(folder.name).resolve())
+        self.config.wikipedia_dir.mkdir()
+        self.config.libzim_dir.mkdir()
+        self.wiki = Wiki(self.config)
+        processes.closing.clear()
+
+    def test_nothing_runs_without_a_file_or_a_fact(self):
+        with mock.patch.object(processes, "run") as run:
+            self.assertEqual(self.wiki.find("What is Mars?"), [])
+            (self.config.wikipedia_dir / "simple.zim.part").write_text("unfinished download")
+            self.assertEqual(self.wiki.find("What is Mars?"), [])
+            (self.config.wikipedia_dir / "simple.zim").write_text("1")
+            self.assertEqual(self.wiki.find("Hello"), [])
+        run.assert_not_called()
+
+    def test_the_largest_file_is_used_and_the_question_stays_private(self):
+        (self.config.wikipedia_dir / "simple.zim").write_text("1")
+        full = self.config.wikipedia_dir / "full.zim"
+        full.write_text("123")
+        reply = json.dumps([{"title": "Mars", "text": "A planet."}]).encode()
+        with mock.patch.object(processes, "run", return_value=reply) as run:
+            self.assertEqual(self.wiki.find("What is Mars?"), [context.Snippet(SOURCE, "Mars", "A planet.")])
+        cmd, sent = run.call_args.args[:2]
+        self.assertIn(str(full), cmd)
+        self.assertIn("--unshare-all", cmd)
+        self.assertNotIn("--bind", cmd)
+        self.assertEqual(sent, b"What is Mars")
+        self.assertNotIn("What is Mars", cmd, "the question must not show up in the process list")
+
+    def test_a_real_file_in_the_sandbox(self):
+        if not LIBZIM.is_dir():
+            if os.environ.get("REQUIRE_SANDBOX") and platform.machine() == "x86_64":
+                self.fail("libzim is missing. Run tests/setup-debian.sh first.")
+            self.skipTest("needs libzim, see tests/setup-debian.sh")
+        cmd = [sys.executable, "-c", MAKE_ZIM, str(LIBZIM), str(self.config.wikipedia_dir / "tiny.zim")]
+        sp.run(cmd, input=json.dumps(ARTICLES).encode(), check=True, capture_output=True)
+        self.config.libzim_dir.rmdir()
+        self.config.libzim_dir.symlink_to(LIBZIM)
+        for question, title, part in (
+            ("How many moons does Mars have?", "Mars", "two moons"),
+            ("How many moons orbit the planet Jupiter?", "Moons of Jupiter", "97"),
+            ("How tall is the Eiffel Tower?", "Eiffel Tower", "330 metres"),
+            ("Tell me about the red planet", "Mars", "fourth planet"),
+            ("How many moons does Jupiter have?", "Moons of Jupiter", "97"),
+        ):
+            with self.subTest(question):
+                best = self.wiki.find(question)[0]
+                self.assertEqual((best.source, best.title), (SOURCE, title))
+                self.assertIn(part, best.text)
+        self.assertEqual(self.wiki.find("What is a blorptangle?"), [])

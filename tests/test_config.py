@@ -59,6 +59,13 @@ class ConfigTest(unittest.TestCase):
         self.assertFalse(settings.gpu)
         self.assertEqual(settings.llama_dir, settings.data_dir / "llama")
 
+    def test_notes(self):
+        self.assertEqual((config.load().notes, config.load().vault), (True, config.default_vault()))
+        self.write('notes = false\nvault = "~/Vault"\n')
+        self.assertEqual((config.load().notes, config.load().vault), (False, self.home / "Vault"))
+        with mock.patch.dict(os.environ, {ENV_PREFIX + "NOTES": "true", ENV_PREFIX + "VAULT": "/notes"}):
+            self.assertEqual((config.load().notes, config.load().vault), (True, Path("/notes")))
+
     def test_mistakes_are_reported(self):
         for text in (
             "thread = 4",
@@ -67,7 +74,10 @@ class ConfigTest(unittest.TestCase):
             "gpu_layers = -1",
             'backend = "cloud"',
             'voice = "nobody"',
+            'skin = "plaid"',
             'data_dir = "relative"',
+            'vault = "relative"',
+            'notes = "maybe"',
             "[models]\nhuge = 'x'",
             "[models]\nquick = ''",
             "not toml",

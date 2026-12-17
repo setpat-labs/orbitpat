@@ -1,14 +1,19 @@
 """Settings. Built-in defaults, then config.toml, then environment variables."""
 
 import os
+import re
+import shutil
+import tempfile
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import APP_SLUG, ENV_PREFIX
+from . import APP_NAME, APP_SLUG, ENV_PREFIX
+from .skins import SKINS
 
 TIERS = ("quick", "everyday", "deep")
 BACKENDS = ("auto", "llama", "colibri")
+SETTINGS = ("data_dir", "backend", "threads", "gpu_layers", "voice", "skin", "notes", "vault")
 # Menu name -> (Piper voice, region). Only installed voices are offered.
 VOICES = {
     "joe": ("en_US-joe-medium", "US"),
@@ -40,6 +45,10 @@ def default_data_dir():
     return _xdg("XDG_DATA_HOME", ".local/share") / APP_SLUG
 
 
+def default_vault():
+    return Path.home() / "Documents" / f"{APP_NAME} Vault"
+
+
 @dataclass(frozen=True)
 class Config:
     data_dir: Path = field(default_factory=default_data_dir)
@@ -47,6 +56,10 @@ class Config:
     threads: int = 4
     gpu_layers: int = 99
     voice: str = "joe"
+    notes: bool = True
+    vault: Path = field(default_factory=default_vault)
+    skin: str = "orbit"
+    file: Path | None = None  # where the window saves the skin; nothing is saved without it
     models: dict = field(default_factory=dict)
     labels: dict = field(default_factory=dict)
 
@@ -88,6 +101,14 @@ class Config:
         return self.data_dir / "colibri"
 
     @property
+    def libzim_dir(self):
+        return self.data_dir / "libzim"
+
+    @property
+    def wikipedia_dir(self):
+        return self.data_dir / "wikipedia"
+
+    @property
     def hermes_home(self):
         return self.data_dir / "hermes/.hermes"
 
@@ -117,7 +138,7 @@ def load(environ=None):
     path = Path(chosen).expanduser() if chosen else default_config_file()
     data = _read_file(path, required=bool(chosen))
 
-    unknown = set(data) - {"data_dir", "backend", "threads", "gpu_layers", "voice", "models", "labels"}
+    unknown = set(data) - {*SETTINGS, "models", "labels"}
     if unknown:
         raise ConfigError(f"{path}: unknown setting {', '.join(sorted(unknown))}")
     slots = (*TIERS, "creative")
@@ -128,7 +149,7 @@ def load(environ=None):
         if not all(isinstance(value, str) for value in values.values()):
             raise ConfigError(f"{path}: values in [{table}] must be text")
 
-    for key in ("data_dir", "backend", "threads", "gpu_layers", "voice"):
+    for key in SETTINGS:
         if env.get(ENV_PREFIX + key.upper()):
             data[key] = env[ENV_PREFIX + key.upper()]
     for slot in slots:
@@ -136,10 +157,15 @@ def load(environ=None):
         if ENV_PREFIX + "MODEL_" + slot.upper() in env:
             data["models"][slot] = env[ENV_PREFIX + "MODEL_" + slot.upper()]
 
-    if "data_dir" in data:
-        data["data_dir"] = Path(str(data["data_dir"])).expanduser()
-        if not data["data_dir"].is_absolute():
-            raise ConfigError("data_dir must be an absolute path")
+    for key in ("data_dir", "vault"):
+        if key in data:
+            data[key] = Path(str(data[key])).expanduser()
+            if not data[key].is_absolute():
+                raise ConfigError(f"{key} must be an absolute path")
+    notes = str(data.get("notes", True)).lower()
+    if notes not in ("true", "false"):
+        raise ConfigError("notes must be true or false")
+    data["notes"] = notes == "true"
     for key, default, lowest, highest in (("threads", 4, 1, 256), ("gpu_layers", 99, 0, 999)):
         try:
             data[key] = int(data.get(key, default))
@@ -151,7 +177,33 @@ def load(environ=None):
         raise ConfigError(f"backend must be one of {', '.join(BACKENDS)}")
     if data.get("voice", "joe") not in VOICES:
         raise ConfigError(f"voice must be one of {', '.join(VOICES)}")
+    if data.get("skin", "orbit") not in SKINS:
+        raise ConfigError(f"skin must be one of {', '.join(SKINS)}")
     for tier in TIERS:
         if data["models"].get(tier) == "":
             raise ConfigError(f"models.{tier} cannot be empty")
-    return Config(**data)
+    return Config(**data, file=path)
+
+
+def save_skin(path, name):
+    """Sets the skin in the config file. Every other line, comments included, stays as it is."""
+    path = path.resolve()  # A linked file stays a link.
+    text = path.read_bytes().decode() if path.exists() else ""
+    table = re.search(r"^[ \t]*\[", text, re.MULTILINE)
+    cut = table.start() if table else len(text)
+    setting = r"""^([ \t]*skin[ \t]*=[ \t]*)(?:"[^"\n]*"|'[^'\n]*')"""
+    head, found = re.subn(setting, rf'\g<1>"{name}"', text[:cut], count=1, flags=re.MULTILINE)
+    changed = ("" if found else f'skin = "{name}"\n') + head + text[cut:]
+    if tomllib.loads(changed) != {**tomllib.loads(text), "skin": name}:
+        raise ConfigError(f"{path}: could not set the skin")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".config-")
+    try:
+        with os.fdopen(handle, "wb") as file:
+            file.write(changed.encode())
+        if path.exists():
+            shutil.copymode(path, temporary)
+        os.replace(temporary, path)
+    except OSError:
+        os.unlink(temporary)
+        raise
