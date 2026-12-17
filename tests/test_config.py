@@ -52,6 +52,7 @@ class ConfigTest(unittest.TestCase):
             "threads = 0",
             'backend = "cloud"',
             'voice = "nobody"',
+            'skin = "plaid"',
             'data_dir = "relative"',
             "[models]\nhuge = 'x'",
             "[models]\nquick = ''",
