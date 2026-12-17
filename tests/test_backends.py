@@ -136,6 +136,34 @@ class AskOnceTest(Fixture):
             backend.ask("quick", "Hello")
 
 
+class VoiceTest(Fixture):
+    def test_the_voice_stays_loaded_next_to_the_model(self):
+        program = """
+import base64, json, sys
+for line in sys.stdin:
+    text = sys.argv[1] + json.loads(line)["text"]
+    if sys.argv[1] == "silent":
+        text = ""
+    print(json.dumps({"answer": base64.b64encode(text.encode()).decode()}), flush=True)
+"""
+        voice, hermes = speech.Speech(self.config), agent.Hermes(self.config)
+        voice._voice_command = lambda name: [sys.executable, "-c", program, name]
+        hermes.command = lambda tier: [sys.executable, "-c", ECHO, tier]
+        self.addCleanup(hermes.stop)
+        hermes.reply("Hello", [], "fast")
+        self.assertEqual(voice.voice(" one", "joe"), b"joe one")
+        first = voice.speaker.process
+        hermes.reply("Hello", [], "fast")
+        self.assertEqual(voice.voice(" two", "joe"), b"joe two")
+        self.assertIs(voice.speaker.process, first)
+        self.assertEqual(processes.children, {first, hermes.process})
+        self.assertEqual(voice.voice(" one", "alba"), b"alba one")
+        with self.assertRaisesRegex(RuntimeError, "nothing to say"):
+            voice.voice("?", "silent")
+        voice.stop()
+        self.assertEqual(processes.children, {hermes.process})
+
+
 # Stands in for llama.cpp: does not start with layers on the graphics chip, and says it is healthy otherwise.
 SERVER = """#!{python}
 import http.server, sys
