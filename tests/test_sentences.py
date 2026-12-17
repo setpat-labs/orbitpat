@@ -11,6 +11,11 @@ ANSWERS = {
     "It is 3.5 km, e.g. a short walk. Go!": ["It is 3.5 km, e.g. a short walk.", "Go!"],
     "Pi is about 3.14. It never ends.": ["Pi is about 3.14.", "It never ends."],
     "It was 1969. Then came No. 5 in the U.S. Navy.": ["It was 1969.", "Then came No. 5 in the U.S. Navy."],
+    "It began on Jan. 5, 1900. It ended in Feb. Nobody knew.": [
+        "It began on Jan. 5, 1900.",
+        "It ended in Feb.",
+        "Nobody knew.",
+    ],
     "No. That is wrong.": ["No.", "That is wrong."],
     "Come at 5 p.m. We eat at 6 p.m. on Sundays.": ["Come at 5 p.m.", "We eat at 6 p.m. on Sundays."],
     "Apples, pears, etc. are fruit. Well... maybe.": ["Apples, pears, etc. are fruit.", "Well... maybe."],

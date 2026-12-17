@@ -42,7 +42,7 @@ class AIAgent:
 FAKE_SERVER = """
 from unittest import mock
 URL = ALIAS = "local"
-start = mock.Mock()
+start = mock.Mock(**{{"return_value.poll.return_value": {ended}}})
 """
 
 
@@ -148,13 +148,22 @@ URL = "http://127.0.0.1:{port}"
 def piece(text, **more):
     return ("data: " + json.dumps({{"choices": [{{"delta": {{"content": text}}}}], **more}}) + "\\n\\n").encode()
 class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def write(self, block):
+        self.wfile.write(f"{{len(block):x}}\\r\\n".encode() + block + b"\\r\\n")
     def do_POST(self):
-        assert json.loads(self.rfile.read(int(self.headers["Content-Length"])))["stream"]
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert request["stream"]
         self.send_response(200)
+        self.send_header("Transfer-Encoding", "chunked")
         self.end_headers()
+        self.close_connection = True
         for block in (piece(None), piece("Two "), piece("moons."), piece("", timings={{"predicted_n": 2}})):
-            self.wfile.write(block)
-        self.wfile.write(b"data: [DONE]\\n\\n")
+            self.write(block)
+            if block == piece("Two ") and "Break off" in request["messages"][0]["content"]:
+                return  # Like a server that is killed: the end of the stream is missing.
+        self.write(b"data: [DONE]\\n\\n")
+        self.write(b"")
     def log_message(self, *arguments):
         pass
 class Server(http.server.HTTPServer):
@@ -182,6 +191,12 @@ class PartsTest(Fixture):
         self.assertEqual(backend.ask("quick", "How many moons?", 0.0, parts.append), "Two moons.")
         self.assertEqual(parts, ["Two ", "moons."])
         self.assertEqual(backend.llama.details("quick", "Again?")["timings"], {"predicted_n": 2}, "parts are optional")
+
+        with self.assertRaisesRegex(RuntimeError, "did not answer"):
+            backend.llama.ask("quick", "Break off", 0.0, parts.append)
+        self.assertEqual(parts[2:], ["Two "], "what arrived is not an answer")
+        self.assertIsNone(backend.llama.process)
+        self.assertEqual(backend.ask("quick", "And now?"), "Two moons.", "the next question starts a new server")
 
     def test_parts_arrive_before_the_answer(self):
         program = """
@@ -307,17 +322,27 @@ class HermesTest(Fixture):
         self.addCleanup(hermes.stop)
         self.assertTrue(hermes.reply("Hello", [], "fast").startswith("fast"))
 
-    def test_hermes_gets_the_identity_of_a_voice_assistant(self):
-        """Its own asks for a report of what is verified and what is left, and models put that in answers."""
+    def converse(self, ended=None):
+        """One question to the real worker. `ended` is the exit code of a model server that has stopped."""
         home, source = self.data / "home", self.data / "source"
         home.mkdir()
         source.mkdir()
         (source / "run_agent.py").write_text(FAKE_HERMES)
-        (source / "llama_server.py").write_text(FAKE_SERVER)
+        (source / "llama_server.py").write_text(FAKE_SERVER.format(ended=ended))
         worker = [sys.executable, str(speech.WORKERS / "conversation.py"), "llama", "model", "4", "0", str(source)]
         request = json.dumps({"words": "Look up Mount Everest", "history": []}).encode()
-        result = sp.run(worker, input=request, capture_output=True, env={"HERMES_HOME": str(home)}, timeout=30)
+        return sp.run(worker, input=request, capture_output=True, env={"HERMES_HOME": str(home)}, timeout=30)
+
+    def test_hermes_gets_the_identity_of_a_voice_assistant(self):
+        """Its own asks for a report of what is verified and what is left, and models put that in answers."""
+        result = self.converse()
         self.assertEqual(result.returncode, 0, result.stderr)
         *parts, answer = map(json.loads, result.stdout.splitlines())
         self.assertIn("voice assistant", answer["answer"])
         self.assertEqual(parts, [{"part": "You "}, {"part": "are"}])
+
+    def test_a_server_that_stops_is_not_an_answer(self):
+        """Hermes then returns a sentence about steps and settings, which must not be read aloud."""
+        result = self.converse(ended=-9)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(b'"answer"', result.stdout)

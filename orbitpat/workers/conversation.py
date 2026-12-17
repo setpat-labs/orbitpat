@@ -78,6 +78,8 @@ try:
     for line in sys.stdin:
         request = json.loads(line)
         answer = reply(request["words"], request["history"])
+        if server.poll() is not None:
+            raise RuntimeError("the model server stopped")  # Hermes explains that in words, like an answer.
         if not answer or not answer.strip():
             raise RuntimeError("empty answer")
         say(answer=" ".join(answer.replace("**", "").split()))

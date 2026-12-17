@@ -6,7 +6,8 @@ import textwrap
 LONGEST = 250  # Characters of an answer that are shown and spoken.
 OPENING = "\"'“‘([*"
 BEFORE_NAMES = {"mr", "mrs", "ms", "dr", "prof", "st", "mt", "vs", "gen", "col", "capt", "sgt", "lt"}
-BEFORE_NUMBERS = {"no", "nos", "fig", "approx", "vol", "ca"}  # "No." alone is a whole answer.
+MONTHS = {"jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"}
+BEFORE_NUMBERS = MONTHS | {"no", "nos", "fig", "approx", "vol", "ca"}  # "No." alone is a whole answer.
 
 
 def clean(text):

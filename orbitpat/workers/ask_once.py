@@ -38,8 +38,10 @@ def ask(question, temperature):
     answer, timings = "", {}
     with urllib.request.urlopen(request, timeout=90) as response:
         for line in response:
+            if line.startswith(b"data: [DONE]"):
+                return answer, timings
             if not line.startswith(b"data: {"):
-                continue  # An empty line, or "data: [DONE]".
+                continue  # An empty line.
             piece = json.loads(line[6:])
             if "choices" not in piece:
                 raise RuntimeError("the model server reported an error")
@@ -48,7 +50,7 @@ def ask(question, temperature):
             if text:
                 answer += text
                 say(part=text)
-    return answer, timings
+    raise RuntimeError("the model server stopped halfway")  # Python sees a broken stream as a normal end.
 
 
 try:
