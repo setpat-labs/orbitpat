@@ -46,6 +46,7 @@ class Config:
     backend: str = "auto"
     threads: int = 4
     voice: str = "joe"
+    wikipedia: bool = True
     models: dict = field(default_factory=dict)
     labels: dict = field(default_factory=dict)
 
@@ -119,7 +120,7 @@ def load(environ=None):
     path = Path(chosen).expanduser() if chosen else default_config_file()
     data = _read_file(path, required=bool(chosen))
 
-    unknown = set(data) - {"data_dir", "backend", "threads", "voice", "models", "labels"}
+    unknown = set(data) - {"data_dir", "backend", "threads", "voice", "wikipedia", "models", "labels"}
     if unknown:
         raise ConfigError(f"{path}: unknown setting {', '.join(sorted(unknown))}")
     slots = (*TIERS, "creative")
@@ -130,7 +131,7 @@ def load(environ=None):
         if not all(isinstance(value, str) for value in values.values()):
             raise ConfigError(f"{path}: values in [{table}] must be text")
 
-    for key in ("data_dir", "backend", "threads", "voice"):
+    for key in ("data_dir", "backend", "threads", "voice", "wikipedia"):
         if env.get(ENV_PREFIX + key.upper()):
             data[key] = env[ENV_PREFIX + key.upper()]
     for slot in slots:
@@ -148,6 +149,10 @@ def load(environ=None):
         raise ConfigError("threads must be a number") from None
     if not 1 <= data["threads"] <= 256:
         raise ConfigError("threads must be between 1 and 256")
+    wikipedia = str(data.get("wikipedia", True)).lower()
+    if wikipedia not in ("true", "false"):
+        raise ConfigError("wikipedia must be true or false")
+    data["wikipedia"] = wikipedia == "true"
     if data.get("backend", "auto") not in BACKENDS:
         raise ConfigError(f"backend must be one of {', '.join(BACKENDS)}")
     if data.get("voice", "joe") not in VOICES:

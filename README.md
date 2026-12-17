@@ -15,7 +15,7 @@ Small models make things up. In our own test the smallest one said that Mars has
 
 - 64-bit x86 Linux with PulseAudio or PipeWire, and a screen of at least 1184 × 680
 - 16 GB of memory for the Deep model
-- About 13 GB of free storage
+- About 14 GB of free storage
 - Python 3.11 or newer with tkinter, plus `bubblewrap`, `curl`, `ffmpeg`, `git` and the PulseAudio tools (`pactl`, `parec`, `paplay`)
 
 The installer checks for these and names what is missing. It never asks for root.
@@ -70,6 +70,24 @@ Copy [config.example.toml](config.example.toml) to `~/.config/orbitpat/config.to
 ORBITPAT_VOICE=alba ORBITPAT_THREADS=6 ~/.local/bin/orbitpat
 ```
 
+### Wikipedia
+
+Small models get facts wrong. Orbitpat can look them up in a Wikipedia stored on the device. The installer offers the small one. Add a larger one yourself if you have the space. The installer shows the size and the free space first, and stops if there is not enough.
+
+| Component | Contents | Size |
+|---|---|---|
+| `wiki-simple`, installed by default | Introductions from Simple English Wikipedia | 0.5 GB |
+| `--only wiki-intros` | The introduction of every article in English Wikipedia | 14.4 GB |
+| `--only wiki-full` | English Wikipedia without pictures. Also finds words deep inside an article | 52.7 GB |
+
+Questions such as "who was", "when did", "how tall is" and "tell me about" are looked up, in every tab. Chat, sums and questions about you are not. Say "look up …" to search for anything, or "look it up" to Hermes for the question you just asked. At most two introductions, cut to a few sentences, go along with the question. The window names the articles. The model can still get it wrong, so check anything that matters.
+
+![An answer about the moons of Mars. Below it stands “Looked at: Wikipedia (CC BY-SA 4.0)” with the titles of two articles](docs/wikipedia.png)
+
+Set `wikipedia = false` to switch it off, or use `--skip wiki-simple --skip libzim` to leave it out. With several files in `~/.local/share/orbitpat/wikipedia`, the largest is used. Any other Wikipedia `.zim` file from [Kiwix](https://library.kiwix.org) works there too. Kiwix removes old versions after a few months. If a download is no longer there, update Orbitpat or put a newer file in that folder.
+
+### Models
+
 Any GGUF model that llama.cpp can run will work. To use the Creative tab, put a model in `~/.local/share/orbitpat/models` and set `creative` to its file name. Check that model's licence yourself.
 
 ### A separate test copy
@@ -101,7 +119,7 @@ Once installed, Orbitpat works without a network connection and sends nothing an
 
 Three things to know:
 
-- The **installer** does use the network. It contacts GitHub, Hugging Face and PyPI, and Hermes' own installer contacts the services it needs.
+- The **installer** does use the network. It contacts GitHub, Hugging Face, PyPI and Kiwix, and Hermes' own installer contacts the services it needs.
 - Hermes Agent includes optional usage metrics. Inside Orbitpat they have no network to use. If you start the `hermes` command from Orbitpat's data folder yourself, you are outside the sandbox and Hermes' own settings apply.
 - If your default speaker or microphone is a network device, your sound system sends audio to it.
 
@@ -127,6 +145,8 @@ None of these are in this repository. [THIRD_PARTY.md](THIRD_PARTY.md) has the f
 | [Silero VAD](https://github.com/snakers4/silero-vad) | Finds speech and pauses | [MIT](https://github.com/snakers4/silero-vad/blob/master/LICENSE) |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and [NumPy](https://numpy.org) | Run the speech models | [Apache-2.0](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.4/LICENSE), [BSD-3-Clause](https://github.com/numpy/numpy/blob/v2.5.5/LICENSE.txt) |
 | [espeak-ng](https://github.com/espeak-ng/espeak-ng) | Text to phonemes | [GPL-3.0](https://github.com/espeak-ng/espeak-ng/blob/1.52.0/COPYING) |
+| [libzim](https://github.com/openzim/python-libzim) | Reads the offline Wikipedia | [GPL-3.0-or-later](https://github.com/openzim/python-libzim/blob/v4.1.0/LICENSE) |
+| [Wikipedia](https://www.wikipedia.org), packaged by [Kiwix](https://kiwix.org) | Facts | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 | [Joe voice](https://github.com/OHF-Voice/voice-datasets) | Speaks (default) | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | [Alba voice](https://datashare.ed.ac.uk/handle/10283/3270) | Speaks | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 

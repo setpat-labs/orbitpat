@@ -7,10 +7,10 @@ import select
 import subprocess as sp
 import time
 
-from .. import audio, processes
+from .. import audio, context, processes
 from ..router import TIERS, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
-from .common import MIC_SECONDS
+from .common import MIC_SECONDS, credits
 
 
 class Talk:
@@ -117,6 +117,7 @@ class Talk:
         if self.checking or self.state != "review" or not audio.valid_words(self.words):
             return
         words = self.words
+        self.found = ""
         if self.mode != "hermes":
             slot = self.mode
             style = "Answer in one sentence, naming both."
@@ -125,7 +126,7 @@ class Talk:
             processes.note(f"asking {self.config.label(slot)}")
             self.show("thinking", "On it.", words)
             temperature = 0.6 if slot == "creative" else 0.0
-            self.work("answer", lambda: self.ask_model(slot, f"{words} {style}", temperature))
+            self.look_up(words, lambda question: self.ask_model(slot, f"{question} {style}", temperature))
             return
         tier, reason = pick_tier(words, self.history, self.last_tier, self.policy)
         if self.policy == "auto" and not self._has_model(tier) and self._has_model("balanced"):
@@ -134,7 +135,18 @@ class Talk:
         recent = list(self.history)
         processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
         self.show("thinking", "Hermes is thinking", words)
-        self.work("answer", lambda: self.hermes_reply(words, recent, tier))
+        self.look_up(words, lambda question: self.hermes_reply(question, recent, tier))
+
+    def look_up(self, words, ask):
+        """Asks with whatever the sources found. The chat history keeps only the words themselves."""
+        turn = self.turn
+
+        def answer():
+            snippets = context.gather(self.sources, words)
+            self.events.put((turn, "found", credits(snippets)))
+            return ask(context.prompt(words, snippets))
+
+        self.work("answer", answer)
 
     def _has_model(self, tier):
         return self.config.model_path(TIERS[tier]).is_file()

@@ -14,6 +14,7 @@ import tkinter as tk
 from .. import SCREEN_NAME, agent, audio, models, processes
 from ..scene import BG, Scene
 from ..speech import Speech
+from ..wiki import Wiki
 from .audio_check import AudioCheck
 from .common import AUTO_SESSION_SECONDS, AUTO_TURN_SECONDS, MAX_QUESTION, MIC_SECONDS
 from .hands_free import HandsFree
@@ -29,6 +30,9 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
         self.hermes = agent.Hermes(config)
         self.ask_model = models.backend(config).ask
         self.hermes_reply = self.hermes.reply
+        self.wiki = Wiki(config)
+        # Each takes a question and returns context.Snippets.
+        self.sources = [lambda words: self.wiki.find(words, self.history)]
         self.mic_status = audio.mic_status
         self.muted = audio.muted
         processes.closing.clear()
@@ -47,7 +51,7 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
         self.voices = config.installed_voices()
         self.voice_name = config.voice if config.voice in self.voices else self.voices[0]
         self.history = []
-        self.words = self.source = self.response = ""
+        self.words = self.source = self.response = self.found = ""
         self.wav = b""
         self.turn = 0
         self.mic = None
@@ -124,6 +128,8 @@ class App(Layout, Menus, Talk, HandsFree, AudioCheck):
             self.work("heard", lambda: self.speech_engine.hear(data))
         elif key == "heard":
             self.heard(data)
+        elif key == "found":
+            self.found = data
         elif key == "answer" and not self.checking:
             self.response = textwrap.shorten(data, width=250, placeholder="…")
             if self.mode == "hermes":

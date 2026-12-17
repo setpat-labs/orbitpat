@@ -9,6 +9,14 @@ AUTO_SESSION_SECONDS = 300
 MAX_QUESTION = 250
 
 
+def credits(snippets):
+    """The titles that were looked at, by source."""
+    titles = {}
+    for snippet in snippets:
+        titles.setdefault(snippet.source, {})[f"“{snippet.title}”"] = None
+    return ", ".join(f"{source} {', '.join(names)}" for source, names in titles.items())
+
+
 class Button:
     def __init__(self, cv, x, y, w, h, text, action, primary=False, size=16):
         self.cv = cv

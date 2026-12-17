@@ -1,5 +1,7 @@
 """Where everything is in the window, and what each state shows."""
 
+import textwrap
+
 from .. import SCREEN_NAME, processes
 from ..scene import DIM, TEAL, WHITE, label
 from .common import RESTING, Button
@@ -142,11 +144,13 @@ class Layout:
             self.show_check()
         if self.auto:
             self.show_auto(window)
+        if self.found and state in ("talking", "playing", "done"):
+            self.text(self.topline, textwrap.fill("Looked at: " + self.found, 76, max_lines=2, placeholder="…"))
         self.show_route()
 
     def clear(self):
         self.turn += 1
-        self.words = self.source = ""
+        self.words = self.source = self.found = ""
         self.wav = b""
         if self.mode == "hermes":
             body = (

@@ -5,6 +5,9 @@
 # threads = 4                            # ORBITPAT_THREADS
 # voice = "joe"                          # ORBITPAT_VOICE: joe or alba
 
+# Looks up facts in the offline Wikipedia, if one is installed.
+# wikipedia = true                       # ORBITPAT_WIKIPEDIA: true or false
+
 # Runs the ask-once models. "auto" uses Colibri when it is installed and llama.cpp otherwise.
 # backend = "auto"                       # ORBITPAT_BACKEND: auto, colibri or llama
 

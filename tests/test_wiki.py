@@ -106,6 +106,8 @@ class WikiTest(unittest.TestCase):
             self.assertEqual(self.wiki.find("What is Mars?"), [])
             (self.config.wikipedia_dir / "simple.zim").write_text("1")
             self.assertEqual(self.wiki.find("Hello"), [])
+            off = Wiki(Config(data_dir=self.config.data_dir, wikipedia=False))
+            self.assertEqual(off.find("Look up Mars"), [])
         run.assert_not_called()
 
     def test_the_largest_file_is_used_and_the_question_stays_private(self):
