@@ -62,6 +62,10 @@ Start Orbitpat from the application menu, or with `~/.local/bin/orbitpat`.
 
 **Model** picks the model Hermes uses. Auto chooses by question, with simple rules on the device. **Voice** switches between Joe (US), Alba (UK) and text only. Escape stops Auto, or closes the window. Orbitpat understands and speaks English only.
 
+**Skin**, at the bottom, changes the look at once and remembers it in the config file. High contrast also has larger text.
+
+![The six skins: Orbit, Night, Paper, Terminal, High contrast and Bubblegum](docs/skins.png)
+
 ## Settings
 
 Copy [config.example.toml](config.example.toml) to `~/.config/orbitpat/config.toml`. It lists every setting with its default. Each one also has an environment variable, which wins over the file:

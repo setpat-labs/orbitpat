@@ -4,6 +4,7 @@
 # data_dir = "~/.local/share/orbitpat"   # ORBITPAT_DATA_DIR
 # threads = 4                            # ORBITPAT_THREADS
 # voice = "joe"                          # ORBITPAT_VOICE: joe or alba
+# skin = "orbit"                         # ORBITPAT_SKIN: orbit, night, paper, terminal, contrast or bubblegum
 
 # Runs the ask-once models. "auto" uses Colibri when it is installed and llama.cpp otherwise.
 # backend = "auto"                       # ORBITPAT_BACKEND: auto, colibri or llama

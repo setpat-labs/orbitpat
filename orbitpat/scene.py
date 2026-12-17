@@ -1,14 +1,9 @@
-"""The picture on the left: planet, face, moon, and the level bars."""
+"""The picture on the left: planet, face, moon, and the level bars. The canvas carries the skin."""
 
 import math
 import random
 import time
 
-BG = "#071425"
-TEAL = "#66f2db"
-WHITE = "#f3faff"
-DIM = "#94afc8"
-GOLD = "#ffd08a"
 X, Y = 256, 314  # centre of the planet
 
 
@@ -17,8 +12,8 @@ def mix(a, b, x):
     return "#" + "".join(f"{c:02x}" for c in channels)
 
 
-def label(cv, x, y, text, size=16, colour=WHITE, bold=False, anchor="w", **options):
-    font = ("Noto Sans", -size, "bold" if bold else "normal")
+def label(cv, x, y, text, size=16, colour=None, bold=False, anchor="w", **options):
+    colour, font = colour or cv.skin.text, cv.skin.font(size, bold)
     return cv.create_text(x, y, text=text, fill=colour, anchor=anchor, font=font, **options)
 
 
@@ -37,9 +32,9 @@ def path_point(angle, a=223, b=77):
 
 
 class Scene:
-    def __init__(self, cv):
+    def __init__(self, cv, phase=0.0):
         self.cv = cv
-        self.phase = 0.0
+        self.phase = phase
         self.intensity = 0.0
         self.last_tick = time.monotonic()
         self._draw()
@@ -52,37 +47,38 @@ class Scene:
         self.cv.create_line(*points, fill=colour, width=width, smooth=True)
 
     def _draw(self):
-        cv = self.cv
+        cv, skin = self.cv, self.cv.skin
         for k in range(125, 0, -1):
-            self._ball(X, Y, k * 2, mix("#133c52", BG, (k / 125) ** 1.5))
+            self._ball(X, Y, k * 2, mix(skin.aura, skin.bg, (k / 125) ** 1.5))
         rng = random.Random(9217)  # noqa: S311 - star positions
         for _ in range(185):
             x, y = rng.randint(24, 480), rng.randint(118, 517)
-            self._ball(x, y, rng.choice([0.6, 0.7, 1, 1.3]), rng.choice(["#52879e", "#25506b", "#78b8cf"]))
+            self._ball(x, y, rng.choice([0.6, 0.7, 1, 1.3]), rng.choice(skin.stars))
         for x, y in [(98, 205), (408, 434), (347, 138), (120, 444), (449, 243)]:
-            cv.create_line(x - 5, y, x + 5, y, fill="#90cddd")
-            cv.create_line(x, y - 5, x, y + 5, fill="#90cddd")
-        self._arc(math.pi, 2 * math.pi, "#5180a4", 2)
+            cv.create_line(x - 5, y, x + 5, y, fill=skin.sparkle)
+            cv.create_line(x, y - 5, x, y + 5, fill=skin.sparkle)
+        self._arc(math.pi, 2 * math.pi, skin.orbit[0], 2)
         for k in range(151, 123, -1):
-            ring = self._ball(X, Y, k, mix("#297e8a", "#123248", (k - 124) / 27))
+            ring = self._ball(X, Y, k, mix(*skin.rim, (k - 124) / 27))
             if k == 151:
                 self.planet_back = ring
-        self._ball(X, Y, 125, TEAL)
+        self._ball(X, Y, 125, skin.accent)
+        edge, middle, centre = skin.planet
         for k in range(123, 0, -1):
             p = 1 - k / 123
-            inner = mix("#177092", "#11406c", (p - 0.25) / 0.75)
-            colour = mix("#35baae", "#177092", min(1, p * 4)) if p < 0.25 else inner
+            inner = mix(middle, centre, (p - 0.25) / 0.75)
+            colour = mix(edge, middle, min(1, p * 4)) if p < 0.25 else inner
             self._ball(X + p * 26, Y + p * 50 * 0.55, k, colour)
-        self._ball(251, 307, 108, "#061b32")
+        self._ball(251, 307, 108, skin.visor)
         for k in range(104, 0, -1):
-            self._ball(251, 307, k, mix("#133d54", "#081931", k / 104))
+            self._ball(251, 307, k, mix(*skin.face, k / 104))
         for x in (219, 283):
-            roundbox(cv, x - 8, 275, 16, 39, 8, "#a2fff1", tags="eyes")
+            roundbox(cv, x - 8, 275, 16, 39, 8, skin.eyes, tags="eyes")
         smile = (231, 333, 251, 349, 271, 333)
-        cv.create_line(*smile, fill=TEAL, width=5, capstyle="round", smooth=True, tags="smile")
-        self._arc(0, math.pi, "#85cfe4", 2)
-        self.moon = self._ball(0, 0, 9, GOLD)
-        self.halo = cv.create_oval(0, 0, 0, 0, outline="#c59762", width=1)
+        cv.create_line(*smile, fill=skin.smile, width=5, capstyle="round", smooth=True, tags="smile")
+        self._arc(0, math.pi, skin.orbit[1], 2)
+        self.moon = self._ball(0, 0, 9, skin.live)
+        self.halo = cv.create_oval(0, 0, 0, 0, outline=skin.halo, width=1)
 
     def _depth(self, item, angle):
         # The upper arc occupies the far half of the same inclined ellipse.
@@ -108,7 +104,7 @@ class Scene:
         cv.itemconfig("smile", state="hidden" if z > 0.16 else "normal")
         if z > 0.16:
             mouth = (232 - z * 4, 334 - z * 11, 270 + z * 4, 340 + z * 10)
-            cv.create_oval(*mouth, fill="#8affeb", outline="", tags="glow")
+            cv.create_oval(*mouth, fill=cv.skin.mouth, outline="", tags="glow")
         x, y = path_point(self.phase)
         r = 8 + z * 5
         cv.coords(self.moon, x - r, y - r, x + r, y + r)
@@ -120,21 +116,21 @@ class Scene:
         return 32 if state == "playing" else 55 if active else 85
 
     def _glow(self, z, t):
-        cv = self.cv
+        cv, skin = self.cv, self.cv.skin
         for j in range(3):
             r = 130 + j * 7 + z * (5 + j * 7)
-            colour = mix("#16384e", TEAL, z * (1 - j * 0.25))
+            colour = mix(skin.pulse, skin.accent, z * (1 - j * 0.25))
             cv.create_oval(X - r, Y - r, X + r, Y + r, outline=colour, width=2, tags="glow")
         for part in range(40):
             a = self.phase + part * math.pi / 20
             pulse = 2 + z * (7 + 11 * (0.5 + 0.5 * math.sin(5 * a - 6 * t)))
             u, v = math.cos(a), math.sin(a)
             ray = (X + u * 137, Y + v * 137, X + u * (137 + pulse), Y + v * (137 + pulse))
-            cv.create_line(*ray, fill=mix("#285676", "#a5ffed", z), width=3, capstyle="round", tags="glow")
+            cv.create_line(*ray, fill=mix(*skin.rays, z), width=3, capstyle="round", tags="glow")
         for i in range(12, 0, -1):
             angle = self.phase - i * 0.042
             x, y = path_point(angle)
-            colour = mix("#264661", "#ffd487", 1 - i / 13)
+            colour = mix(*skin.trail, 1 - i / 13)
             self._depth(self._ball(x, y, 1 + (1 - i / 13) * 5, colour, tags=("glow", "trail")), angle)
 
     def _bars(self, state, active, t, index, levels, mic_level):
@@ -150,5 +146,5 @@ class Scene:
                 h = 4 + 12 * abs(math.cos(t * 4 + i * 0.5)) * math.cos(i * 0.125)
             else:
                 h = 2 + 3 * abs(math.sin(i * 0.4 + t))
-            x, colour = X + i * 8, GOLD if state == "recording" else TEAL
+            x, colour = X + i * 8, cv.skin.live if state == "recording" else cv.skin.accent
             cv.create_line(x, 480 - h, x, 480 + h, fill=colour, width=3, capstyle="round", tags="bars")
