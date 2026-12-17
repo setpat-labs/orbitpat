@@ -119,7 +119,7 @@ If you installed Orbitpat before this was the default, run `./install.sh` again.
 ~/.local/bin/orbitpat --bench
 ```
 
-For each model this prints the loading time, the wait for the first word, the speed, and the score in a quiz of 17 short questions. The numbers and all answers are saved in `~/.local/share/orbitpat/bench`. Compare two settings by running it twice, for example with `ORBITPAT_GPU_LAYERS=0`.
+For each model this prints the loading time, the wait for the first token, the speed, the wait until the voice can start, and the score in a quiz of 17 short questions. The numbers and all answers are saved in `~/.local/share/orbitpat/bench`. Compare two settings by running it twice, for example with `ORBITPAT_GPU_LAYERS=0`.
 
 ### A separate test copy
 

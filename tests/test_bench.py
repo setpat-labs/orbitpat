@@ -49,18 +49,23 @@ class BenchTest(unittest.TestCase):
             settings.model_path(slot).touch()
         right = {question + bench.STYLE: answer for (question, _), (answer, _) in zip(bench.QUIZ, ANSWERS, strict=True)}
 
-        def details(backend, slot, question):
+        def details(backend, slot, question, on_part=lambda text: None):
             answer = right.get(question, "Hello.") if slot == "deep" else "I do not know."
+            on_part(answer + " And")
             timings = {"prompt_ms": 250, "predicted_per_second": 8.0, "predicted_n": 20}
             return {"answer": answer, "load": 1.5, "timings": timings}
 
-        lines = []
-        with mock.patch.object(models.LlamaBackend, "details", details):
+        lines, spoken = [], []
+        voice = mock.patch.object(Speech, "voice", lambda speech, text, name: spoken.append(text))
+        with voice, mock.patch.object(models.LlamaBackend, "details", details):
             report = bench.run(settings, show=lines.append)
         self.assertEqual({slot: r["correct"] for slot, r in report["models"].items()}, {"quick": 0, "deep": 17})
         self.assertEqual(report["models"]["deep"]["first_token_seconds"], 0.25)
         self.assertEqual(report["models"]["quick"]["words_per_second"], 1.6, "4 words in 20 tokens, 8 tokens/s")
-        self.assertTrue(any("Hermes, deep" in line and "not installed" in line for line in lines))
+        self.assertTrue(any("search in 500 notes" in line for line in lines))
+        self.assertEqual(spoken[:2], ["", "I do not know."], "the voice is loaded, then says the first sentence")
+        self.assertEqual(len(spoken), 2 + 2 * len(bench.QUIZ), "one sentence for each question")
+        self.assertIsNotNone(report["models"]["deep"]["first_word_seconds"])
         self.assertTrue(any("everyday" in line and "not installed" in line for line in lines))
         (saved,) = (settings.data_dir / "bench").glob("*.json")
         self.assertEqual(json.loads(saved.read_text()), report)
@@ -75,11 +80,12 @@ class BenchTest(unittest.TestCase):
             path.parent.mkdir(parents=True)
             path.touch()
         settings.hermes_home.mkdir(parents=True)
-        clips, turns, vaults, lines = [], [], [], []
+        clips, turns, vaults, spoken, lines = [], [], [], [], []
 
-        def reply(session, words, history, tier):
+        def reply(session, words, history, tier, on_part):
             turns.append((tier, words, len(history)))
-            return "Yes."
+            on_part("Yes. And")
+            return "Yes. And more."
 
         def find(store, words):
             vaults.append(store.vault)
@@ -88,21 +94,23 @@ class BenchTest(unittest.TestCase):
 
         with (
             mock.patch.object(agent.Hermes, "reply", reply),
-            mock.patch.object(Speech, "voice", lambda speech, text, name: b"wav"),
+            mock.patch.object(Speech, "voice", lambda speech, text, name: spoken.append(text) or b"wav"),
             mock.patch.object(audio, "to_pcm", lambda wav: b"\1" * 10),
             mock.patch.object(Speech, "hear", lambda speech, pcm: clips.append(pcm) or "text"),
             mock.patch.object(Wiki, "find", lambda wiki, words: []),
             mock.patch.object(notes.Notes, "find", find),
         ):
             questions = [question for question, _ in bench.QUIZ]
-            results = bench_parts.measure(settings, questions, lines.append)
+            results = bench_parts.measure(settings, questions, bench.ask_aloud, lines.append)
+        self.assertEqual(list(results["hermes"]), ["quick"])
         self.assertEqual(
-            list(results), ["Hermes, quick", "speech to text, 5 s", "text to speech, 1 line", "search in 500 notes"]
+            list(results["parts"]), ["speech to text, 5 s", "text to speech, 1 line", "search in 500 notes"]
         )
+        self.assertEqual(spoken.count("Yes."), 6, "only the first sentence counts towards the first word")
         self.assertEqual(turns, [("fast", words, 2 * i) for i, words in enumerate(questions[:6])])
         self.assertEqual({len(clip) for clip in clips}, {5 * 16000 * 2}, "exactly five seconds")
-        self.assertEqual(len(results["speech to text, 5 s"]["runs"]), bench_parts.REPEATS)
+        self.assertEqual(len(clips), bench_parts.REPEATS + 1)
         self.assertNotIn(vault, vaults)
         self.assertFalse(vaults[0].exists(), "the made-up notes are removed")
-        self.assertTrue(any("Hermes, deep" in line and "not installed" in line for line in lines))
+        self.assertTrue(any("deep" in line and "not installed" in line for line in lines))
         self.assertTrue(any("Wikipedia" in line and "failed: no result" in line for line in lines))

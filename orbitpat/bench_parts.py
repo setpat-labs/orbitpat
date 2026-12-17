@@ -1,10 +1,11 @@
 """Measures what --bench's model table leaves out: Hermes, the look-ups, and speech in both directions.
 
-Each part is asked several times. `first` is the first time, which for Hermes includes loading the
-model. `typical` is the median of the others.
+Each is asked several times. `first` is the first time, which includes loading what stays loaded
+afterwards: Hermes with its model, the voice and the index of the notes. The rest is the median of the others.
 """
 
 import dataclasses
+import functools
 import statistics
 import tempfile
 import time
@@ -45,31 +46,62 @@ def timed(work, inputs):
     return runs
 
 
-def hermes(settings, tier, questions):
+def hermes(settings, slot, questions, ask_aloud):
     """One conversation, so later questions carry the earlier turns along, as in the window."""
-    session, history = agent.Hermes(settings), []
+    tier = next(tier for tier, name in agent.TIERS.items() if name == slot)
+    session, speech, voice = agent.Hermes(settings), Speech(settings), settings.installed_voices()[0]
+    history, turns = [], []
 
-    def ask(words):
-        answer = session.reply(words, history, tier)
-        history.extend(({"role": "user", "content": words}, {"role": "assistant", "content": answer}))
-        return answer
+    class Turn:
+        """Looks like an ask-once model to ask_aloud()."""
+
+        first_text = None
+
+        def details(self, tier, words, on_part):
+            began = time.monotonic()
+
+            def on_text(text):
+                self.first_text = self.first_text or time.monotonic() - began
+                on_part(text)
+
+            return {"answer": session.reply(words, history, tier, on_text)}
 
     try:
-        return timed(ask, questions)
+        speech.voice("", voice)  # Loads it.
+        for words in questions:
+            turn = Turn()
+            reply, total, first_word = ask_aloud(turn, tier, words, lambda text: speech.voice(text, voice))
+            history += [{"role": "user", "content": words}, {"role": "assistant", "content": reply["answer"]}]
+            turns.append((total, turn.first_text, first_word))
     finally:
         session.stop()
+        speech.stop()
+    (first_answer, _, _), *others = turns
+    totals, texts, spoken = zip(*others, strict=True)
+    return {
+        "first_answer_seconds": round(first_answer, 2),
+        "first_text_seconds": round(statistics.median(texts), 2),
+        "answer_seconds": round(statistics.median(totals), 2),
+        "first_word_seconds": round(statistics.median(spoken), 2),
+    }
 
 
 def hear(settings):
     speech, voice = Speech(settings), settings.installed_voices()[0]
     size = CLIP_SECONDS * audio.RATE * 2  # 16-bit samples
-    clip = audio.to_pcm(speech.voice(SPOKEN, voice))[:size].ljust(size, b"\0")
+    try:
+        clip = audio.to_pcm(speech.voice(SPOKEN, voice))[:size].ljust(size, b"\0")
+    finally:
+        speech.stop()
     return timed(speech.hear, [clip] * (REPEATS + 1))
 
 
 def speak(settings):
     speech, voice = Speech(settings), settings.installed_voices()[0]
-    return timed(lambda text: speech.voice(text, voice), [SENTENCE] * (REPEATS + 1))
+    try:
+        return timed(lambda text: speech.voice(text, voice), [SENTENCE] * (REPEATS + 1))
+    finally:
+        speech.stop()
 
 
 def wikipedia(settings):
@@ -103,37 +135,46 @@ def notes(settings):
             store.stop()
 
 
-def parts(settings, questions):
-    """(name, is it installed, how to measure it) for every part."""
+def parts(settings):
+    """(name, is it installed, how to measure it) for everything except the models."""
     python = settings.speech_python.is_file()
-    for tier, slot in agent.TIERS.items():
+    yield f"speech to text, {CLIP_SECONDS} s", python, hear
+    yield "text to speech, 1 line", python, speak
+    yield "Wikipedia search", bool(Wiki(settings).file()), wikipedia
+    yield f"search in {NOTES} notes", True, notes
+
+
+def attempt(name, installed, work, show):
+    """What work() returns, or None. A part that fails is named and does not lose the others."""
+    if not installed:
+        show(f"{name:<22}not installed")
+        return None
+    try:
+        return work()
+    except Exception as error:
+        processes.note(f"bench: {name}: {type(error).__name__}: {error}")
+        show(f"{name:<22}failed: {error or type(error).__name__}")
+        return None
+
+
+def measure(settings, questions, ask_aloud, show):
+    """Two more tables. Returns {"hermes": ..., "parts": ...} with the numbers of everything that worked."""
+    talks, results = {}, {}
+    show(f"{'Hermes':<22}{'first':>8}{'1st text':>11}{'answer':>9}{'1st word':>10}")
+    for slot in agent.TIERS.values():
         there = settings.hermes_home.is_dir() and settings.model_path(slot).is_file()
-        yield f"Hermes, {slot}", there, lambda tier=tier: hermes(settings, tier, questions)
-    yield f"speech to text, {CLIP_SECONDS} s", python, lambda: hear(settings)
-    yield "text to speech, 1 line", python, lambda: speak(settings)
-    yield "Wikipedia search", bool(Wiki(settings).file()), lambda: wikipedia(settings)
-    yield f"search in {NOTES} notes", True, lambda: notes(settings)
-
-
-def measure(settings, questions, show):
-    """The numbers of every installed part. One that fails is named and does not lose the others."""
-    show(f"{'Part':<26}{'first':>9}{'typical':>11}")
-    results = {}
-    for name, installed, work in parts(settings, questions[: REPEATS + 1]):
-        if not installed:
-            show(f"{name:<26}not installed")
-            continue
-        try:
-            first, *others = work()
-        except Exception as error:
-            processes.note(f"bench: {name}: {type(error).__name__}: {error}")
-            show(f"{name:<26}failed: {error or type(error).__name__}")
-            continue
-        typical = statistics.median(others)
-        results[name] = {
-            "first_seconds": round(first, 2),
-            "typical_seconds": round(typical, 3),
-            "runs": [round(seconds, 3) for seconds in others],
-        }
-        show(f"{name:<26}{first:>7.1f} s{typical:>9.2f} s")
-    return results
+        ask = functools.partial(hermes, settings, slot, questions[: REPEATS + 1], ask_aloud)
+        if r := attempt(slot, there, ask, show):
+            talks[slot] = r
+            show(
+                f"{slot + ' ' + settings.label(slot):<22}{r['first_answer_seconds']:>6.1f} s"
+                f"{r['first_text_seconds']:>9.2f} s{r['answer_seconds']:>7.1f} s{r['first_word_seconds']:>8.1f} s"
+            )
+    show(f"{'Part':<22}{'first':>8}{'typical':>11}")
+    for name, installed, work in parts(settings):
+        if runs := attempt(name, installed, functools.partial(work, settings), show):
+            first, *others = runs
+            typical = statistics.median(others)
+            results[name] = {"first_seconds": round(first, 2), "typical_seconds": round(typical, 3)}
+            show(f"{name:<22}{first:>6.1f} s{typical:>9.2f} s")
+    return {"hermes": talks, "parts": results}

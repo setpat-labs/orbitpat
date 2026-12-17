@@ -86,10 +86,12 @@ from http.server import BaseHTTPRequestHandler
 from socketserver import TCPServer  # HTTPServer would look up its own name.
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.rfile.read(int(self.headers["Content-Length"] or 0))
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"] or 0)) or b"{}")
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(json.dumps({"choices": [{"message": {"content": "A stand-in answer."}}]}).encode())
+        kind = "delta" if body.get("stream") else "message"
+        reply = json.dumps({"choices": [{kind: {"content": "A stand-in answer."}}]})
+        self.wfile.write((f"data: {reply}\\n\\ndata: [DONE]\\n\\n" if body.get("stream") else reply).encode())
     do_POST = do_GET
 TCPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])), Handler).serve_forever()
 """
