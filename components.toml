@@ -37,10 +37,10 @@ homepage = "https://github.com/ggml-org/llama.cpp"
 licence = "MIT"
 licence_url = "https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE"
 attribution = "Copyright (c) 2023-2026 The ggml authors"
-note = "The same program and version as llama-cpp, built with Vulkan. It is used as soon as it is installed."
-default = false
-cleared = false
-decision = "open"
+note = "The same program and version as llama-cpp, built with Vulkan. Without a usable graphics chip, llama-cpp runs the models."
+default = true
+cleared = true
+decision = "maintainer, 2026-12-17"
 
 [[component.file]]
 url = "https://github.com/ggml-org/llama.cpp/releases/download/b13361/llama-b13361-bin-ubuntu-vulkan-x64.tar.gz"

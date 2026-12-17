@@ -182,6 +182,7 @@ class DownloadTest(unittest.TestCase):
             return {component["id"] for component in install.select(components, *arguments)}
 
         self.assertNotIn("adi-everyday", ids([], [], []))
+        self.assertLessEqual({"llama-cpp", "llama-vulkan"}, ids([], [], []), "the processor build is the fallback")
         self.assertIn("adi-everyday", ids([], ["adi-everyday"], []))
         self.assertEqual(ids(["whisper"], [], []), {"whisper"})
         self.assertNotIn("colibri", ids([], [], ["colibri"]))

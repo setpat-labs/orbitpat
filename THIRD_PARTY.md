@@ -2,7 +2,7 @@
 
 This repository contains none of these files. `install.sh` downloads them from their publishers, at fixed versions, after you agree to each licence. Addresses and checksums are in [components.toml](components.toml).
 
-**Cleared** means a person checked the licence for this use. Decisions were recorded in a licence report dated 2026-12-16, except for the offline Wikipedia, which a maintainer cleared on 2026-12-17. That is a careful reading, not legal advice. The `cleared` value in `components.toml` is what the installer shows.
+**Cleared** means a person checked the licence for this use. Decisions were recorded in a licence report dated 2026-12-16, except for the offline Wikipedia and llama.cpp for Vulkan, which a maintainer cleared on 2026-12-17. That is a careful reading, not legal advice. The `cleared` value in `components.toml` is what the installer shows.
 
 ## Programs
 
@@ -10,13 +10,14 @@ This repository contains none of these files. `install.sh` downloads them from t
 |---|---|---|---|---|
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) `hermes-agent` | commit `3158e07` | [MIT](https://github.com/NousResearch/hermes-agent/blob/3158e0779add50282a6fa69e16e4eb2a26a9a623/LICENSE) | Copyright (c) 2025 Nous Research | Cleared |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-cpp` | b13361 | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE) | Copyright (c) 2023-2026 The ggml authors | Cleared |
-| [llama.cpp for Vulkan](https://github.com/ggml-org/llama.cpp) `llama-vulkan`, optional | b13361 | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE) | Copyright (c) 2023-2026 The ggml authors | Not confirmed yet |
+| [llama.cpp for Vulkan](https://github.com/ggml-org/llama.cpp) `llama-vulkan` | b13361 | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE) | Copyright (c) 2023-2026 The ggml authors | Cleared |
 | [Colibri](https://github.com/JustVugg/colibri) `colibri` | v2.4.0, commit `3f367b9` | [Apache-2.0](https://github.com/JustVugg/colibri/blob/3f367b9bd0b426db1856948c0df94219e1b1a0b7/LICENSE) | Copyright 2026 Vincenzo Fornaro | Cleared |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) `speech-packages` | 2.0.4 | [Apache-2.0](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.4/LICENSE) | The k2-fsa project | Cleared |
 | [NumPy](https://numpy.org) `speech-packages` | 2.5.5 (2.4.6 on Python 3.11) | [BSD-3-Clause](https://github.com/numpy/numpy/blob/v2.5.5/LICENSE.txt) | Copyright (c) 2005-2025, NumPy Developers | Read at the source, not part of the report |
 | [espeak-ng](https://github.com/espeak-ng/espeak-ng) and espeak-ng-data `espeak-ng` | 1.52.0 | [GPL-3.0](https://github.com/espeak-ng/espeak-ng/blob/1.52.0/COPYING) | Jonathan Duddington, Reece H. Dunn and contributors | Cleared |
 
 - **Hermes Agent** is installed by its own installer, which downloads uv, Python, Node.js, FFmpeg and many packages under their own licences. Its licence file adds that the MIT terms do not cover Nous Research's Google OAuth client. Orbitpat does not use it.
+- **llama.cpp for Vulkan** is the same project, version and licence as llama.cpp. Its licence is kept in its folder after installation.
 - **Colibri's** LICENSE, NOTICE and THIRD_PARTY_NOTICES.md are kept in its folder after installation.
 - **espeak-ng** (GPL-3.0) is a separate component. The installer downloads its library and its data after you agree to the licence. Neither is part of this repository, and Orbitpat itself stays under the MIT licence. The build comes from the [espeakng-loader](https://github.com/thewh1teagle/espeakng-loader) package 0.2.4, and its source is at [espeak-ng 1.52.0](https://github.com/espeak-ng/espeak-ng/tree/1.52.0). Orbitpat loads it in a separate process that only produces speech. The licence text is stored next to it.
 - The **Piper** program (GPL-3.0) is not used. sherpa-onnx runs the Piper voices.

@@ -14,7 +14,7 @@
 # Looks up facts in the offline Wikipedia, if one is installed.
 # wikipedia = true                       # ORBITPAT_WIKIPEDIA: true or false
 
-# Model layers on the graphics chip. Needs ./install.sh --with llama-vulkan; 0 uses only the processor.
+# Model layers on the graphics chip, if there is a usable one. 0 uses only the processor.
 # gpu_layers = 99                        # ORBITPAT_GPU_LAYERS: 99 means all of them
 
 # Runs the ask-once models. "auto" uses llama.cpp and falls back to Colibri if that fails.
