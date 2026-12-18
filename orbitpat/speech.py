@@ -16,6 +16,9 @@ from .warm import WarmModel
 HERMES_SAMPLES = ("Our spaceship is called Apollo. What is its name?", "What did we call our spaceship?")
 MOON_SAMPLE = "How many moons orbit the planet Mars?"
 WORKERS = Path(__file__).resolve().parent / "workers"
+# The C library overwrites memory when the recogniser gives it back, so no copy of a recording waits there.
+WIPE = {"MALLOC_PERTURB_": "85"}
+HEAR_SECONDS = 45  # For one recording, from sending it to the text.
 UNLOAD_AFTER = 300  # Seconds without use until the voice or the recogniser leaves memory.
 
 
@@ -37,9 +40,9 @@ class Speech:
         self.speaker.stop()
         self.listener.stop()
 
-    def _command(self, *paths):
+    def _command(self, *paths, environment=None):
         venv = self.config.data_dir / "speech"
-        box = sandbox.command([venv, WORKERS, *paths], threads=self.config.threads)
+        box = sandbox.command([venv, WORKERS, *paths], threads=self.config.threads, environment=environment)
         return [*box, str(venv.resolve() / "bin/python")]
 
     def hear(self, pcm=b""):
@@ -49,12 +52,12 @@ class Speech:
         """
         if pcm and len(pcm) < 9600:
             raise ValueError("recording too short")
-        message = {"audio": base64.b64encode(pcm).decode()}
-        return self.listener.request("whisper", self._hear_command, message, 45)["answer"].strip()
+        reply = self.listener.request("whisper", self._hear_command, {"bytes": len(pcm)}, HEAR_SECONDS, data=pcm)
+        return reply["answer"].strip()
 
     def _hear_command(self):
         whisper, vad = self.config.whisper_dir.resolve(), self.config.vad_model.resolve()
-        return self._command(whisper, vad) + [str(WORKERS / "asr.py"), str(whisper), str(vad)]
+        return self._command(whisper, vad, environment=WIPE) + [str(WORKERS / "asr.py"), str(whisper), str(vad)]
 
     def get_ready(self):
         """Loads the recogniser while the user is still speaking. Returns at once."""
