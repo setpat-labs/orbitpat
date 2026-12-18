@@ -81,7 +81,7 @@ def main():
             if not row["pad"]:
                 times.append(row["seconds"])
                 bad.append(missed > 0)
-        rates = [f"{100 * wrong[name] / total[name]:.1f}" for name in SETS]
+        rates = [f"{100 * wrong[name] / total[name]:.1f}" if total[name] else "" for name in SETS]
         cells = [summary["model"], *rates, f"{100 * sum(bad) / len(bad):.0f}", f"{statistics.median(times):.2f}"]
         cells += [f"{max(times):.2f}", f"{summary['load_seconds']:.1f}", str(summary["peak_mb"])]
         print("| " + " | ".join(cells) + " |")
