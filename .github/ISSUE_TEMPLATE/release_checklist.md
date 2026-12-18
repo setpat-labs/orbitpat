@@ -20,11 +20,11 @@ The commands and the expected results are in [RELEASING.md](https://github.com/s
 - [ ] Installed into its own folder with `./install.sh --no-launcher`; `--version` shows the new version
 - [ ] Each licence was shown, and nothing was downloaded before `yes`
 - [ ] `--check` and `--check-hermes` passed
-- [ ] Start Auto is grey in the Quick tab, and does not start there
+- [ ] A short press of the main button in the Quick tab does not start a conversation
 - [ ] Quick, Everyday and Deep each answered aloud
 - [ ] Hermes remembered the name in a two-turn question
-- [ ] Start Auto answered a question from the live microphone, then listened again
-- [ ] "Stop listening" stopped Auto
+- [ ] Start conversation answered a question from the live microphone, then listened again without hearing itself
+- [ ] "Stop listening" ended the conversation, and "How do I stop a nosebleed?" did not
 - [ ] Nothing was left running after Exit
 - [ ] The test copy is uninstalled
 

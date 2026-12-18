@@ -13,12 +13,11 @@ from .skins import SKINS
 
 TIERS = ("quick", "everyday", "deep")
 BACKENDS = ("auto", "llama", "colibri")
-SETTINGS = (
-    "data_dir", "backend", "threads", "gpu_layers", "voice", "recogniser", "skin", "notes", "vault", "remember",
-    "wikipedia",
-)  # fmt: skip
+SWITCHES = ("notes", "remember", "wikipedia", "push_to_talk")
+SETTINGS = ("data_dir", "backend", "threads", "gpu_layers", "voice", "recogniser", "skin", "vault", *SWITCHES)
 # Speech to text. Parakeet makes fewer mistakes and needs more memory. It is installed on request.
 RECOGNISERS = ("whisper", "parakeet")
+PARAKEET_FILES = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
 # Menu name -> (Piper voice, region). Only installed voices are offered.
 VOICES = {
     "joe": ("en_US-joe-medium", "US"),
@@ -81,6 +80,7 @@ class Config:
     notes: bool = True
     vault: Path = field(default_factory=default_vault)
     remember: bool = True  # keeps lasting facts about the user in a note, without being asked
+    push_to_talk: bool = False  # Hermes waits for the button before each question, instead of a conversation
     skin: str = "orbit"
     file: Path | None = None  # where the window saves the skin; nothing is saved without it
     models: dict = field(default_factory=dict)
@@ -107,8 +107,9 @@ class Config:
         return self.data_dir / "parakeet"
 
     def hearing(self):
-        """(name, folder) of the recogniser in use: the chosen one, or Whisper while that is not installed."""
-        if self.recogniser == "parakeet" and (self.parakeet_dir / "encoder.int8.onnx").is_file():
+        """(name, folder) of the recogniser to start: the chosen one, or Whisper while that is not all there."""
+        files = [self.parakeet_dir / name for name in PARAKEET_FILES]
+        if self.recogniser == "parakeet" and all(file.is_file() and file.stat().st_size for file in files):
             return "parakeet", self.parakeet_dir
         return "whisper", self.whisper_dir
 
@@ -196,8 +197,8 @@ def load(environ=None):
             data[key] = Path(str(data[key])).expanduser()
             if not data[key].is_absolute():
                 raise ConfigError(f"{key} must be an absolute path")
-    for key in ("notes", "remember", "wikipedia"):
-        value = str(data.get(key, True)).lower()
+    for key in SWITCHES:
+        value = str(data.get(key, key != "push_to_talk")).lower()
         if value not in ("true", "false"):
             raise ConfigError(f"{key} must be true or false")
         data[key] = value == "true"

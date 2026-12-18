@@ -203,8 +203,8 @@ licence_url = "https://creativecommons.org/licenses/by/4.0/"
 attribution = "parakeet-tdt-0.6b-v2 by NVIDIA, CC BY 4.0. Converted to ONNX and quantised by the sherpa-onnx project."
 note = "CC BY 4.0 allows commercial use and asks for credit and a note of changes. The original (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) and the converted copy both state it."
 default = false
-cleared = false
-decision = "not yet confirmed"
+cleared = true
+decision = "Ben, 2026-12-18"
 
 [[component.file]]
 url = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114/encoder.int8.onnx"

@@ -26,17 +26,61 @@ Do this before your first question. The test words never reach a model.
 
 ## Talk
 
+Talking with Hermes is a conversation. You press one button, once.
+
+1. On the **Hermes** tab, choose **Start conversation**.
+2. Wait for "Listening", say what you want, and pause. Orbit sends your words without asking first. A turn can be 25 seconds long.
+3. Orbit answers aloud and then listens again by itself. Hermes remembers what you said before, so just go on.
+4. To finish, say "stop", "that's all" or "goodbye", or choose **Stop conversation**. That also ends an answer at once, the text and the voice. If Orbit was still writing, that question and its half answer leave the screen, because they are not remembered, and the model loads again for your next question.
+
+![Orbit is listening in a conversation](guide/conversation.png)
+
+Only a sentence that is nothing but a request to stop ends the conversation: also "can you stop?", "that's enough", "never mind", "I'm done", "be quiet", "good night", "cancel" or "exit". "How do I stop a nosebleed?" is a question like any other.
+
+A lone "Bye" or "Thank you" does nothing: Orbit says it did not catch that and listens again. Speech recognition tends to write these two for noise, and noise must not end your conversation or get an answer. "Goodbye" and "Okay, bye" do end it.
+
+### When Orbit hears a word wrong
+
+Orbit sends what it hears without asking first. If a word is wrong, say what you meant:
+
+- "No, I said coffee." or "I meant coffee."
+- "Not copy, coffee."
+- Or the same sentence again: "No, I said: how do I make coffee?"
+
+Your last turn then becomes the corrected sentence, marked **Corrected**, and Hermes answers that. The wrong sentence and its answer are gone: from the screen, from what Hermes remembers, and from the saved conversation. If Orbit took a fact about you from the wrong sentence, that fact is removed from **About me** too, also when it was still waiting to be saved. Facts from your other sentences stay, also when they say the same.
+
+Orbit only does this when it is sure, because a wrong guess would throw away what you said. The right word must sound like the wrong one, such as "coffee" and "copy" or "Paris" and "Perris", and it must be clear which word you mean. One or two words can be put right at a time. "I meant by train", "I said thanks" and "No, I don't like it" are ordinary turns. So is "I meant cheap" after a question about a chip shop: after "I meant", an everyday word adds to your question. "I said cheap" or "Not chip, cheap" corrects it. When Orbit is not sure, Hermes gets your words as they are, and you can ask again. Only the turn just before can be corrected, and not a note you asked Orbit to save. If you end the conversation before the corrected question has its answer, the earlier question and its answer are back.
+
+A fact that Orbit learned before you closed it the last time is not removed by a correction. Say "Forget that" and the sentence.
+
+![A corrected turn](guide/corrected.png)
+
+**Mic live** or **Mic off**, below Orbit, always says whether the microphone is open. Orbit does not listen while it speaks. Wait until it has finished, then talk.
+
+The conversation goes on when you say nothing, for as long as you like. Listening is cheap: on a Steam Deck, the window and the detector together use about six percent of one of its eight processor threads. It also goes on when something goes wrong once:
+
+- Orbit did not catch your words, or the turn was too long: it says so above the three dots and listens again. Nothing is sent.
+- An answer failed: it says so and listens again. After three failures in a row, the conversation ends.
+
+It ends by itself, with the microphone off, when another window comes to the front, when the microphone changes, disappears or sends no sound for four seconds, when the speakers are muted, and when you close Orbit. With muted speakers, the answer you were waiting for is still written and kept.
+
+**Voice**, in the **Menu**, switches between Joe, Alba and text only. A conversation is spoken, so text only uses push to talk.
+
+### Push to talk
+
+In a noisy room, Orbit cannot tell where your sentence ends. Open the **Menu** and choose **Push to talk**. Orbit remembers this choice.
+
 1. Hold **Hold to talk**, ask your question, and let go. You have 12 seconds.
 2. Read what Orbit heard. Choose **Ask Hermes** to send it, or **Discard**.
-3. To go on, hold **Hold to reply**. Hermes remembers what you said before.
+3. To go on, hold **Hold to reply**.
 
 ![Orbit shows the question before sending it](guide/review.png)
 
-**Voice**, in the **Menu**, switches between Joe, Alba and text only.
+**Quick**, **Everyday** and **Deep** always work this way: one question, one answer.
 
 ### With the buttons
 
-In Desktop Mode, the D-pad moves a frame from button to button. **A** presses the button in the frame, and you can hold it to talk. **B** closes a menu. Without an open menu, B stops Auto or closes the window. On a keyboard these are the arrow keys, Enter and Escape.
+In Desktop Mode, the D-pad moves a frame from button to button. **A** presses the button in the frame: once to start or stop a conversation, or hold it to talk with push to talk. **B** closes a menu. Without an open menu, B ends the conversation, and closes the window when there is none. On a keyboard these are the arrow keys, Enter or Space, and Escape.
 
 ## Go on later
 
@@ -93,7 +137,7 @@ These are typical times on a Steam Deck, from sending the question to having the
 | Everyday tab | 8.4 | 4.5 | 5.3 | 2.0 |
 | Deep tab | 13.8 | 7.6 | 6.9 | 3.1 |
 
-This is the middle of five questions each, also from sending the question. Hermes gains less, because it often answers in a single sentence. Recognising your words takes about half a second before that, and looking something up in Wikipedia can add up to one more. The first question is slower, because the model must load: with Hermes it still takes 15 to 23 seconds.
+This is the middle of five questions each, also from sending the question. Hermes gains less, because it often answers in a single sentence. Recognising your words takes about one second before that, and looking something up in Wikipedia can add up to one more. The first question is slower, because the model must load: with Hermes it still takes 15 to 23 seconds.
 
 If you installed Orbitpat on or before 17 December 2026, get the graphics chip build. In a terminal, go to the folder you cloned and run:
 
@@ -128,20 +172,9 @@ The quiz is small, so a difference of one or two answers means little. The last 
 
 Two shorter tables follow. **Hermes** has the same times for a conversation: `first` is the first question, while the model loads. **Part** has the time to recognise five seconds of speech, to make the voice clip of one sentence, and to search Wikipedia and 500 made-up notes. [Our numbers from a Steam Deck](benchmarks.md) are there to compare.
 
-## Hands-free
-
-1. On the Hermes tab, choose **Start Auto**.
-2. Wait for "Listening", ask your question, and pause. Auto sends your words without asking first.
-3. Orbit answers and then listens again.
-4. Say "Stop listening" to finish, or choose **Stop Auto**. It also ends an answer at once, the text and the voice. If Orbit was still writing, the model loads again for your next question.
-
-Auto also stops after five minutes, after 20 seconds without a question, or when another window comes to the front.
-
-![Auto is listening](guide/hands-free.png)
-
 ## Notes
 
-Hold the button and say "Remember that my locker is number 42", "Take a note: call Ana" or "Note the gate code is 7". Check the words, then choose **Save note**. In hands-free mode Orbit saves without asking.
+Say "Remember that my locker is number 42", "Take a note: call Ana" or "Note the gate code is 7". In a conversation Orbit saves it without asking. With push to talk, check the words, then choose **Save note**.
 
 Later, ask Hermes: "What is the number of my locker?" **Looked at**, below the answer, names the notes that were found for your question. Quick, Everyday and Deep do not use notes, only Wikipedia.
 
@@ -156,9 +189,9 @@ Orbit remembers lasting facts that you tell Hermes about yourself, without being
 - **Undo**, next to it, removes it again. With the D-pad, go left from **Model**. It stays until you talk again.
 - "What do you know about me?" reads the facts to you, together with what you asked Orbit to remember about yourself.
 - "Forget that", right after you said it or right after Orbit remembered it, removes just that.
-- "Forget that I'm vegetarian" removes the fact you name. Say the whole sentence. If Orbit is not sure which one you mean, it asks and removes nothing. Check the words, then choose **Forget it**.
+- "Forget that I'm vegetarian" removes the fact you name. Say the whole sentence. If Orbit is not sure which one you mean, it asks and removes nothing. With push to talk, check the words, then choose **Forget it**.
 
-Only your own words are kept, never an answer or anything from Wikipedia. Questions are skipped, text that Orbit should translate, correct or act out too, and so is whatever a small model takes for small talk. It can be wrong both ways: if a fact is missing, say "Remember that", and if one should not be there, choose **Undo**. Orbit does this only while it has nothing else to do, so answers do not get slower. In hands-free mode it waits until Auto has stopped.
+Only your own words are kept, never an answer or anything from Wikipedia. Questions are skipped, text that Orbit should translate, correct or act out too, and so is whatever a small model takes for small talk. It can be wrong both ways: if a fact is missing, say "Remember that", and if one should not be there, choose **Undo**. Orbit does this only while it has nothing else to do, so answers do not get slower. During a conversation it waits until the conversation has ended.
 
 The facts are in `Orbitpat/About me.md` in your notes folder, one line each with the date. You can edit them there. To switch this off, open the **Menu** and choose **Remember facts about me**. Facts you already have stay until you remove them.
 

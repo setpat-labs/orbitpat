@@ -107,11 +107,11 @@ Measured on 18 December 2026 on the same Steam Deck, with [tools/hearing](../too
 | **Parakeet TDT 0.6B v2** (optional) | 661 | **76 of 600 (13 %)** | 1.9 % | 7.9 % | 2.4 % | 2.0 % | 4.1 % | 0.28 | 2.9 | 1088 |
 | Canary 180M flash | 207 | 102 of 600 (17 %) | 2.4 % | 10.0 % | 4.6 % | 3.1 % | 5.9 % | 0.32 | 1.4 | 458 |
 
-All are 8-bit conversions for sherpa-onnx. Whisper base.en heard "I like my coffee black" correctly in 6 of its 10 clips, and Parakeet in 8. One of the six voices was hard for both.
+All are 8-bit conversions for sherpa-onnx. Whisper base.en heard "I like my coffee black" correctly in 6 of its 10 clips, and Parakeet in 8, or 7 the way Orbit uses it. One of the six voices was hard for both.
 
 **The choice.** Parakeet makes half as many mistakes as Whisper base.en and is faster once it is loaded. It needs 0.7 GB more memory and takes 2.9 seconds to load, which happens while you speak. Whisper small.en is nearly as accurate in quiet, but three times slower than today. Moonshine is very fast and no more accurate than today. Canary is the runner-up: a little less accurate than Parakeet, with much less memory.
 
-Parakeet is optional until its licence is confirmed: `./install.sh --with parakeet`, then `recogniser = "parakeet"` in the settings.
+Parakeet is optional and off until you choose it: `./install.sh --with parakeet`, then `recogniser = "parakeet"` in the settings. Its licence was cleared on 18 December 2026.
 
 The two as Orbit uses them, with 0.3 s of silence in front of every clip and a second try when a text loops:
 
@@ -127,7 +127,7 @@ A clip of five seconds through Orbit's own path, in the sandbox (three runs each
 | Whisper base.en | 1.94 (2.02, 1.94, 1.84) | 1.00 (1.11, 1.00, 0.94) |
 | Parakeet | 3.45 (3.62, 3.42, 3.45) | 0.55 (0.55, 0.55, 0.54) |
 
-Short commands and one long turn, from `extra.txt`: "Stop.", "Goodbye.", "Okay, stop.", "Yes.", "No." and "Cancel that." in five voices, and a turn of 19 to 24 seconds in six. A sixth voice garbles single words for every model and is left out of the commands.
+Short commands and one long turn, from `extra.txt`: "Stop.", "Goodbye.", "Okay, stop.", "Yes.", "No." and "Cancel that." in five voices, and a turn of 19 to 24 seconds in six. A sixth voice, Norman, is left out of the commands for every model: Whisper base.en and Parakeet got none of his six right, Whisper small.en and Canary two each.
 
 | Model | Commands right, of 30 | Long turn: words wrong, of 498 | Long turn, s | Memory in a long turn, MB |
 |---|---|---|---|---|
@@ -141,7 +141,18 @@ Short commands and one long turn, from `extra.txt`: "Stop.", "Goodbye.", "Okay, 
 
 As Orbit uses them, Whisper base.en gets 29 commands right and Parakeet all 30. "Stop listening" is one of the 48 sentences: Whisper base.en, Whisper small.en and Parakeet heard it in every clip.
 
-Not measured: a real person asking questions, the Deck's own microphone, and Parakeet next to the Deep model. Synthetic voices and people reading a book aloud are both easier to understand than someone who simply asks.
+**Memory next to the Deep model.** The Deep model, the voice and the recogniser all loaded, then a short sentence, three turns of 24 seconds, another answer from the Deep model and one more long turn. Of 14.8 GB, 12.6 GB were available before.
+
+| Available memory, GB | Graphics chip, Whisper | Graphics chip, Parakeet | Processor only, Whisper | Processor only, Parakeet |
+|---|---|---|---|---|
+| Deep model and voice loaded | 7.4 | 7.4 | 9.4 | 9.4 |
+| Recogniser loaded | 7.2 | 6.5 | 9.1 | 8.5 |
+| Lowest during the long turns and the answer | 6.7 | 5.9 | 8.7 | 8.0 |
+| The recogniser itself at the end | 0.7 | 1.5 | 0.7 | 1.4 |
+
+The kernel killed nothing in any of the four runs, swap did not grow, and all three processes were still running at the end. A turn of 24 seconds took 4.3 s with Whisper and 2.7 s with Parakeet.
+
+Not measured: a real person asking questions and the Deck's own microphone. Synthetic voices and people reading a book aloud are both easier to understand than someone who simply asks.
 
 ## Before and after
 

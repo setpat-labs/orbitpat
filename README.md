@@ -6,7 +6,7 @@ An offline voice assistant for a Linux handheld, made for Steam Deck. Hold a but
 
 Orbitpat (Orbit on screen) has two ways to answer:
 
-- **Hermes** is an agent, [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research. It remembers the last four exchanges, can run hands-free, and picks a small or large model for each question. It has no tools here: it can talk, but it cannot open files or run commands.
+- **Hermes** is an agent, [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research. It holds a conversation, remembers the last four exchanges, and picks a small or large model for each question. It has no tools here: it can talk, but it cannot open files or run commands.
 - **Ask once** sends one question to one model and forgets it. Quick, Everyday and Deep are three sizes of Qwen3.5. A fourth tab, Creative, appears if you choose a model for it.
 
 Small models make things up. In our own test the smallest one said that Mars has no moons. Check anything that matters.
@@ -38,7 +38,8 @@ This repository contains only Orbitpat's own code. The installer downloads the m
 | `--skip ID` | Leave a component out, for example `--skip qwen-deep` to save 5.7 GB |
 | `--with ID` | Add an optional one, such as `adi-everyday` |
 | `--only ID` | Install just this one |
-| `--no-launcher` | Add no `orbitpat` command and no menu entry |
+| `--no-launcher` | Add no `orbitpat` command, no menu entry and no icon |
+| `--uninstall` | Remove the `orbitpat` command, the menu entry and the icon again |
 | `--accept-licenses` | Agree to all selected licences at once, for use without a terminal |
 
 You can stop and run it again at any time. Finished parts are kept. Keep the cloned folder, because the `orbitpat` command runs from it. After a system update that changes the Python version, run `./install.sh` again.
@@ -55,12 +56,17 @@ Then test it. Neither command needs a microphone:
 Start Orbitpat from the application menu, or with `~/.local/bin/orbitpat`. The [user guide](docs/guide.md) shows each feature with pictures.
 
 1. Choose **Check audio** in the **Menu** the first time, to hear a test sentence and try the microphone.
-2. Hold **Hold to talk**, ask a question, and release.
-3. Your words appear in the conversation. Choose **Ask Hermes** to send them or **Discard** to drop them.
+2. On the **Hermes** tab, choose **Start conversation**. One press is enough: with the D-pad it is **A**, on a keyboard Enter or Space.
+3. Wait for "Listening", speak, and pause. Orbit sends your words without asking first, answers aloud, and listens again by itself. A turn can be 25 seconds long.
+4. Say "stop", "that's all", "never mind" or "goodbye" to end the conversation, or press the button, **B** or Escape. A second press of B or Escape closes the window.
 
-**Start Auto** makes Hermes hands-free. Wait for "Listening", speak, and pause. Auto sends your words without asking first. Say "stop listening" to finish. It also stops after five minutes, after 20 seconds without a question, or when the window loses focus.
+A conversation goes on for as long as you like, also when you say nothing for a while. If Orbit did not catch your words, or an answer fails, it says so on screen and listens again. Three failures in a row end it. It also ends, with the microphone off, when the window loses focus or the microphone changes. **Mic live** or **Mic off** below Orbit always says whether the microphone is open. Orbit does not listen while it speaks, so wait for the end of an answer.
 
-**Model** picks the model Hermes uses. Auto chooses by question, with simple rules on the device. The **Menu** holds the rest: the voice, the skin, full screen and **Clear chat**. The voices are Joe (US) and Alba (UK), or choose text only. Escape stops Auto, or closes the window. Orbitpat understands and speaks English only.
+If Orbit hears a word wrong, say "No, I said coffee" or "Not copy, coffee". Your last turn becomes the corrected sentence and Hermes answers that. The wrong sentence is forgotten, with any fact Orbit took from it.
+
+In a noisy room, choose **Push to talk** in the **Menu**. Then you hold **Hold to talk** for each question, check your words, and choose **Ask Hermes** to send them or **Discard** to drop them. Orbit remembers this choice. **Quick**, **Everyday** and **Deep** always work this way: one question, one answer.
+
+**Model** picks the model Hermes uses. Auto chooses by question, with simple rules on the device. The **Menu** holds the rest: the voice, the skin, push to talk, full screen and **Clear chat**. The voices are Joe (US) and Alba (UK), or choose text only. A conversation needs a voice, so text only uses push to talk. Orbitpat understands and speaks English only.
 
 **Skin**, in the **Menu**, changes the look at once and remembers it in the config file. High contrast also has larger text.
 
@@ -102,13 +108,13 @@ ORBITPAT_VOICE=alba ORBITPAT_THREADS=6 ~/.local/bin/orbitpat
 
 ### Hearing
 
-Orbit turns your speech into text with Whisper base.en. A larger model, Parakeet, made half as many mistakes in our test on a Steam Deck: 13 of 100 sentences had a mistake, against 27 with Whisper. A short sentence took 0.3 seconds, against 0.4. It needs a download of 661 MB and about 1.1 GB of memory while it is loaded, against 0.4 GB. It is optional until its licence is confirmed for this project:
+Orbit turns your speech into text with Whisper base.en. A larger model, Parakeet, made half as many mistakes in our test on a Steam Deck: 13 of 100 sentences had a mistake, against 27 with Whisper. A short sentence took 0.3 seconds, against 0.4. It needs a download of 661 MB and about 1.1 GB of memory while it is loaded, 1.5 GB after a long turn, against 0.4 and 0.7 GB. It is optional and off until you choose it:
 
 ```sh
 ./install.sh --with parakeet
 ```
 
-Then set `recogniser = "parakeet"` in `config.toml`, above any `[models]` or `[labels]` table, or start with `ORBITPAT_RECOGNISER=parakeet`. Without the files, Orbit goes on with Whisper. [docs/benchmarks.md](docs/benchmarks.md#how-well-it-hears) has the test and all seven models.
+Then set `recogniser = "parakeet"` in `config.toml`, above any `[models]` or `[labels]` table, or start with `ORBITPAT_RECOGNISER=parakeet`. The **Menu** shows which one Orbit hears with. If Parakeet is not completely installed or cannot load, Orbit goes on with Whisper and says so there. [docs/benchmarks.md](docs/benchmarks.md#how-well-it-hears) has the test and all seven models.
 
 ### Notes
 
@@ -197,9 +203,11 @@ Three things to know:
 ## Remove
 
 ```sh
+./install.sh --uninstall
 rm -rf ~/.local/share/orbitpat ~/.config/orbitpat
-rm ~/.local/bin/orbitpat ~/.local/share/applications/orbitpat.desktop
 ```
+
+The first line removes the `orbitpat` command, the menu entry and the icon. The second deletes the models and your settings. Your notes stay in `~/Documents/Orbitpat Vault`.
 
 ## Third-party parts
 
@@ -213,7 +221,7 @@ None of these are in this repository. [THIRD_PARTY.md](THIRD_PARTY.md) has the f
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) | Runs the models | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE) |
 | [Colibri](https://github.com/JustVugg/colibri) | Fallback for the ask-once models | [Apache-2.0](https://github.com/JustVugg/colibri/blob/3f367b9bd0b426db1856948c0df94219e1b1a0b7/LICENSE) |
 | [Whisper base.en](https://github.com/openai/whisper) | Speech to text | [MIT](https://github.com/openai/whisper/blob/main/LICENSE) |
-| [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA (optional, not confirmed yet) | Speech to text with fewer mistakes | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA (optional) | Speech to text with fewer mistakes | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Silero VAD](https://github.com/snakers4/silero-vad) | Finds speech and pauses | [MIT](https://github.com/snakers4/silero-vad/blob/master/LICENSE) |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and [NumPy](https://numpy.org) | Run the speech models | [Apache-2.0](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.4/LICENSE), [BSD-3-Clause](https://github.com/numpy/numpy/blob/v2.5.5/LICENSE.txt) |
 | [espeak-ng](https://github.com/espeak-ng/espeak-ng) | Text to phonemes | [GPL-3.0](https://github.com/espeak-ng/espeak-ng/blob/1.52.0/COPYING) |

@@ -1,5 +1,6 @@
 """The real window on a virtual screen, with stand-ins for the models and the sound system."""
 
+import dataclasses
 import gc
 import os
 import signal
@@ -11,11 +12,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import SCREEN_NAME, audio, config, context, processes, ui
+from orbitpat import APP_NAME, SCREEN_NAME, audio, config, context, processes, ui
 from orbitpat.config import Config
+from orbitpat.notes import facts
 from orbitpat.skins import SKINS
 
-from .fakes import clip, fake_paplay
+from .fakes import clip, fake_mic, fake_paplay
 
 TURNS = (
     ("fast", "What is the capital of China?"),
@@ -138,10 +140,13 @@ class WindowTest(unittest.TestCase):
     def close_windows(self):
         while self.windows:
             self.windows.pop().close()
+        gc.collect()  # Here, and not whenever a thread of the next window happens to do it. See forget_window().
 
     def reopen(self):
         """Closes the window and starts it again with the same data folder."""
-        config = self.app.config
+        self.reopen_with(self.app.config)
+
+    def reopen_with(self, config):
         self.close_windows()
         self.open(config)
 
@@ -308,7 +313,7 @@ class WindowTest(unittest.TestCase):
 
     def test_hands_free_turn_and_spoken_stop(self):
         app = self.app
-        app.auto, app.auto_started = True, time.monotonic()
+        app.auto = True
         app.set_policy("deep")
         self.assertEqual(app.policy, "auto")
         app.auto_event("heard", "What is the capital of China?")
@@ -327,16 +332,455 @@ class WindowTest(unittest.TestCase):
         self.wait_for(lambda: app.state == "error", "the marker")
         self.assertFalse(app.history or app.response)
 
-    def test_start_auto_explains_hermes(self):
+    def converse(self, *heard):
+        """With a voice, a stand-in microphone that says something in every turn, and what Orbit makes of it."""
+        app, heard = self.app, iter(heard)
+        self.sounds, self.mic = fake_paplay(self, self.data), fake_mic(self, self.data, app)
+        self.mic("speech")
+
+        def hear(pcm):
+            words = next(heard, None)
+            if words is None:
+                self.mic("silence")  # Nothing more to say, so Orbit goes on listening.
+            return words or ""
+
+        app.speech, app.speech_engine.hear = True, hear
+        app.speech_engine.voice = lambda text, name: clip(text.encode()) if text else b""
+        gap = mock.patch.object(ui.hands_free, "GAP_MS", 5)
+        gap.start()
+        self.addCleanup(gap.stop)
+        app.refresh()
+
+    def button(self):
+        return self.app.cv.itemcget(self.app.left.title, "text")
+
+    def press(self, key="Return"):
+        self.app.root.event_generate(f"<{key}>")
+        self.app.root.event_generate(f"<KeyRelease-{key}>")
+        self.wait_for(lambda: not self.app.held, "the end of the key press")  # Sooner, it counts as a held key.
+
+    def listening(self, note="I’m listening."):
+        """Waits until the microphone is open, and checks that the screen says so."""
         app = self.app
+        self.wait_for(lambda: app.state == "recording" and app.view[0].startswith(note), f"listening: {note}")
+        self.assertEqual((app.auto, self.text("hint"), self.button()), (True, "Mic live", "Stop conversation"))
+        self.assertIsNone(app.mic.poll(), "the recorder runs")
+
+    def mic_is_off(self, title):
+        """The conversation has ended: the screen says so, and neither the recorder nor anything else still runs."""
+        app = self.app
+        self.assertEqual((app.auto, app.state, app.view[0]), (False, "idle", title))
+        self.assertEqual((self.text("hint"), self.button()), ("Mic idle", "Start conversation"))
+        self.assertIn("mic is off", app.view[1].lower() + " the mic is off" * (title == "Check the microphone"))
+        self.wait_for(lambda: not [p for p in processes.children if p.poll() is None], "the end of every program")
+        self.assertIsNotNone(app.mic.poll())
+
+    def test_one_press_starts_a_conversation_that_goes_on_by_itself(self):
+        app = self.app
+        self.converse("What is the capital of China?", "How do I stop a nosebleed?", "And of France?", "Okay, stop.")
+        self.assertEqual((self.button(), self.text("hint")), ("Start conversation", "Mic idle"))
+        self.press()
+        self.wait_for(lambda: not app.auto and len(self.asked) == 3, "the end of the conversation")
+        self.assertEqual([words for words, _, _ in self.asked][1], "How do I stop a nosebleed?")
+        self.assertEqual(len(app.history), 6, "every turn was sent without a confirm step, and remembered")
+        self.assertEqual(sorted(self.sounds()), [f"Synthetic turn {i}".encode() for i in (1, 2, 3)])
+        self.mic_is_off("Conversation ended")
+        self.press()
+        self.listening()
+        self.press("space")
+        self.mic_is_off("Conversation ended")
+
+    def test_escape_ends_the_conversation_before_it_closes_the_window(self):
+        app, closed = self.app, []
+        self.converse()
+        app.close, close = lambda: closed.append(True), app.close
+        self.addCleanup(setattr, app, "close", close)
+        self.press()
+        self.listening()
+        self.press("Escape")
+        self.assertFalse(closed)
+        self.mic_is_off("Conversation ended")
+        self.press("Escape")
+        self.assertTrue(closed)
+
+    def test_a_conversation_goes_on_after_silence_and_after_turns_that_come_to_nothing(self):
+        app, checks = self.app, []
+        self.converse("", "[BLANK_AUDIO]", "word " * 120, "What is the capital of China?")
+        app.mic_status = lambda: checks.append(1) or ("microphone", "")
+        self.mic("silence")
+        with mock.patch.object(ui.hands_free, "CHECK_SECONDS", 0.01):
+            self.press()
+            self.listening()
+            self.wait_for(lambda: len(checks) > 20, "a long silence")
+        self.listening()
+        for note in ("I didn’t catch that", "I didn’t catch that", "That was too long"):
+            self.mic("speech")
+            self.wait_for(lambda: app.state == "hearing", "the turn")
+            self.listening(note)
+        self.assertEqual(self.asked, [], "nothing was sent")
+        with mock.patch.object(ui.hands_free, "TURN_SECONDS", 0):
+            self.mic("noise")
+            self.listening("That was longer than 0 seconds")
+            self.mic("speech")
+        self.wait_for(lambda: self.asked and app.state == "recording", "the answer")
+        self.listening()
+        self.assertEqual(app.history[0]["content"], "What is the capital of China?")
+
+    def test_one_failed_answer_is_shown_and_three_in_a_row_end_the_conversation(self):
+        app, answers = self.app, [RuntimeError("no model"), "Beijing.", *[RuntimeError("no model")] * 3]
+        self.converse(*["What is the capital of China?"] * 5)
+
+        def reply(words, history, tier, on_part=None):
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        app.hermes_reply = reply
+        self.press()
+        self.listening("That answer failed. Try again.")
+        self.wait_for(lambda: app.history, "the answer")
+        self.wait_for(lambda: app.failures == 2, "two more failures")
+        self.assertTrue(app.auto, "the good answer in between counts")
+        self.wait_for(lambda: not app.auto, "the third failure in a row")
+        self.assertEqual((answers, len(app.history)), ([], 2))
+        self.mic_is_off("Conversation ended")
+        self.assertIn("Three tries in a row failed", app.view[1])
+
+    def test_the_microphone_is_really_off_when_a_conversation_must_end(self):
+        app = self.app
+        self.converse()
+
+        def new_device():
+            app.mic_status = lambda: ("headset", "")
+
+        def no_device():
+            app.mic_status = lambda: (None, "Select a microphone in Audio Settings.")
+
+        ends = (
+            (app.on_blur, "Conversation paused"),
+            (new_device, "Check audio"),
+            (no_device, "Check audio"),
+            (lambda: self.mic("gone"), "Check audio"),
+            (lambda: self.mic("stalled"), "Check the microphone"),
+        )
+        for i, (trouble, title) in enumerate(ends):
+            quick = mock.patch.multiple(ui.hands_free, CHECK_SECONDS=0.01, STALLED=0.4)
+            with self.subTest(title=title, case=i), quick:
+                self.mic("silence")
+                app.mic_status = lambda: ("microphone", "")
+                self.press()
+                self.listening()
+                trouble()
+                self.wait_for(lambda: not app.auto, "the end")
+                self.mic_is_off(title)
+        no_device()
+        self.press()
+        self.mic_is_off("Check the microphone")
+        app.mic_status = lambda: ("microphone", "")
+        self.mic("silence")
+        self.press()
+        self.listening()
+        recorder = app.mic
+        self.close_windows()
+        self.assertIsNotNone(recorder.wait(10), "closing the window ends the recorder")
+        self.assertFalse([p for p in processes.children if p.poll() is None])
+
+    def test_a_spoken_correction_replaces_the_misheard_turn(self):
+        app = self.app
+        self.ask("My dog is called Biscuit.")
+        self.converse("How do I make copy?", "No, I said coffee.", "No, I don't like it.")
+        self.press()
+        self.wait_for(lambda: len(self.asked) == 3, "the corrected question")
+        self.wait_for(lambda: "Corrected" in self.shown(), "the mark on the corrected turn")
+        self.wait_for(lambda: len(self.asked) == 4 and app.state == "recording", "the last answer")
+        said = ["My dog is called Biscuit.", "How do I make coffee?", "No, I don't like it."]
+        self.assertEqual([turn.words for turn in app.turns], said)
+        self.assertEqual([turn.words for turn in app.transcript.turns], said)
+        self.assertEqual([words for words, _, _ in self.asked[1:]], ["How do I make copy?", *said[1:]])
+        for _, before, _ in self.asked[2:]:
+            self.assertNotIn("copy", str(before), "Hermes no longer gets the wrong sentence or its answer")
+            self.assertNotIn("Synthetic turn 2", str(before))
+            self.assertNotIn("I said coffee", str(before))
+        saved = (self.data / "conversation.json").read_text()
+        self.assertNotIn("copy", saved + " ".join(self.shown()) + " ".join(app.transcript.summary))
+        self.assertNotIn("I said coffee", saved + " ".join(self.shown()))
+        self.assertIn("How do I make coffee?", saved)
+        self.assertNotIn("Corrected", self.shown(), "only until the next turn")
+
+    def facts_in_a_note(self, *lines):
+        """A stand-in for the note about the user, and a model that keeps every statement."""
+        app, lines = self.app, list(lines)
+
+        def learn(found):
+            new = [f"2026-12-17: {fact}" for fact in found if fact not in map(facts.bare, lines)]
+            lines.extend(new)
+            return new
+
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda statements, stop: (statements, len(statements))
+        app.notes.unknown = lambda statements: [fact for fact in statements if fact not in map(facts.bare, lines)]
+        app.notes.learn, app.notes.facts = learn, lambda: list(lines)
+        app.notes.unlearn = lambda gone: [lines.remove(line) for line in gone]
+        idle = mock.patch("orbitpat.ui.remember.IDLE_MS", 10)
+        idle.start()
+        self.addCleanup(idle.stop)
+        return lines
+
+    def test_a_correction_drops_a_fact_that_still_waits(self):
+        app = self.app
+        lines = self.facts_in_a_note("2026-12-01: I have a cat")
+        self.converse("I live in Ghent.", "My name is Anna and I have a cat.", "No, I said Ana.")
+        self.press()
+        self.wait_for(lambda: len(self.asked) == 3 and app.state == "recording", "the corrected turn")
+        self.assertEqual(app.turns[-1].words, "My name is Ana and I have a cat.")
+        self.assertEqual(app.waiting, ["I live in Ghent", "I have a cat", "My name is Ana"])
+        self.assertEqual(len(lines), 1, "nothing is learned during a conversation")
+        app.stop_auto()
+        self.wait_for(lambda: len(lines) == 3, "the facts")
+        self.assertEqual(
+            lines, ["2026-12-01: I have a cat", "2026-12-17: I live in Ghent", "2026-12-17: My name is Ana"]
+        )
+
+    def test_a_correction_removes_a_learned_fact_and_no_other(self):
+        app = self.app
+        lines = self.facts_in_a_note("2026-12-01: I have a cat")
+        self.ask("I like tea.")
+        self.wait_for(lambda: len(lines) == 2, "the first fact")
+        self.ask("I have a dog called Rex.")
+        self.wait_for(lambda: len(lines) == 3, "the second fact")
+        self.ask("What is the capital of China?")
+        self.ask("I meant Max.")
+        self.assertEqual(app.turns[-1].words, "I meant Max.", "only the turn just before can be corrected")
+        self.ask("I like tea and I have a cat and my sister lives in Perris.")
+        self.wait_for(lambda: len(lines) == 4, "the misheard fact")
+        self.assertEqual(lines[3], "2026-12-17: My sister lives in Perris")
+        self.ask("No, I meant Paris.")
+        self.assertEqual(app.turns[-1].words, "I like tea and I have a cat and my sister lives in Paris.")
+        self.wait_for(lambda: app.remembered == ["2026-12-17: My sister lives in Paris"], "the right fact")
+        expected = ["I have a cat", "I like tea", "I have a dog called Rex", "My sister lives in Paris"]
+        self.assertEqual(list(map(facts.bare, lines)), expected, "what other turns said stays, and what was there")
+        self.assertEqual(lines[0], "2026-12-01: I have a cat")
+        self.assertEqual(self.text("memory_line"), "Remembered: My sister lives in Paris")
+
+    def learn_paris(self):
+        """A fact from a turn that was heard right."""
+        lines = self.facts_in_a_note("2026-12-01: I have a cat")
+        self.ask("My sister lives in Paris.")
+        self.wait_for(lambda: len(lines) == 2, "the fact")
+        return lines
+
+    def mishear_paris(self, lines):
+        """Later "Perris" is heard as "Paris" and corrected. The old fact was caused by another turn, and stays."""
+        app = self.app
+        self.assertNotIn("My sister lives in Paris.", [turn.words for turn in app.turns], "it has left the screen")
+        self.ask("My sister lives in Paris.")
+        self.ask("No, I said Perris.")
+        self.assertEqual(app.turns[-1].words, "My sister lives in Perris.")
+        self.wait_for(lambda: app.remembered == ["2026-12-17: My sister lives in Perris"], "the right fact")
+        self.wait_for(lambda: app.events.empty() and "learn" not in app.timers, "everything else")
+        expected = ["I have a cat", "My sister lives in Paris", "My sister lives in Perris"]
+        self.assertEqual(list(map(facts.bare, lines)), expected)
+
+    def test_a_correction_keeps_a_fact_from_a_turn_before_clear_chat(self):
+        lines = self.learn_paris()
+        self.choose("Clear chat")
+        self.mishear_paris(lines)
+
+    def test_a_correction_keeps_a_fact_from_a_turn_that_was_summed_up(self):
+        app = self.app
+        lines = self.learn_paris()
+        app.summariser.ready = lambda: True
+        app.summariser.ask = lambda turn, stopped: f"The user said: {turn.words}"
+        for i in range(9):
+            self.ask(f"Thing {i}")
+        with mock.patch.object(ui.recap, "QUIET", 1):
+            app.show("done", "Hermes", "")
+            self.wait_for(lambda: len(app.transcript.turns) == 4, "the summary")
+        app.set_mode("quick")
+        app.set_mode("hermes")
+        self.assertEqual(len(app.turns), 4, "the screen is built again from what is kept word for word")
+        self.mishear_paris(lines)
+
+    def test_a_correction_keeps_a_fact_from_more_than_thirty_turns_ago(self):
+        lines = self.learn_paris()
+        for i in range(31):
+            self.ask(f"Thing {i}")
+        self.assertEqual(len(self.app.turns), 30)
+        self.mishear_paris(lines)
+
+    def test_a_correction_after_undo_takes_the_fact_back_again(self):
+        app = self.app
+        lines = self.learn_paris()
+        self.wait_for(lambda: app.remembered, "Undo")
+        app.undo()
+        self.wait_for(lambda: len(lines) == 1, "the removal")
+        self.ask("My sister lives in Paris.")
+        self.wait_for(lambda: len(lines) == 2, "the fact again")
+        self.ask("No, I said Perris.")
+        self.wait_for(lambda: app.remembered == ["2026-12-17: My sister lives in Perris"], "the right fact")
+        self.assertEqual(list(map(facts.bare, lines)), ["I have a cat", "My sister lives in Perris"])
+
+    def test_words_that_cannot_be_understood_as_a_correction_are_an_ordinary_turn(self):
+        app = self.app
+        self.converse("How do I make copy?", "No, I said - coffee.", "And tea?")
+        with mock.patch.object(ui.recap, "corrected", side_effect=IndexError("whatever it may be")):
+            self.press()
+            self.wait_for(lambda: len(self.asked) == 3 and app.state == "recording", "three answers")
+        said = ["How do I make copy?", "No, I said - coffee.", "And tea?"]
+        self.assertEqual(([turn.words for turn in app.turns], app.auto), (said, True), "the window goes on")
+
+    def test_a_dash_in_a_correction_is_no_word(self):
+        app = self.app
+        self.converse("How do I make copy?", "No, I said - coffee.")
+        self.press()
+        self.wait_for(lambda: len(self.asked) == 2 and app.state == "recording", "the corrected answer")
+        self.assertEqual([turn.words for turn in app.turns], ["How do I make coffee?"])
+
+    def test_a_correction_whose_answer_fails_keeps_the_facts_of_its_turn(self):
+        app = self.app
+        lines = self.facts_in_a_note("2026-12-01: I have a cat")
+        self.ask("I live in Paris and I like copy.")
+        self.wait_for(lambda: len(lines) == 3, "both facts")
+        reply, app.hermes_reply = app.hermes_reply, mock.Mock(side_effect=RuntimeError("no model"))
+        self.review("No, I said coffee.")
+        app.ask()
+        self.wait_for(lambda: app.state == "error", "the failed answer")
+        self.assertEqual(app.turns[-1].words, "I live in Paris and I like coffee.")
+        self.wait_for(lambda: len(lines) == 2 and app.events.empty(), "the wrong fact to go")
+        app.hermes_reply = reply
+        self.ask("What is the capital of China?")
+        self.ask("I live in Paris.")
+        self.ask("No, I said Perris.")
+        self.wait_for(lambda: app.remembered == ["2026-12-17: I live in Perris"], "the new fact")
+        self.wait_for(lambda: app.events.empty() and "learn" not in app.timers, "everything else")
+        self.assertEqual(list(map(facts.bare, lines)), ["I have a cat", "I live in Paris", "I live in Perris"])
+
+    def test_a_corrected_question_that_is_cut_off_brings_back_the_earlier_one(self):
+        app, gate = self.app, threading.Event()
+        self.addCleanup(gate.set)
+        self.converse("How do I make copy?", "No, I said coffee.")
+        answers = iter(("Use a copier.", gate))
+
+        def reply(words, history, tier, on_part):
+            answer = next(answers)
+            if answer is gate:
+                on_part("Gri")
+                gate.wait(20)
+            return "Grind the beans." if answer is gate else answer
+
+        app.hermes_reply = reply
+        self.press()
+        self.wait_for(lambda: app.turns and app.turns[-1].answer == "Gri", "the first letters")
+        self.assertEqual([turn.words for turn in app.turns], ["How do I make coffee?"])
+        self.press("Escape")
+        self.assertEqual([(turn.words, turn.answer) for turn in app.turns], [("How do I make copy?", "Use a copier.")])
+        self.assertEqual(app.transcript.turns, app.turns, "the screen and the saved conversation agree")
+        self.assertIn("How do I make copy?", (self.data / "conversation.json").read_text())
+        self.mic_is_off("Conversation ended")
+
+    def test_noise_that_is_heard_as_bye_or_thank_you_changes_nothing(self):
+        app = self.app
+        self.converse("Bye.", "Thank you.", "Okay, bye.")
+        notes, listen_next = [], app.listen_next
+        app.listen_next = lambda *note: notes.append(note) or listen_next(*note)
+        self.press()
+        self.wait_for(lambda: not app.auto, "the real goodbye")
+        self.assertEqual(self.asked, [], "nothing went to Hermes")
+        self.assertEqual([note[0][:19] for note in notes[1:]], ["I didn’t catch that"] * 2, "it went on listening")
+        self.mic_is_off("Conversation ended")
+
+    def test_a_voice_that_fails_while_orbit_speaks_counts_once(self):
+        app, heard = self.app, []
+        self.converse("Tell me about numbers.", "Go on.")
+        app.hermes_reply = lambda words, history, tier, on_part=None: "One. Two. Three."
+
+        def voice(text, name):
+            if text.startswith("Two"):
+                raise RuntimeError("no voice")
+            return clip(text.encode()) if text else b""
+
+        app.speech_engine.voice, listen_next = voice, app.listen_next
+        app.listen_next = lambda *note: heard.append(app.failures) or listen_next(*note)
+        self.press()
+        self.wait_for(lambda: len(heard) == 3 and app.state == "recording", "two answers without a voice")
+        self.assertEqual(heard, [0, 1, 2], "one failure for each answer, and one new turn after each")
+        self.assertEqual((app.auto, len(app.history)), (True, 4))
+
+    def test_an_answer_that_is_cut_off_does_not_stay_on_screen(self):
+        app, gate = self.app, threading.Event()
+        self.addCleanup(gate.set)
+        self.ask("My dog is called Biscuit.")
+        self.converse("What is the capital of China?")
+
+        def reply(words, history, tier, on_part):
+            on_part("Bei")
+            gate.wait(20)
+            return "Beijing."
+
+        app.hermes_reply = reply
+        self.press()
+        self.wait_for(lambda: app.turns[-1].answer == "Bei", "the first letters")
+        self.press("Escape")
+        self.assertEqual([turn.words for turn in app.turns], ["My dog is called Biscuit."], "as it is remembered")
+        self.assertNotIn("Bei", self.shown())
+        self.mic_is_off("Conversation ended")
+
+    def test_muted_speakers_end_a_conversation_but_keep_the_answer(self):
+        app = self.app
+        self.converse("What is the capital of China?")
+        app.hermes.process = model = processes.start(["sleep", "60"], stdin=sp.PIPE, stdout=sp.PIPE)
+        self.addCleanup(model.kill)
+
+        def reply(words, history, tier, on_part=None):
+            app.muted = lambda: True  # While Hermes writes.
+            return "Beijing. It is in the north."
+
+        app.hermes_reply = reply
+        self.press()
+        self.wait_for(lambda: not app.auto, "the end")
+        self.assertEqual((app.view[0], app.history[-1]["content"]), ("Speakers muted", "Beijing. It is in the north."))
+        self.assertEqual((self.sounds(), self.shown()[-3]), ([], "Beijing. It is in the north."))
+        self.assertIsNone(model.poll(), "the model stays loaded")
+
+    def test_the_menu_says_which_recogniser_hears(self):
+        self.assertEqual(self.choose("Hears with: Whisper base.en"), "disabled", "it tells, it is no button")
+        self.reopen_with(dataclasses.replace(self.app.config, recogniser="parakeet"))
+        self.choose("Hears with: Whisper base.en (Parakeet is not installed)")
+        self.app.speech_engine.misses = 2
+        self.choose("Hears with: Whisper base.en (Parakeet did not load)")
+        for name in config.PARAKEET_FILES:
+            (self.data / "parakeet").mkdir(exist_ok=True)
+            (self.data / "parakeet" / name).write_text("model")
+        self.app.speech_engine.misses = 0
+        self.choose("Hears with: Parakeet")
+
+    def test_push_to_talk_is_a_saved_choice_and_the_other_tabs_keep_it(self):
+        app = self.app
+        self.converse()
         app.set_mode("deep")
-        self.assertIn("no memory", self.text("badge"))
-        self.assertTrue(app.auto_button.disabled)
+        self.assertEqual(self.button(), "Hold to talk")
         app.toggle_auto()
         self.assertFalse(app.auto)
-        self.assertEqual(app.view[0], "Start Auto needs Hermes")
         app.set_mode("hermes")
-        self.assertFalse(app.auto_button.disabled)
+        self.assertEqual(self.button(), "Start conversation")
+        self.choose("Text only", "voice_menu")
+        self.assertEqual(self.button(), "Hold to talk", "a conversation is spoken")
+        self.choose("Joe", "voice_menu")
+        file = self.data / "config.toml"
+        self.reopen_with(Config(data_dir=self.data, vault=self.data / "vault", file=file))
+        app = self.app
+        self.converse("What is the capital of China?")
+        self.choose("Push to talk")
+        self.assertEqual((self.button(), file.read_text()), ("Hold to talk", "push_to_talk = true\n"))
+        app.left.action()
+        self.wait_for(lambda: app.state == "recording", "the microphone")
+        time.sleep(0.2)
+        app.release()
+        self.wait_for(lambda: app.state == "review", "the words to check")
+        self.assertFalse(app.auto)
+        self.choose("Push to talk")
+        self.assertEqual((self.button(), file.read_text()), ("Ask Hermes", "push_to_talk = false\n"))
 
     def test_creative_is_optional_and_tabs_fit(self):
         self.assertNotIn("creative", self.app.tabs)
@@ -410,10 +854,10 @@ class WindowTest(unittest.TestCase):
         app.ask()
         self.wait_for(lambda: app.state == "error", "the failure")
         self.assertEqual(app.view[0], "The note was not saved")
-        app.auto, app.auto_started = True, time.monotonic()
-        app.auto_event("heard", "Remember that my locker is 44")
-        self.wait_for(lambda: not app.auto, "the end of Auto")
-        self.assertEqual(app.view[0], "The note was not saved")
+        self.converse("Remember that my locker is 44")
+        self.press()
+        self.listening("The note was not saved. Try again.")
+        app.stop_auto()
         app.toggle_notes()
         self.ask("Remember that my locker is 45")
         self.assertEqual(self.asked[-1][0], "Remember that my locker is 45", "with notes off, Hermes gets the words")
@@ -597,6 +1041,10 @@ class WindowTest(unittest.TestCase):
     def test_name_is_on_screen(self):
         self.assertTrue(self.app.root.title().startswith(SCREEN_NAME))
 
+    def test_window_has_the_icon_and_the_class_of_the_menu_entry(self):
+        self.assertEqual(self.app.root.winfo_class(), APP_NAME)
+        self.assertEqual([icon.width() for icon in self.app.icons], [256, 48])
+
     def stream(self, *pieces, gate=None):
         """Hermes writes the first piece, and each other one after a call to the function this returns."""
         app, more, self.said = self.app, threading.Semaphore(0), []
@@ -650,7 +1098,7 @@ class WindowTest(unittest.TestCase):
 
     def test_stopping_ends_the_writing_and_the_speaking(self):
         app = self.app
-        app.auto, app.auto_started = True, time.monotonic()
+        app.auto = True
         self.stream("One. Two. T", "hree. Four.")
         app.hermes.process = model = processes.start(["sleep", "60"], stdin=sp.PIPE, stdout=sp.PIPE)
         self.wait_for(lambda: len(app.clips) == 2 and self.sound(), "the first sentences")
@@ -670,7 +1118,7 @@ class WindowTest(unittest.TestCase):
 
     def test_stopping_after_the_last_word_keeps_the_model(self):
         app = self.app
-        app.auto, app.auto_started = True, time.monotonic()
+        app.auto = True
         self.stream("One. Two.")
         app.hermes.process = model = processes.start(["sleep", "60"], stdin=sp.PIPE, stdout=sp.PIPE)
         self.addCleanup(model.kill)
@@ -780,7 +1228,7 @@ class WindowTest(unittest.TestCase):
         self.assertIn("Question: Tell me about Mars", app.ask_question)
         self.assertEqual(self.credit(), credit)
         app.set_mode("hermes")
-        app.auto, app.auto_started = True, time.monotonic()
+        app.auto = True
         app.auto_event("heard", "How many moons does Mars have?")
         self.wait_for(lambda: app.state == "done", "the hands-free reply")
         self.assertEqual(self.credit(), credit, "hands-free answers are credited too")

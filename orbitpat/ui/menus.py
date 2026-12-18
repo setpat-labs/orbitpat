@@ -85,10 +85,13 @@ class Menus:
         voice = self.voice_name.title() if self.speech else "Text only"
         self._entry("cascade", menu, f"Voice: {voice}", menu=self.voice_menu)
         self._entry("cascade", menu, f"Skin: {self.cv.skin.title}", menu=self.skin_menu)
+        self._entry("command", menu, f"Hears with: {self.speech_engine.hears_with()}", state="disabled")
         chat_only = "disabled" if self.checking else "normal"
         able = "normal" if self.notes.on else "disabled"
         title = "Remember facts about me"
         self._entry("command", menu, title, self.learning(), command=self.toggle_learning, state=able)
+        # For noisy rooms. A conversation needs a voice, so text only has push to talk anyway.
+        self._entry("command", menu, "Push to talk", self.push_to_talk or not self.speech, command=self.toggle_push)
         self._entry("command", menu, "Check audio", command=self.audio_check, state=chat_only)
         window = "Leave full screen" if self.root.attributes("-fullscreen") else "Full screen"
         self._entry("command", menu, window, command=self.toggle_fullscreen)
@@ -127,10 +130,21 @@ class Menus:
         self.learns = not self.learns
         if not self.learns:
             self.leave_memory()
+        self.keep("remember", self.learns)
+
+    def toggle_push(self):
+        """Hold the button for each question, as in the other tabs, instead of a conversation."""
+        if self.auto or self.state not in RESTING:
+            return
+        self.push_to_talk = not self.push_to_talk
+        self.keep("push_to_talk", self.push_to_talk)
+
+    def keep(self, key, value):
+        """Shows a changed switch and saves it, so that it outlives the window."""
         self.refresh()
         if self.config.file:
             try:
-                save_setting(self.config.file, "remember", self.learns)
+                save_setting(self.config.file, key, value)
             except (OSError, ValueError) as error:
                 processes.note(f"setting not saved: {error}")
                 self.advise("Changed for now. The config file could not be saved.")

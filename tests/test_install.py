@@ -3,13 +3,14 @@ import hashlib
 import io
 import os
 import re
+import struct
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import APP_SLUG, ENV_PREFIX, config, install
+from orbitpat import APP_NAME, APP_SLUG, ENV_PREFIX, config, install
 
 TEXT_FIELDS = ("id", "name", "purpose", "revision", "homepage", "licence", "licence_url", "attribution", "decision")
 
@@ -59,7 +60,7 @@ class ManifestTest(unittest.TestCase):
             folder = settings.voice_dir(name)
             for file in (f"{folder.name}.onnx", f"{folder.name}.onnx.json", "MODEL_CARD"):
                 self.assertIn(str(folder / file), paths)
-        for file in ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"):
+        for file in config.PARAKEET_FILES:
             self.assertIn(str(settings.parakeet_dir / file), paths)
         for path in (settings.vad_model, settings.llama_dir, settings.colibri_dir, settings.espeak_dir):
             self.assertIn(str(path), paths)
@@ -205,3 +206,85 @@ class DownloadTest(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 install.check_space(settings, full)
         self.assertIn("To download: 52,691 MB", output.getvalue())
+
+
+class LauncherTest(unittest.TestCase):
+    """The command, the menu entry and the icon, in a home folder made for the test."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name)
+        env = mock.patch.dict(os.environ, {"HOME": str(self.home), "PATH": os.environ["PATH"]}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        self.command = self.home / ".local/bin" / APP_SLUG
+        self.entry = self.home / ".local/share/applications" / f"{APP_SLUG}.desktop"
+        self.theme = self.home / ".local/share/icons/hicolor"
+        self.icons = [self.theme / "scalable/apps" / f"{APP_SLUG}.svg"]
+        self.icons += [self.theme / f"{size}x{size}/apps" / f"{APP_SLUG}.png" for size in install.ICON_SIZES]
+
+    def run_installer(self, *arguments):
+        output = io.StringIO()
+        with (
+            mock.patch.object(install, "check_system"),
+            mock.patch.object(install, "check_space"),
+            mock.patch.object(install, "is_ready", return_value=True),
+            contextlib.redirect_stdout(output),
+        ):
+            self.assertEqual(install.main(list(arguments)), 0)
+        return output.getvalue()
+
+    def test_install_adds_the_icon(self):
+        self.run_installer()
+        lines = self.entry.read_text().splitlines()
+        self.assertEqual(lines[0], "[Desktop Entry]")
+        self.assertIn(f"Icon={APP_SLUG}", lines)
+        self.assertIn(f"StartupWMClass={APP_NAME}", lines, "the task bar matches the window by its class")
+        for (source, _), icon in zip(install.icon_files(self.theme), self.icons, strict=True):
+            self.assertEqual(icon.read_bytes(), source.read_bytes())
+
+    def test_installing_again_adds_the_icon_to_an_older_install(self):
+        self.command.parent.mkdir(parents=True)
+        self.command.write_text(f"#!/bin/sh\n{install.MARKER}\n")
+        self.entry.parent.mkdir(parents=True)
+        self.entry.write_text(f"[Desktop Entry]\n{install.MARKER}\nType=Application\nName={APP_NAME}\n")
+        self.icons[0].parent.mkdir(parents=True)
+        self.icons[0].write_text("an older drawing")
+        for _ in range(2):
+            self.run_installer()
+            self.assertEqual(self.entry.read_text().count(f"Icon={APP_SLUG}\n"), 1)
+            self.assertIn("<svg", self.icons[0].read_text())
+
+    def test_no_launcher_adds_no_icon(self):
+        self.run_installer("--no-launcher")
+        self.assertFalse(self.theme.exists())
+
+    def test_uninstall_removes_what_the_installer_added(self):
+        self.run_installer()
+        data = config.default_data_dir()
+        other = self.theme / "scalable/apps/other.svg"
+        other.write_text("<svg/>")
+        output = self.run_installer("--uninstall")
+        for path in (self.command, self.entry, *self.icons):
+            self.assertFalse(path.exists(), path)
+        self.assertTrue(other.is_file(), "icons of other programs stay")
+        self.assertTrue(data.is_dir(), "the models stay")
+        self.assertIn(str(data), output)
+        self.run_installer("--uninstall")  # Nothing left to remove is not an error.
+
+    def test_uninstall_keeps_a_command_it_did_not_make(self):
+        self.command.parent.mkdir(parents=True)
+        self.command.write_text("#!/bin/sh\necho mine\n")
+        self.assertIn("Kept", self.run_installer("--uninstall"))
+        self.assertTrue(self.command.is_file())
+
+    def test_the_icon_is_one_drawing_with_nothing_from_outside(self):
+        drawing = (install.ICONS / f"{APP_SLUG}.svg").read_text()
+        self.assertIn('viewBox="0 0 256 256"', drawing)
+        for word in ("<text", "<image", "font", "http://", "https://", "url(http"):
+            self.assertNotIn(word, drawing.replace('xmlns="http://www.w3.org/2000/svg"', ""))
+        for size in install.ICON_SIZES:
+            data = (install.ICONS / f"{APP_SLUG}-{size}.png").read_bytes()
+            self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(struct.unpack(">II", data[16:24]), (size, size))

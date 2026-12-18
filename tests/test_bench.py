@@ -67,9 +67,24 @@ class BenchTest(unittest.TestCase):
         self.assertEqual(len(spoken), 2 + 2 * len(bench.QUIZ), "one sentence for each question")
         self.assertIsNotNone(report["models"]["deep"]["first_word_seconds"])
         self.assertTrue(any("everyday" in line and "not installed" in line for line in lines))
+        self.assertEqual(report["recogniser"], "Whisper base.en")
+        self.assertFalse(any("Hears with" in line for line in lines), "the speech packages are not installed")
         (saved,) = (settings.data_dir / "bench").glob("*.json")
         self.assertEqual(json.loads(saved.read_text()), report)
         self.assertIn(str(saved), lines[-1])
+
+    def test_the_run_names_the_recogniser_and_says_when_it_gave_way(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        settings = Config(data_dir=Path(folder.name), recogniser="parakeet")
+        settings.speech_python.parent.mkdir(parents=True)
+        settings.speech_python.touch()
+        lines, loaded = [], []
+        with mock.patch.object(Speech, "hear", lambda speech: loaded.append(speech)):
+            with self.assertRaisesRegex(RuntimeError, "no model"):
+                bench.run(settings, show=lines.append)
+        self.assertEqual(len(loaded), 1, "it is loaded, so that one that cannot load has given way")
+        self.assertEqual(lines[1], "Hears with Whisper base.en (Parakeet is not installed).")
 
     def test_parts(self):
         folder = tempfile.TemporaryDirectory()

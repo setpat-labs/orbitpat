@@ -104,6 +104,12 @@ def run(settings, show=print):
     backend, speech, name = models.LlamaBackend(settings), Speech(settings), settings.installed_voices()[0]
     place = f"graphics chip, {settings.gpu_layers} layers" if settings.gpu else "processor only"
     show(f"Running on the {place}, {settings.threads} threads. This takes a few minutes.")
+    if settings.speech_python.is_file():
+        try:
+            speech.hear()  # Loads it, which is when a recogniser that cannot load gives way to Whisper.
+        except (RuntimeError, OSError):
+            pass
+        show(f"Hears with {speech.hears_with()}.")
     show(f"{'Model':<22}{'load':>8}{'1st token':>11}{'tokens/s':>10}{'answer':>9}{'1st word':>10}{'correct':>9}")
     results = {}
     try:
@@ -129,6 +135,7 @@ def run(settings, show=print):
         "time": time.strftime("%Y-%m-%d %H:%M:%S"),
         "system": f"{platform.system()} {platform.release()} {platform.machine()}",
         "threads": settings.threads,
+        "recogniser": speech.hears_with(),
         "gpu_layers": settings.gpu_layers if settings.gpu else 0,
         "models": results,
         **bench_parts.measure(settings, [question for question, _ in QUIZ], ask_aloud, show),

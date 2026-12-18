@@ -27,9 +27,14 @@ class Recogniser(WarmModel):
     shares_memory = True
 
 
+NAMES = {"whisper": "Whisper base.en", "parakeet": "Parakeet"}
+MOST_MISSES = 2  # Times the chosen recogniser may fail to load before Whisper takes over until the restart.
+
+
 class Speech:
     def __init__(self, config):
         self.config = config
+        self.misses = 0
         self.speaker = Voice(UNLOAD_AFTER)
         self.listener = Recogniser(UNLOAD_AFTER)
 
@@ -50,11 +55,39 @@ class Speech:
         if pcm and len(pcm) < 9600:
             raise ValueError("recording too short")
         message = {"audio": base64.b64encode(pcm).decode()}
-        name, folder = self.config.hearing()
+        name, folder = self.hearing()
+        try:
+            text = self._recognise(name, folder, message)
+        except (RuntimeError, OSError) as error:
+            if name == "whisper" or processes.closing.is_set():
+                raise
+            # The chosen recogniser is damaged or does not fit in memory. The question is not lost.
+            self.misses += 1
+            processes.note(f"recogniser: {name} failed ({type(error).__name__}: {error}), using whisper")
+            return self._recognise("whisper", self.config.whisper_dir, message)
+        if name != "whisper":
+            self.misses = 0  # It works. A failure that was chance is forgotten.
+        return text
+
+    def hearing(self):
+        """(name, folder) of the recogniser that the next question goes to."""
+        if self.misses >= MOST_MISSES:
+            return "whisper", self.config.whisper_dir
+        return self.config.hearing()
+
+    def hears_with(self):
+        """The recogniser in use, for the Menu and the measurement. Says so when it is not the chosen one."""
+        name, chosen = self.hearing()[0], self.config.recogniser
+        if name == chosen:
+            return NAMES[name]
+        return f"{NAMES[name]} ({NAMES[chosen]} {'did not load' if self.misses else 'is not installed'})"
+
+    def _recognise(self, name, folder, message):
         command = lambda: self._hear_command(name, folder.resolve())  # noqa: E731
         return self.listener.request(name, command, message, 45)["answer"].strip()
 
     def _hear_command(self, name, folder):
+        processes.note(f"recogniser: starting {name}")
         vad = self.config.vad_model.resolve()
         return self._command(folder, vad) + [str(WORKERS / "asr.py"), name, str(folder), str(vad)]
 

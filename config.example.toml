@@ -16,6 +16,10 @@
 # changes this too.
 # remember = true                        # ORBITPAT_REMEMBER: true or false
 
+# Hermes holds a conversation: it listens again by itself after each answer. With push to talk you hold
+# the button for each question instead, which is better in a noisy room. The Menu changes this too.
+# push_to_talk = false                   # ORBITPAT_PUSH_TO_TALK: true or false
+
 # Looks up facts in the offline Wikipedia, if one is installed.
 # wikipedia = true                       # ORBITPAT_WIKIPEDIA: true or false
 

@@ -9,15 +9,16 @@ import queue
 import threading
 import time
 import tkinter as tk
+from pathlib import Path
 
-from .. import SCREEN_NAME, agent, audio, models, processes
+from .. import APP_NAME, APP_SLUG, SCREEN_NAME, agent, audio, models, processes
 from ..notes import Notes
 from ..sentences import clean
 from ..speech import Speech
 from ..wiki import Wiki
 from .audio_check import AudioCheck
 from .chat import MOST_TURNS
-from .common import AUTO_SESSION_SECONDS, AUTO_TURN_SECONDS, MAX_QUESTION, MIC_SECONDS
+from .common import MAX_QUESTION, MIC_SECONDS
 from .hands_free import HandsFree
 from .keys import Keys
 from .layout import ROW, Layout
@@ -26,6 +27,8 @@ from .recap import Recap
 from .remember import Remember
 from .reply import Reply
 from .talk import Talk
+
+ICONS = Path(__file__).resolve().parent.parent / "icons"
 
 
 class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Remember):
@@ -81,15 +84,23 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
         self.route_reason = ""
         self.checking = False
         self.saved_view = None
-        self.auto = False
-        self.auto_started = 0.0
+        self.push_to_talk = config.push_to_talk
+        self.auto = False  # A conversation is going on.
         self.auto_handle = None
+        self.note = ""  # Why the last turn of the conversation came to nothing.
+        self.spoke = 0.0  # When the first word of this turn was heard.
+        self.failures = 0
+        self.fixed = None  # The turn that a spoken correction has put right.
+        self.taken = None  # The turn it replaced, and whether that was saved, until the new one has its answer.
+        self.listener = None  # The thread that waits for the microphone.
         self.menu = self.voice_menu = self.skin_menu = self.policy_menu = None
 
         self.timers = {}
         self.set_up_memory()
-        self.root = tk.Tk(className=SCREEN_NAME)
+        self.root = tk.Tk(className=APP_NAME)  # The desktop matches this to the menu entry.
         self.root.title(f"{SCREEN_NAME}   •   Local ship computer")
+        self.icons = [tk.PhotoImage(master=self.root, file=ICONS / f"{APP_SLUG}-{size}.png") for size in (256, 48)]
+        self.root.iconphoto(True, *self.icons)
         self.root.geometry("1184x680+42+26")
         self.root.resizable(False, False)
         self.cv = tk.Canvas(self.root, width=1184, height=680, highlightthickness=0)
@@ -113,7 +124,9 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
                 processes.note(f"{key} failed: {type(error).__name__}: {error}")
                 self.events.put((turn, "fail", key))
 
-        threading.Thread(target=job, daemon=True).start()
+        thread = threading.Thread(target=job, daemon=True)
+        thread.start()
+        return thread
 
     def pump(self):
         while not self.events.empty():
@@ -159,7 +172,7 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
             self.write(clean(data), finished=True)
             del self.turns[:-MOST_TURNS]
             if self.mode == "hermes":
-                self.last_tier = self.turn_tier
+                self.last_tier, self.taken = self.turn_tier, None
                 self.transcript.add(self.turns[-1])
                 if key == "answer":
                     self.learn_from(self.words)
@@ -202,7 +215,7 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
             )
             self.show("error", "No clear speech", advice)
         elif len(words) > MAX_QUESTION:
-            self.show("error", "Try a shorter question", "Please keep it under 250 characters.")
+            self.show("error", "Try a shorter question", f"Please keep it under {MAX_QUESTION} characters.")
         elif self.checking:
             self.show("idle", "I heard", words)
         else:
@@ -211,14 +224,10 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
 
     def animate(self):
         delay = self.scene.tick(self.state, self.levels, self.voice_start, self.mic_level)
-        now = time.monotonic()
-        if self.auto and now - self.auto_started >= AUTO_SESSION_SECONDS:
-            self.stop_auto("Time limit reached", "The microphone is off. Start Auto to continue.")
-        if self.state == "recording" and self.auto:
-            left = max(0, AUTO_TURN_SECONDS - int(now - self.started))
-            self.advise(f"Pause to send  •  {left} s left")
+        if self.auto:
+            self.auto_advice()
         elif self.state == "recording":
-            self.advise(f"Recording  •  {max(0, MIC_SECONDS - int(now - self.started))} s left")
+            self.advise(f"Recording  •  {max(0, MIC_SECONDS - int(time.monotonic() - self.started))} s left")
         self.timers["animate"] = self.root.after(delay, self.animate)
 
     def close(self):
@@ -230,6 +239,8 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
         self.notes.stop()
         self.leave_memory()
         processes.kill_all()
+        if self.listener:
+            self.listener.join(5)  # Its recorder has ended now, and it must not be the last to know the window.
         self.speech_engine.stop()
         for timer in self.timers.values():
             self.root.after_cancel(timer)

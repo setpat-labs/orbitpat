@@ -271,26 +271,71 @@ asr.serve(lambda samples: f" {len(samples)} bytes ", sys.stdin, lambda line: pri
         self.assertEqual(processes.children, set())
         self.assertEqual(first.poll(), 0, "it ended when its input closed")
 
-    def test_the_chosen_recogniser_is_used_once_it_is_installed(self):
+    def parakeet(self, program):
+        """A Speech that chose Parakeet, whose recognisers are this program. It gets the name and the paths."""
+        ears = speech.Speech(dataclasses.replace(self.config, recogniser="parakeet"))
+        ears._command = lambda *paths: [sys.executable, "-c", program]
+        self.addCleanup(ears.stop)
+        (self.data / "vad").mkdir()
+        return ears
+
+    def install_parakeet(self, *names):
+        (self.data / "parakeet").mkdir(exist_ok=True)
+        for name in names:
+            (self.data / "parakeet" / name).write_bytes(b"model")
+
+    def test_the_chosen_recogniser_is_used_only_when_all_of_it_is_installed(self):
         program = """
 import json, sys
 for line in sys.stdin:
-    print(json.dumps({"answer": " ".join(sys.argv[1:])}), flush=True)
+    print(json.dumps({"answer": sys.argv[2]}), flush=True)
 """
-        chosen = dataclasses.replace(self.config, recogniser="parakeet")
-        ears = speech.Speech(chosen)
-        ears._command = lambda *paths: [sys.executable, "-c", program, *map(str, paths)]
-        self.addCleanup(ears.stop)
-        (self.data / "vad").mkdir()
-        worker, vad = speech.WORKERS / "asr.py", self.data / "vad/silero_vad.onnx"
-        whisper = f"{self.data}/whisper {vad} {worker} whisper {self.data}/whisper {vad}"
-        self.assertEqual(ears.hear(), whisper, "Parakeet is not installed: Whisper goes on")
+        ears = self.parakeet(program)
+        self.assertEqual((ears.hear(), ears.hears_with()), ("whisper", "Whisper base.en (Parakeet is not installed)"))
         first = ears.listener.process
-        (self.data / "parakeet").mkdir()
-        (self.data / "parakeet/encoder.int8.onnx").write_bytes(b"")
-        parakeet = f"{self.data}/parakeet {vad} {worker} parakeet {self.data}/parakeet {vad}"
-        self.assertEqual(ears.hear(), parakeet)
+        # The encoder is the first file and nearly all of the download. An installation can stop after it.
+        self.install_parakeet("encoder.int8.onnx")
+        self.assertEqual(ears.hear(), "whisper")
+        self.install_parakeet("decoder.int8.onnx", "joiner.int8.onnx")
+        (self.data / "parakeet/tokens.txt").write_bytes(b"")
+        self.assertEqual(ears.hear(), "whisper", "an empty file is no file")
+        self.assertIs(ears.listener.process, first)
+        self.install_parakeet("tokens.txt")
+        self.assertEqual((ears.hear(), ears.hears_with()), ("parakeet", "Parakeet"))
         self.assertEqual(first.wait(5), 0, "only one recogniser stays in memory")
+        self.assertEqual(speech.Speech(self.config).hears_with(), "Whisper base.en")
+
+    def test_a_recogniser_that_cannot_load_gives_way_to_whisper_and_the_question_is_kept(self):
+        # Parakeet's files are there but damaged: it ends while loading. Whisper tells how much it got.
+        program = """
+import base64, json, sys
+if sys.argv[2] == "parakeet":
+    sys.exit("cannot load")
+for line in sys.stdin:
+    print(json.dumps({"answer": f"whisper {len(base64.b64decode(json.loads(line)['audio']))}"}), flush=True)
+"""
+        ears = self.parakeet(program)
+        self.install_parakeet(*config.PARAKEET_FILES)
+        started = []
+        command = ears._hear_command
+        ears._hear_command = lambda name, folder: started.append(name) or command(name, folder)
+        self.assertEqual(ears.hear(b"\0\1" * 4800), "whisper 9600", "the same recording went to Whisper")
+        self.assertEqual(ears.hears_with(), "Parakeet")  # One failure may be chance: it is tried once more.
+        self.assertEqual(ears.hear(b"\0\1" * 6000), "whisper 12000")
+        self.assertEqual(started, ["parakeet", "whisper", "parakeet", "whisper"])
+        self.assertEqual(ears.hears_with(), "Whisper base.en (Parakeet did not load)")
+        for _ in range(2):
+            self.assertEqual(ears.hear(b"\0\1" * 4800), "whisper 9600")
+            self.assertEqual(ears.hears_with(), "Whisper base.en (Parakeet did not load)")
+        self.assertEqual(started[4:], [], "Whisper stays, and is still loaded")
+
+    def test_whisper_itself_failing_is_an_error_as_before(self):
+        ears = speech.Speech(self.config)
+        ears._hear_command = lambda name, folder: [sys.executable, "-c", "raise SystemExit(1)"]
+        self.addCleanup(ears.stop)
+        with self.assertRaises(RuntimeError):
+            ears.hear()
+        self.assertEqual(ears.hears_with(), "Whisper base.en")
 
     def test_getting_ready_loads_it_without_waiting(self):
         ears, loaded = speech.Speech(self.config), threading.Event()

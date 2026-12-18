@@ -11,7 +11,7 @@ import unittest
 import venv
 from pathlib import Path
 
-from orbitpat.config import VOICES
+from orbitpat.config import PARAKEET_FILES, VOICES
 
 from . import offline
 from .test_wiki import ARTICLES, LIBZIM, MAKE_ZIM
@@ -119,6 +119,7 @@ stream = MagicMock(**{"result.text": "Our spaceship is called Apollo. What is it
 module = MagicMock(**{
     "VoiceActivityDetector.return_value": detector,
     "OfflineRecognizer.from_whisper.return_value.create_stream.return_value": stream,
+    "OfflineRecognizer.from_transducer.return_value.create_stream.return_value": stream,
     "OfflineTts.return_value.generate.return_value.sample_rate": 22050,
 })
 sys.modules[__name__] = module
@@ -208,8 +209,16 @@ class RuntimeTest(unittest.TestCase):
             sp.run(make, input=json.dumps(ARTICLES).encode(), check=True, capture_output=True)
         return self.write("config.toml", f'data_dir = "{self.data}"\nvault = "{self.home}/vault"\ngpu_layers = 0\n')
 
-    def test_nothing_reaches_for_the_network(self):
-        env = dict(os.environ, ORBITPAT_CONFIG=str(self.install_stand_ins()))
+    def test_nothing_reaches_for_the_network_with_parakeet(self):
+        self.test_nothing_reaches_for_the_network("parakeet")
+
+    def test_nothing_reaches_for_the_network(self, recogniser="whisper"):
+        settings = self.install_stand_ins()
+        if recogniser == "parakeet":
+            for name in PARAKEET_FILES:
+                self.write(f"data/parakeet/{name}", "stand-in")
+            settings.write_text(settings.read_text() + 'recogniser = "parakeet"\n')
+        env = dict(os.environ, ORBITPAT_CONFIG=str(settings))
         env["PATH"] = f"{self.home}/bin:{env['PATH']}"
         self.write("vault/Orbitpat/.keep")
         log = self.home / "orbitpat.log"
@@ -218,6 +227,7 @@ class RuntimeTest(unittest.TestCase):
         messages = log.read_text(errors="replace")[-3000:] if log.exists() else ""
         self.assertEqual(result.returncode, 0, f"\n{messages}\n{result.stdout}")
         self.assertIn("0 network routes\n", result.stdout, "it must run without a network")
+        self.assertIn(f"recogniser: starting {recogniser}\n", log.read_text(errors="replace"))
         print("\n" + result.stdout, end="")
         # The models do use their private loopback, so an empty trace would mean that nothing was watched.
         self.assertIn('inet_addr("127.0.0.1")', log.with_suffix(".strace").read_text())

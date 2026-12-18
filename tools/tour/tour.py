@@ -68,9 +68,11 @@ class Tour:
 
     # What a scene can do
 
-    def open(self):
-        """Opens the window and tells the rest of the scene where it is."""
+    def open(self, push=False):
+        """Opens the window and tells the rest of the scene where it is. With `push`, Hermes waits for the button."""
         app = self.app = ui.App(self.config)
+        app.push_to_talk = push
+        app.refresh()
         app.root.geometry("+{}+{}".format(*WINDOW))
         app.root.focus_force()
         self.pause(0.5)
@@ -157,7 +159,13 @@ class Tour:
     # How it does it
 
     def voice(self, text, name):
-        """Speech of `text`, kept for the next run. The wait for a new one is cut."""
+        """Speech of `text`, kept for the next run. The wait for a new one is cut.
+
+        Narration can come from elsewhere, in another voice: see README.md.
+        """
+        ready = Path("/narration") / (re.sub(r"\W+", "-", text) + ".wav")
+        if name == NARRATOR and ready.exists():
+            return ready.read_bytes()
         cache = Path.home() / ".cache/tour" / (re.sub(r"\W+", "-", f"{name} {text}") + ".wav")
         if not cache.exists():
             cache.parent.mkdir(parents=True, exist_ok=True)
