@@ -1,27 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <!-- The Orbitpat icon. Drawn for this project, in the colours of the default skin.
-       After a change, render the PNG copies again:
-       rsvg-convert -w 48 orbitpat.svg -o orbitpat-48.png && rsvg-convert -w 256 orbitpat.svg -o orbitpat-256.png -->
+  <!-- The Orbitpat icon: the planet from the app with its orbit and its moon. Drawn for this project.
+       After a change, render the PNG copies again. The small one takes thicker lines from small.css,
+       so that the face and the orbit stay clear on a task bar:
+       rsvg-convert -w 256 orbitpat.svg -o orbitpat-256.png
+       rsvg-convert -w 48 -s small.css orbitpat.svg -o orbitpat-48.png -->
   <defs>
-    <radialGradient id="planet" cx="0.36" cy="0.3" r="0.8">
-      <stop offset="0" stop-color="#66f2db"/>
-      <stop offset="0.45" stop-color="#35baae"/>
-      <stop offset="1" stop-color="#177092"/>
+    <radialGradient id="night">
+      <stop offset="0" stop-color="#15587e"/>
+      <stop offset="1" stop-color="#041323"/>
     </radialGradient>
   </defs>
-  <g fill="none" stroke-linecap="round">
-    <path d="M16.7 87A120 38 22 0 1 239.3 177" stroke="#061b32" stroke-width="24"/>
-    <path d="M16.7 87A120 38 22 0 1 239.3 177" stroke="#5180a4" stroke-width="14"/>
-  </g>
-  <circle cx="128" cy="132" r="90" fill="url(#planet)" stroke="#061b32" stroke-width="8"/>
-  <g fill="#061b32">
-    <rect x="102" y="64" width="22" height="36" rx="11"/>
-    <rect x="148" y="64" width="22" height="36" rx="11"/>
-  </g>
-  <path d="M108 114q28 24 56 0" fill="none" stroke="#061b32" stroke-width="14" stroke-linecap="round"/>
-  <g fill="none" stroke-linecap="round">
-    <path d="M16.7 87A120 38 22 0 0 239.3 177" stroke="#061b32" stroke-width="24"/>
-    <path d="M16.7 87A120 38 22 0 0 239.3 177" stroke="#ffd08a" stroke-width="14"/>
-  </g>
-  <circle cx="218" cy="48" r="22" fill="#ffd08a" stroke="#061b32" stroke-width="8"/>
+  <rect x="4" y="4" width="248" height="248" rx="60" fill="url(#night)"/>
+  <circle class="planet" cx="128" cy="126" r="77" fill="#08273a" stroke="#61ecd6" stroke-width="9"/>
+  <path class="face" d="M105 99v23M151 99v23M108 143q20 23 40 0"
+        fill="none" stroke="#bffff6" stroke-width="10" stroke-linecap="round"/>
+  <ellipse class="orbit" cx="128" cy="138" rx="120" ry="38" transform="rotate(-19 128 138)"
+           fill="none" stroke="#8acbe5" stroke-width="4"/>
+  <circle class="moon" cx="215" cy="83" r="11" fill="#ffca7e"/>
 </svg>
