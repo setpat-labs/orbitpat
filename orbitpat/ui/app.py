@@ -9,8 +9,9 @@ import queue
 import threading
 import time
 import tkinter as tk
+from pathlib import Path
 
-from .. import SCREEN_NAME, agent, audio, models, processes
+from .. import APP_NAME, APP_SLUG, SCREEN_NAME, agent, audio, models, processes
 from ..notes import Notes
 from ..sentences import clean
 from ..speech import Speech
@@ -26,6 +27,8 @@ from .recap import Recap
 from .remember import Remember
 from .reply import Reply
 from .talk import Talk
+
+ICONS = Path(__file__).resolve().parent.parent / "icons"
 
 
 class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Remember):
@@ -93,8 +96,10 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
 
         self.timers = {}
         self.set_up_memory()
-        self.root = tk.Tk(className=SCREEN_NAME)
+        self.root = tk.Tk(className=APP_NAME)  # The desktop matches this to the menu entry.
         self.root.title(f"{SCREEN_NAME}   •   Local ship computer")
+        self.icons = [tk.PhotoImage(master=self.root, file=ICONS / f"{APP_SLUG}-{size}.png") for size in (256, 48)]
+        self.root.iconphoto(True, *self.icons)
         self.root.geometry("1184x680+42+26")
         self.root.resizable(False, False)
         self.cv = tk.Canvas(self.root, width=1184, height=680, highlightthickness=0)
