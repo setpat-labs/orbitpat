@@ -21,7 +21,7 @@ What to expect, measured on one real Steam Deck. Your numbers will differ a litt
 - **Ask once** gets the quiz of 17 short questions. The answers are short: at most 72 tokens. A number is the median of the 17.
 - **Hermes** gets the first six of these questions in one conversation, so each one carries the earlier ones along. The first loads the model. A number is the median of the other five.
 - **Voice can start** is the time until the clip of the first sentence is ready. Orbit makes it while the model writes on.
-- **Speech to text** is a clip of exactly five seconds, spoken by the voice Joe. Whisper loads for every clip. **Text to speech** is one sentence of 15 words. The voice stays loaded after the first.
+- **Speech to text** is a clip of exactly five seconds, spoken by the voice Joe. **Text to speech** is one sentence of 15 words. Whisper and the voice stay loaded after the first.
 - **Notes** are 500 made-up notes in a temporary folder. Your own notes are not read. The first time includes making the index.
 - **Words per second** counts the words of each answer. A token is often only a piece of a word.
 
@@ -79,12 +79,14 @@ These do not use the graphics chip. The numbers are from the runs on the chip. T
 
 | Part | First time, s | After that, s |
 |---|---|---|
-| Speech to text, a clip of 5 s | 2.15 (2.15, 2.10, 2.17) | 1.80 (1.80, 1.82, 1.80) |
+| Speech to text, a clip of 5 s | 1.92 (1.92, 1.93, 1.87) | 0.96 (0.95, 0.99, 0.96) |
 | Text to speech, one sentence | 1.62 (1.62, 1.64, 1.61) | 0.31 (0.31, 0.31, 0.31) |
 | Wikipedia search, `wiki-simple` | 0.17 (0.24, 0.17, 0.15) | 0.17 (0.19, 0.17, 0.17) |
 | Search in 500 notes | 0.14 (0.14, 0.14, 0.12) | 0.007 (0.007, 0.007, 0.006) |
 
 The larger Wikipedia files were not measured.
+
+The speech-to-text row is from 18 December 2026, when Whisper began to stay loaded between questions: three runs of that part alone, with the Everyday model loaded on the chip. Until then Whisper loaded for every clip. Measured the same way and in turns with the new runs, that took 1.85 seconds (1.86, 1.85, 1.84). In the window, Whisper starts to load when the microphone opens, so the first question seldom waits for it.
 
 ## Before and after
 
