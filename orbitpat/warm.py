@@ -43,10 +43,11 @@ class WarmModel:
                 process.wait()
         process.stdout.close()
 
-    def request(self, key, command, message, timeout, on_part=None):
+    def request(self, key, command, message, timeout, on_part=None, data=b""):
         """The reply to `message` from the process for `key`. command() gives its arguments.
 
-        on_part(text) gets every part of the answer as soon as it is written.
+        on_part(text) gets every part of the answer as soon as it is written. `data` follows the
+        message as it is. `timeout` covers sending as well as the answer.
         """
         with self.lock:
             if processes.closing.is_set():
@@ -63,9 +64,10 @@ class WarmModel:
                 self.key = key
             process = self.process
             try:
-                process.stdin.write((json.dumps(message) + "\n").encode())
-                process.stdin.flush()
-                reply = self._answer(process, time.monotonic() + timeout, on_part)
+                deadline = time.monotonic() + timeout
+                self._send(process, (json.dumps(message) + "\n").encode(), deadline)
+                self._send(process, data, deadline)
+                reply = self._answer(process, deadline, on_part)
             except Exception:
                 self.stop()
                 raise
@@ -80,6 +82,20 @@ class WarmModel:
             # A question may have arrived while this waited for the lock and renewed the timer.
             if self.process is process and threading.current_thread() is self.timer:
                 self.stop()
+
+    @staticmethod
+    def _send(process, data, deadline):
+        # Never waits inside a write: a process that does not read must not hold this up past the deadline.
+        pipe, view = process.stdin.fileno(), memoryview(data)
+        os.set_blocking(pipe, False)
+        while view:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("the model did not take the question")
+            if select.select([], [pipe], [], 1)[1]:
+                try:
+                    view = view[os.write(pipe, view[:65536]) :]
+                except BlockingIOError:
+                    pass
 
     @staticmethod
     def _answer(process, deadline, on_part):
