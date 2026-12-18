@@ -16,20 +16,40 @@ CHECK_SECONDS = 3  # How often the microphone is looked at while Orbit listens.
 MOST_FAILURES = 3  # In a row. Then the conversation ends, so that it cannot go round in circles.
 LISTENING = "I’m listening."
 
+STALLED = 4  # Seconds without a single sample. A recorder writes them for silence too.
+
 _OPENING = r"(?:(?:ok|okay|alright|all right|well|so|now|no|yes|and|please|thanks|thank you|hey|orbit|hermes) )*"
 _ENDING = r"(?: (?:now|then|please|ok|okay|thanks|thank you|for now|for today|orbit|hermes|goodbye|bye))*"
+_ASKING = r"(?:please |can you |could you |would you |will you |you can |we can |let's |lets |i want to |i'd like to )?"
+_WHAT = r"(?: (?:it|this|that|here|there|talking|listening|recording|to me|(?:the |this |our )?(?:conversation|chat)))*"
 STOP = re.compile(
-    _OPENING + r"(?:(?:please |you can |we can |let's |lets )?(?:stop|quit|end)"
-    r"(?: (?:it|here|there|talking|listening|recording|(?:the |this |our )?(?:conversation|chat)))*"
-    r"|that's all|that is all|that will be all|goodbye|good bye|bye|bye bye)" + _ENDING
+    _OPENING + rf"(?:{_ASKING}(?:stop|quit|end|cancel|exit|pause|finish|close){_WHAT}|stopped"
+    r"|that's (?:all|it|enough)|that is (?:all|it|enough)|that will be all|enough|done|no more questions"
+    r"|never ?mind|(?:i'm|i am|we're|we are) (?:done|finished)|be quiet|quiet|shut up"
+    r"|goodbye|good bye|good night|see you(?: later| soon| tomorrow)?|bye|ciao"
+    r"|turn off the mic(?:rophone)?|turn the mic(?:rophone)? off)" + _ENDING
 )
+# What the recogniser tends to write for noise. Alone, it neither ends the conversation nor goes to Hermes.
+# "Okay, bye" and "Bye for now" still end it.
+NOISE = frozenset(("bye", "thank you", "thanks for watching", "thank you for watching", "you"))
+
+
+def spoken(words):
+    """The words alone, in small letters. The recogniser sometimes repeats a word or two many times."""
+    plain = " ".join(re.sub("[^a-z' ]", " ", words.lower().replace("’", "'")).split())
+    for group in (r"(\w+)", r"(\w+ \w+)"):
+        plain = re.sub(rf"\b{group}(?: \1\b)+", r"\1", plain)
+    return plain
 
 
 def stops(words):
     """Whether all of it asks to end the conversation. "How do I stop a nosebleed?" does not."""
-    plain = " ".join(re.sub("[^a-z' ]", " ", words.lower().replace("’", "'")).split())
-    plain = re.sub(r"\b(\w+)(?: \1\b)+", r"\1", plain)  # The recogniser sometimes repeats a short word many times.
-    return bool(STOP.fullmatch(plain))
+    return bool(STOP.fullmatch(spoken(words))) and not noise(words)
+
+
+def noise(words):
+    """Whether it is one of the things that are heard when nobody spoke, such as a lone "Bye." """
+    return spoken(words) in NOISE
 
 
 def end(*programs):
@@ -82,6 +102,8 @@ class HandsFree:
         self.auto = False
         writing = self.writing
         self.hush()
+        if writing and self.turns and not self.turns[-1].sample:
+            self.turns.pop()  # Its answer was cut off and is not remembered, so it does not stay on screen either.
         if self.auto_handle is not None:
             self.root.after_cancel(self.auto_handle)
             self.auto_handle = None
@@ -102,7 +124,8 @@ class HandsFree:
 
     def listen_soon(self):
         """After an answer. With muted speakers too: the answer is kept, and listen_next() says why it ends."""
-        self.auto_handle = self.root.after(GAP_MS, self.listen_next)
+        if self.auto_handle is None:
+            self.auto_handle = self.root.after(GAP_MS, self.listen_next)
 
     def listen_next(self, note=""):
         """Opens the microphone for the next turn. The note says why the last one came to nothing."""
@@ -154,7 +177,7 @@ class HandsFree:
     def _listen(self, recorder, detector, device):
         """Records until the speaker pauses, however long that takes. Returns (outcome, samples)."""
         heard, frame = bytearray(), bytearray()
-        checked = time.monotonic()
+        checked = last = time.monotonic()
         try:
             while not processes.closing.is_set():
                 if time.monotonic() - checked >= CHECK_SECONDS:
@@ -162,10 +185,13 @@ class HandsFree:
                         return "changed", None
                     checked = time.monotonic()
                 if not select.select([recorder.stdout], [], [], 0.3)[0]:
+                    if time.monotonic() - last >= STALLED:
+                        return "stalled", None
                     continue
                 piece = os.read(recorder.stdout.fileno(), 1024 - len(frame))
                 if not piece:
                     raise RuntimeError("the microphone stopped")
+                last = time.monotonic()
                 frame.extend(piece)
                 if len(frame) < 1024:
                     continue
@@ -200,6 +226,8 @@ class HandsFree:
             outcome, pcm = data
             if outcome == "changed":
                 self.stop_auto("Check audio", "The microphone changed. The mic is off.")
+            elif outcome == "stalled":
+                self.stop_auto("Check the microphone", "No sound came from it. The mic is off.")
             elif outcome == "long":
                 self.listen_next(f"That was longer than {TURN_SECONDS} seconds. Nothing was sent. " + LISTENING)
             else:
@@ -209,7 +237,7 @@ class HandsFree:
             text = " ".join(data.split())
             if stops(text):
                 self.stop_auto()
-            elif not audio.valid_words(text):
+            elif not audio.valid_words(text) or noise(text):
                 self.listen_next("I didn’t catch that. Nothing was sent. " + LISTENING)
             elif len(text) > MAX_QUESTION:
                 self.listen_next("That was too long. Nothing was sent. " + LISTENING)
@@ -231,6 +259,8 @@ class HandsFree:
         if what in ("armed", "segment"):
             self.stop_auto("Check audio", "The microphone or the speech detector stopped. The mic is off.")
             return
+        if what in ("voiced", "played") and self.sentences is None:
+            return  # The voice and the player both report the same failure. It was counted.
         self.failures += 1
         if what == "answer":
             self.turns[-1].answer = ""
