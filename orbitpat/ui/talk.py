@@ -49,6 +49,7 @@ class Talk:
             return
         self.mic, self.started = recorder, time.monotonic()
         deadline = self.started + MIC_SECONDS
+        self.speech_engine.get_ready()
         self.show("recording", "I’m listening.", "")
         self.work("pcm", lambda: self._collect(recorder, deadline))
 

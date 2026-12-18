@@ -237,6 +237,14 @@ class WindowTest(unittest.TestCase):
         self.assertEqual((app.state, app.transcript.summary), ("done", []), "no error on screen")
         self.assertEqual(app.transcript.turns[0].words, "Thing 0", "it is summed up later")
 
+    def test_the_recogniser_loads_while_you_speak(self):
+        app = self.app
+        app.speech_engine.get_ready = mock.Mock()
+        with mock.patch.object(audio, "CAPTURE", ["true"]):  # A microphone that ends at once.
+            app.record()
+        app.speech_engine.get_ready.assert_called_once_with()
+        self.wait_for(lambda: app.state == "error", "the empty recording")
+
     def test_samples_come_in_pairs_also_after_a_restart(self):
         app = self.app
         app.speech_engine.hear = lambda pcm: pcm
