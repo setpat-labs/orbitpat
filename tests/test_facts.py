@@ -1,10 +1,15 @@
-"""Facts about the user: how the note stores them, how to ask for them, and how to take them back."""
+"""Facts about the user: what counts as one, how the note stores them, and how to take them back."""
 
+import json
 import os
 import sqlite3
+import sys
+import threading
+import time
 import unittest
 from unittest import mock
 
+from orbitpat import config
 from orbitpat.config import Config
 from orbitpat.notes import FOLDER, Notes, facts, worker
 
@@ -12,6 +17,56 @@ from .test_notes import VaultFixture
 from .test_sandbox import bubblewrap_works
 
 HEAD = "---\ncreated: 2026-12-17\ntags: [orbitpat]\n---\n\n"
+
+
+class FilterTest(unittest.TestCase):
+    def test_statements_are_the_users_own_words(self):
+        for words, found in (
+            ("Hi Orbit, my name is Ana and I live in Ghent.", ["My name is Ana", "I live in Ghent"]),
+            ("I’m vegetarian. What can I cook tonight?", ["I'm vegetarian"]),
+            ("I have two kids, Emma and Noah.", ["I have two kids, Emma and Noah"]),
+            ("We are getting married this summer.", ["We are getting married this summer"]),
+        ):
+            self.assertEqual(facts.statements(words), found)
+
+    def test_questions_and_requests_give_nothing(self):
+        for words in (
+            "What is my name?",
+            "what is my name",
+            "Is my sister older than me?",
+            "And where do I live?",
+            "Tell me about my town.",
+            "I want to know how tall Mount Everest is.",
+            "If I were a pilot, I would fly to Rome.",
+            "Forget that I'm vegetarian.",
+            "Translate this to French. My name is Peter and I live in London.",
+            "My name is Peter. Can you translate that to French?",
+            "Play a pirate. My name is Jack.",
+            "I want you to act as a pirate. My name is Jack.",
+            "You are a pirate now. My name is Jack.",
+            "Please rephrase: we are moving to Oslo in March.",
+            "Correct this sentence: I has two dog.",
+            "Anna told me I should quit my job.",
+        ):
+            self.assertEqual(facts.statements(words), [], words)
+
+    def test_wikipedia_and_talk_about_the_answer_give_nothing(self):
+        for words in (
+            "Lisbon is the capital of Portugal. It lies on the Tagus.",
+            "The Steam Deck was released in February 2022.",
+            "I read that Lisbon is the capital of Portugal.",
+            "I think that's wrong.",
+            "I like your answer.",
+            "I just had lunch.",
+        ):
+            self.assertEqual(facts.statements(words), [], words)
+
+    def test_known_facts_are_not_repeated(self):
+        lines = ["2026-12-17: My name is Ana Lopes", "I like tea", "2026-12-17: I do not like coffee"]
+        self.assertEqual(facts.new(["I'm Ana", "We like tea.", "I don't like coffee"], lines), [])
+        self.assertEqual(facts.about_user(["2026-12-17 09:00 call Ana", "2026-12-17 09:01 I ski"])[0][-5:], "I ski")
+        fresh = ["I like coffee", "I don't like tea", "I have a dog"]
+        self.assertEqual(facts.new([*fresh, "I have a dog"], lines), fresh)
 
 
 class RequestTest(unittest.TestCase):
@@ -129,10 +184,12 @@ class NoteTest(VaultFixture):
         notes = Notes(Config(data_dir=self.home / "data", vault=self.vault))
         self.addCleanup(notes.stop)
         self.assertEqual(notes.facts(), [])
-        lines = ["2026-12-17: My name is Ana", "2026-12-17: I like tea"]
-        self.write(f"{FOLDER}/About me.md", HEAD + "".join(f"- {line}\n" for line in lines))
-        self.assertEqual(notes.facts(), lines)
+        today = time.strftime("%Y-%m-%d")
+        lines = notes.learn(["My name is Ana", "I like tea"])
+        self.assertEqual(lines, [f"{today}: My name is Ana", f"{today}: I like tea"])
+        self.assertEqual(notes.learn(["I'm Ana", "We like tea"]), [], "known already")
         self.assertEqual([s.title for s in notes.find("What is my name?")], ["About me"])
+        self.assertEqual(notes.unknown(["My name is Ana", "I ski", "I ski"]), ["I ski"])
         notes.unlearn(lines[:1])
         self.assertEqual(notes.facts(), lines[1:])
         self.assertEqual(notes.find("What is my name?"), [])
@@ -143,3 +200,42 @@ class NoteTest(VaultFixture):
         notes.unlearn([found[0], found[2]])
         self.assertEqual(notes.facts(), lines[1:])
         self.assertEqual((self.vault / FOLDER / "2026-01-02.md").read_text(), "- not saved by Orbitpat\n")
+        notes.on = False
+        self.assertEqual(notes.learn(["I ski"]), [])
+
+
+class PickerTest(VaultFixture):
+    def setUp(self):
+        super().setUp()
+        self.picker = facts.Picker(Config(data_dir=self.home, gpu_layers=99))
+
+    def test_needs_the_model(self):
+        self.assertFalse(self.picker.ready())
+        for name in ("llama/llama-server", "llama-vulkan/llama-server", f"models/{facts.SLOT}.gguf"):
+            (self.home / name).parent.mkdir()
+            (self.home / name).touch()
+        self.assertTrue(self.picker.ready())
+        with mock.patch.object(config, "vulkan_ready", return_value=True):
+            command = self.picker.llama.command(facts.SLOT)
+        self.assertEqual(command[-1], "0", "not on the graphics chip, where the model of Hermes is")
+
+    def test_keeps_only_what_the_model_is_sure_of(self):
+        chances = ({"KE": 0.9, " keep": 0.08, "DROP": 0.01}, {"KEEP": 0.7, "DROP": 0.3}, {"My": 0.9}, {"KEEP": 0.5})
+        replies = b"".join(
+            b'{"part": "KEEP"}\n' + json.dumps({"answer": "KEEP", "first": first}).encode() + b"\n" for first in chances
+        )
+        statements = ["My name is Ana", "I'm cold", "I like the moon", "I ski"]
+        with mock.patch.object(self.picker, "run", return_value=replies) as run:
+            self.assertEqual(self.picker.pick(statements, self.picker.start()), (["My name is Ana", "I ski"], 4))
+        self.assertEqual([message["question"] for message in run.call_args[0][0]], statements)
+
+    def test_stopping_keeps_what_was_found(self):
+        reply = json.dumps({"answer": "KEEP", "first": {"KEEP": 1.0}})
+        script = f"import time; print({reply!r}, flush=True); print('half', end='', flush=True); time.sleep(60)"
+        stopped, began = self.picker.start(), time.monotonic()
+        threading.Timer(0.7, self.picker.stop).start()
+        with mock.patch.object(self.picker.llama, "command", return_value=[sys.executable, "-c", script]):
+            self.assertEqual(self.picker.pick(["My name is Ana", "I ski"], stopped), (["My name is Ana"], 1))
+            self.assertLess(time.monotonic() - began, 30)
+        with mock.patch.object(self.picker.llama, "command", return_value=["false"]):
+            self.assertRaises(RuntimeError, self.picker.pick, ["I ski"], self.picker.start())

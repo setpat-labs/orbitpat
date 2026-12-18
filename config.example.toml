@@ -11,6 +11,10 @@
 # notes = true                           # ORBITPAT_NOTES: true or false
 # vault = "~/Documents/Orbitpat Vault"   # ORBITPAT_VAULT
 
+# Keeps lasting facts you tell Hermes about yourself in the note "About me". Needs notes. The Menu
+# changes this too.
+# remember = true                        # ORBITPAT_REMEMBER: true or false
+
 # Looks up facts in the offline Wikipedia, if one is installed.
 # wikipedia = true                       # ORBITPAT_WIKIPEDIA: true or false
 

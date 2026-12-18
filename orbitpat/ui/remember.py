@@ -1,9 +1,21 @@
-"""What the notes do without a model: save, tell and forget."""
+"""What the notes do without a model answering: save, tell and forget. And learning facts about the user.
 
+Learning waits until Orbit has been idle for a moment, and stops as soon as there is something else to do.
+"""
+
+import textwrap
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .. import processes
 from ..notes import facts, note_in
+from ..scene import SMALL, label
+from .common import Button
+
+IDLE_MS = 1500
+MOST_WAITING = 12  # Statements kept for later while the user goes on talking.
+QUIET = ("idle", "done", "error")
 
 
 @dataclass
@@ -16,7 +28,20 @@ class Wish:
 
 
 class Remember:
-    just_saved = that = ()  # The lines that the last exchange saved, and the same when the next one began.
+    def set_up_memory(self):
+        self.learns = self.config.remember
+        self.picker = facts.Picker(self.config)
+        self.waiting = []  # what the user said and nobody has looked at yet
+        self.remembered = []  # the new lines in the note that Undo removes
+        self.memory_text = ""
+        self.stop_learning = None
+        self.learner = None
+        self.saving = threading.Lock()  # Held while facts are written, and to call that off.
+        self.called_off = threading.Event()
+        self.just_saved = self.just_said = ()  # What the last exchange was about, for "Forget that".
+        self.that = ()  # The same, once the next exchange has begun.
+
+    # Asked for
 
     def wish(self):
         """What the words ask of the notes, if anything. Works in every tab, because no model is needed."""
@@ -33,8 +58,9 @@ class Remember:
         return None
 
     def new_exchange(self):
-        """Only what was saved just before can be "that"."""
-        self.that, self.just_saved = self.just_saved, ()
+        """Only what was said or saved just before can be "that"."""
+        self.that, self.just_saved = (*self.just_saved, *self.just_said), ()
+        self.just_said = ()
 
     def _save(self, note):
         self.notes.save(note)
@@ -42,16 +68,128 @@ class Remember:
         return "I saved that in today’s note."
 
     def _forget(self, thing):
-        lines = self.notes.facts()
+        if self.learner:
+            self.learner.join(10)  # It was stopped. What it had found is in the note then.
+        lines, waiting = self.notes.facts(), list(self.waiting)
         if thing:
             gone, maybe = facts.choose(lines, thing)
+            never = facts.choose(waiting, thing)[0]
         else:
-            gone, maybe = [line for line in lines if line in self.that], []
-        if gone:
-            self.notes.unlearn(gone)
-            return facts.forgotten(gone)
+            gone, maybe = [line for line in lines if line in self.that or facts.bare(line) in self.that], []
+            never = [words for words in waiting if words in self.that]
+        if gone or never:
+            if gone:
+                self.notes.unlearn(gone)
+            self.events.put((0, "forgot", (gone, never)))
+            return facts.forgotten([*gone, *never])
         if maybe:
             return facts.which(maybe)
         if thing:
             return "I have nothing like that in my notes."
         return "What should I forget? Say the whole sentence, for example: forget that I like tea."
+
+    def forgot(self, gone, never):
+        self.waiting = [words for words in self.waiting if words not in never]
+        self._offer([line for line in self.remembered if line not in gone])
+
+    # Without being asked
+
+    def learning(self):
+        return self.learns and self.notes.on
+
+    def learn_from(self, words):
+        """Keeps what may be a fact for a quiet moment. The samples are not about the user."""
+        if self.learning() and self.source != "sample" and self.picker.ready():
+            self.just_said = facts.statements(words)
+            self.waiting = list(dict.fromkeys([*self.waiting, *self.just_said]))[-MOST_WAITING:]
+
+    def mind_memory(self):
+        """Called whenever the state changes."""
+        if "learn" in self.timers:
+            self.root.after_cancel(self.timers.pop("learn"))
+        if self.state in QUIET and not self.auto and not self.checking:
+            if self.waiting and not self.stop_learning:
+                self.timers["learn"] = self.root.after(IDLE_MS, self._learn)
+            return
+        if self.stop_learning:
+            self.picker.stop()
+        if self.state == "recording":
+            self.remembered, self.memory_text = [], ""
+
+    def _learn(self):
+        del self.timers["learn"]
+        if not self.learning():
+            self.leave_memory()
+            return
+        statements, stop = list(self.waiting), self.picker.start()
+        self.stop_learning = stop
+        called_off = self.called_off = threading.Event()
+
+        def job():
+            lines, left = [], []
+            try:
+                unknown = self.notes.unknown(statements)
+                if unknown:
+                    found, seen = self.picker.pick(unknown, stop)
+                    with self.saving:
+                        lines = [] if called_off.is_set() else self.notes.learn(found)
+                    left = unknown[seen:] if stop.is_set() else []  # It goes on there next time.
+            except Exception as error:
+                processes.note(f"learning failed: {type(error).__name__}")
+            done = [words for words in statements if words not in left]
+            self.events.put((0, "learned", (stop, done, lines)))
+
+        self.learner = threading.Thread(target=job, daemon=True)
+        self.learner.start()
+
+    def learned(self, stop, statements, lines):
+        if stop is self.stop_learning:
+            self.stop_learning = None
+        self.waiting = [words for words in self.waiting if words not in statements]
+        self.mind_memory()
+        self.fold_later()  # It waited, so that only one of them uses the processor.
+        if lines:  # Also when the user has gone on already. Then it shows after the next answer.
+            self._offer(lines)
+            if self.state in QUIET:  # They are on screen, so "that" can mean them.
+                self.just_saved = (*self.just_saved, *lines)
+
+    def _offer(self, lines):
+        """Shows what was remembered, with Undo."""
+        self.remembered = lines
+        text = "Remembered: " + "  •  ".join(map(facts.bare, lines))
+        self.memory_text = textwrap.shorten(text, width=64, placeholder="…") if lines else ""  # two lines
+        self.show_memory()
+
+    def leave_memory(self):
+        """Drops what is not in the note yet. Nothing that was said until now gets there any more."""
+        with self.saving:
+            self.called_off.set()
+        self.just_said = ()
+        self.waiting, self.remembered, self.memory_text = [], [], ""
+        if self.stop_learning:
+            self.picker.stop()
+
+    def undo(self):
+        lines, self.remembered = self.remembered, []
+        self.memory_text = ""
+
+        def job():
+            try:
+                self.notes.unlearn(lines)
+            except Exception as error:
+                processes.note(f"undo failed: {type(error).__name__}")
+                self.events.put((self.turn, "fail", "note"))
+
+        threading.Thread(target=job, daemon=True).start()
+        self.show_memory()
+        self.set_focus(self.left)
+
+    def _build_memory(self):
+        cv = self.cv
+        self.memory_line = label(cv, 40, 114, "", SMALL, cv.skin.dim, width=340)
+        self.undo_button = Button(cv, 392, 92, 88, 44, "Undo", self.undo, help="Removes this from your notes again")
+
+    def show_memory(self):
+        visible = self.state in QUIET and not self.auto and not self.checking
+        self.text(self.memory_line, self.memory_text if visible else "")
+        self.undo_button.show(visible and bool(self.remembered))

@@ -9,11 +9,10 @@ import json
 import os
 import re
 import textwrap
-import threading
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 
 from . import processes
-from .models import LlamaBackend, tidy
+from .models import SideModel, tidy
 
 RECENT = 4  # Exchanges that stay word for word when older ones are summed up.
 FULL = 8  # With more than this, it is time to do so.
@@ -137,39 +136,13 @@ class Transcript:
         self.save()
 
 
-class Summariser:
-    """Runs the Quick model on the processor, in a process of its own that ends after one exchange.
-
-    That way Hermes' model stays loaded, so the next answer is as fast as ever.
-    """
-
+class Summariser(SideModel):
     def __init__(self, config):
-        self.llama = LlamaBackend(replace(config, gpu_layers=0))
-        self.stopped = threading.Event()
-        self.process = None
-
-    def ready(self):
-        return self.llama.ready() and self.llama.config.model_path("quick").is_file()
+        super().__init__(config, "quick")
 
     def ask(self, turn, stopped):
-        """One sentence about the exchange. Setting `stopped` before the process runs ends it at once."""
-
-        def started(process):
-            self.process = process
-            if stopped.is_set():
-                process.kill()
-
+        """One sentence about the exchange."""
         answer = "" if REFUSAL.search(turn.answer) else f"\nAssistant: {turn.answer}"
         question = f"User: {turn.words}{answer}\n\n{REQUEST}"
-        message = json.dumps({"question": question, "temperature": 0.0}) + "\n"
-        output = processes.run(self.llama.command("quick"), message.encode(), 60, started)
+        output = self.run([{"question": question, "temperature": 0.0}], 60, stopped)
         return tidy(json.loads(output.splitlines()[-1])["answer"])
-
-    def start(self):
-        self.stopped = threading.Event()
-        return self.stopped
-
-    def stop(self):
-        self.stopped.set()
-        if self.process is not None and self.process.poll() is None:
-            self.process.kill()

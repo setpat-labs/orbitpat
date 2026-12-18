@@ -13,7 +13,7 @@ from .skins import SKINS
 
 TIERS = ("quick", "everyday", "deep")
 BACKENDS = ("auto", "llama", "colibri")
-SETTINGS = ("data_dir", "backend", "threads", "gpu_layers", "voice", "skin", "notes", "vault", "wikipedia")
+SETTINGS = ("data_dir", "backend", "threads", "gpu_layers", "voice", "skin", "notes", "vault", "remember", "wikipedia")
 # Menu name -> (Piper voice, region). Only installed voices are offered.
 VOICES = {
     "joe": ("en_US-joe-medium", "US"),
@@ -74,6 +74,7 @@ class Config:
     wikipedia: bool = True
     notes: bool = True
     vault: Path = field(default_factory=default_vault)
+    remember: bool = True  # keeps lasting facts about the user in a note, without being asked
     skin: str = "orbit"
     file: Path | None = None  # where the window saves the skin; nothing is saved without it
     models: dict = field(default_factory=dict)
@@ -179,10 +180,11 @@ def load(environ=None):
             data[key] = Path(str(data[key])).expanduser()
             if not data[key].is_absolute():
                 raise ConfigError(f"{key} must be an absolute path")
-    notes = str(data.get("notes", True)).lower()
-    if notes not in ("true", "false"):
-        raise ConfigError("notes must be true or false")
-    data["notes"] = notes == "true"
+    for key in ("notes", "remember", "wikipedia"):
+        value = str(data.get(key, True)).lower()
+        if value not in ("true", "false"):
+            raise ConfigError(f"{key} must be true or false")
+        data[key] = value == "true"
     for key, default, lowest, highest in (("threads", 4, 1, 256), ("gpu_layers", 99, 0, 999)):
         try:
             data[key] = int(data.get(key, default))
@@ -190,10 +192,6 @@ def load(environ=None):
             raise ConfigError(f"{key} must be a number") from None
         if not lowest <= data[key] <= highest:
             raise ConfigError(f"{key} must be between {lowest} and {highest}")
-    wikipedia = str(data.get("wikipedia", True)).lower()
-    if wikipedia not in ("true", "false"):
-        raise ConfigError("wikipedia must be true or false")
-    data["wikipedia"] = wikipedia == "true"
     if data.get("backend", "auto") not in BACKENDS:
         raise ConfigError(f"backend must be one of {', '.join(BACKENDS)}")
     if data.get("voice", "joe") not in VOICES:
@@ -207,16 +205,21 @@ def load(environ=None):
 
 
 def save_skin(path, name):
-    """Sets the skin in the config file. Every other line, comments included, stays as it is."""
+    save_setting(path, "skin", name)
+
+
+def save_setting(path, key, value):
+    """Sets a text or a switch in the config file. Every other line, comments included, stays as it is."""
+    written = str(value).lower() if isinstance(value, bool) else f'"{value}"'
     path = path.resolve()  # A linked file stays a link.
     text = path.read_bytes().decode() if path.exists() else ""
     table = re.search(r"^[ \t]*\[", text, re.MULTILINE)
     cut = table.start() if table else len(text)
-    setting = r"""^([ \t]*skin[ \t]*=[ \t]*)(?:"[^"\n]*"|'[^'\n]*')"""
-    head, found = re.subn(setting, rf'\g<1>"{name}"', text[:cut], count=1, flags=re.MULTILINE)
-    changed = ("" if found else f'skin = "{name}"\n') + head + text[cut:]
-    if tomllib.loads(changed) != {**tomllib.loads(text), "skin": name}:
-        raise ConfigError(f"{path}: could not set the skin")
+    setting = rf"""^([ \t]*{key}[ \t]*=[ \t]*)(?:"[^"\n]*"|'[^'\n]*'|true|false)"""
+    head, found = re.subn(setting, rf"\g<1>{written}", text[:cut], count=1, flags=re.MULTILINE)
+    changed = ("" if found else f"{key} = {written}\n") + head + text[cut:]
+    if tomllib.loads(changed) != {**tomllib.loads(text), key: value}:
+        raise ConfigError(f"{path}: could not set {key}")
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".config-")
     try:

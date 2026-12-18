@@ -5,7 +5,10 @@ llama.cpp, which stays loaded between questions and gives on_part the text as it
 back to Colibri, which loads the model every time and only has the whole answer.
 """
 
+import json
 import re
+import threading
+from dataclasses import replace
 
 from . import processes, sandbox
 from .speech import WORKERS
@@ -44,6 +47,41 @@ class LlamaBackend(WarmModel):
 
     def ask(self, slot, question, temperature=0.0, on_part=None):
         return tidy(self.details(slot, question, temperature, on_part)["answer"])
+
+
+class SideModel:
+    """A model for work that can wait. It runs on the processor, in a process of its own that ends afterwards.
+
+    That way Hermes' model stays loaded, so the next answer is as fast as ever.
+    """
+
+    def __init__(self, config, slot):
+        self.llama, self.slot = LlamaBackend(replace(config, gpu_layers=0)), slot
+        self.stopped = threading.Event()
+        self.process = None
+
+    def ready(self):
+        return self.llama.ready() and self.llama.config.model_path(self.slot).is_file()
+
+    def start(self):
+        self.stopped = threading.Event()
+        return self.stopped
+
+    def stop(self):
+        self.stopped.set()
+        if self.process is not None and self.process.poll() is None:
+            self.process.kill()
+
+    def run(self, messages, seconds, stopped):
+        """What ask_once.py prints. Setting `stopped` before the process runs ends it at once."""
+
+        def started(process):
+            self.process = process
+            if stopped.is_set():
+                process.kill()
+
+        data = "".join(json.dumps(message) + "\n" for message in messages).encode()
+        return processes.run(self.llama.command(self.slot), data, seconds, started)
 
 
 class ColibriBackend:

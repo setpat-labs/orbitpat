@@ -87,6 +87,7 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
         self.menu = self.voice_menu = self.skin_menu = self.policy_menu = None
 
         self.timers = {}
+        self.set_up_memory()
         self.root = tk.Tk(className=SCREEN_NAME)
         self.root.title(f"{SCREEN_NAME}   •   Local ship computer")
         self.root.geometry("1184x680+42+26")
@@ -117,7 +118,11 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
     def pump(self):
         while not self.events.empty():
             turn, key, data = self.events.get()
-            if turn == self.turn and not (self.auto and self.auto_event(key, data)):
+            if key == "learned":
+                self.learned(*data)
+            elif key == "forgot":
+                self.forgot(*data)
+            elif turn == self.turn and not (self.auto and self.auto_event(key, data)):
                 self.handle(key, data)
         self.show_draft()
         self.timers["pump"] = self.root.after(70, self.pump)
@@ -156,6 +161,8 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
             if self.mode == "hermes":
                 self.last_tier = self.turn_tier
                 self.transcript.add(self.turns[-1])
+                if key == "answer":
+                    self.learn_from(self.words)
             if not self.speech:
                 self.reply_ready()
             elif self.sentences is None:  # The voice has failed by now.
@@ -221,6 +228,7 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
         self.summariser.stop()
         self.hermes.stop()
         self.notes.stop()
+        self.leave_memory()
         processes.kill_all()
         self.speech_engine.stop()
         for timer in self.timers.values():

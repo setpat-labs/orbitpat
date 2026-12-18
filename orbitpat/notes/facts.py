@@ -1,10 +1,40 @@
-"""Facts about the user, in a note of their own: what "forget that" and similar requests mean, and the answers."""
+"""Lasting facts about the user: which words may hold one, and what "forget that" and similar requests mean.
 
+A fact is always a piece of what the user said, word for word. The model only says whether to keep it,
+so it cannot add anything of its own.
+"""
+
+import json
 import re
 import textwrap
 
+from .. import processes
+from ..models import SideModel
+from ..transcript import pair
+
 NOTE = "About me"
 MOST_SPOKEN = 200  # Characters of facts in one spoken answer.
+
+SLOT = "everyday"  # Quick misses half of the facts.
+SURE = 3  # How many times likelier KEEP must be than DROP.
+TASK = """You sort sentences that a user said to an assistant.
+Write KEEP if it is a personal detail such as a name, family member, pet, home, job, allergy, diet, hobby, \
+taste, birthday or plan.
+Write DROP if it is about the conversation, a mood, or what happens right now."""
+EXAMPLES = (
+    ("My name is Ana", "KEEP"),
+    ("I am hungry", "DROP"),
+    ("We are moving to Oslo in March", "KEEP"),
+    ("I think so too", "DROP"),
+    ("I don't eat meat", "KEEP"),
+    ("I did not hear that", "DROP"),
+    ("My brother is called Tom", "KEEP"),
+    ("My tea is too hot", "DROP"),
+    ("I work in a bank", "KEEP"),
+    ("I like your answer", "DROP"),
+    ("I love old films", "KEEP"),
+    ("I just came home", "DROP"),
+)
 
 MINE = re.compile(r"\b(?:i|my|we|our)\b", re.IGNORECASE)
 CLOCK = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d ")  # A line of a daily note.
@@ -17,6 +47,27 @@ ASKING = re.compile(
     r"|.*\b(?:want|need|like|love) (?:you )?to (?:know|ask|hear)\b",
     re.IGNORECASE,
 )
+# The whole message is then about a text or a part to play, not about the user: "Translate this. My name is Tom."
+ACTING = re.compile(
+    OPENING + r"(?:(?:can|could|would|will) you (?:please )?|let's |i'd like to )?"
+    r"(?:translate|correct|proofread|check|fix|improve|shorten|rephrase|reword|rewrite|paraphrase|"
+    r"summari[sz]e|repeat|finish|complete|spell|say|read|write|play|act|pretend|imagine|role-?play)\b"
+    r"|.*\b(?:want|need|like) you to\b|.*\byou(?:'re| are) (?:now |a |an |the )",
+    re.IGNORECASE,
+)
+# About the conversation, hearsay, or only true right now.
+PASSING = re.compile(
+    r"\b(?:you|your|yours|that|it|this(?! (?:year|month|spring|summer|autumn|winter|christmas)\b)|question|answer|"
+    r"just|now|today|tonight|already|think|thought|mean|meant|guess|"
+    r"suppose|see|hear|heard|read|said|say|agree|hope|know|understand|understood|forgot|feel|asked|asking|told|tells|should|"
+    r"wonder|wondering|sorry|joking)\b",
+    re.IGNORECASE,
+)
+# Where one statement ends and the next one about the user begins.
+BORDER = re.compile(
+    r"(?:[,;:]\s*(?:and|but|so|because)?|\s(?:and|but|so|because))\s+(?=(?:i|my|we|our)\b)", re.IGNORECASE
+)
+
 POLITE = r"(?:(?:please|hey|okay|ok|orbit|can you|could you|now)[, ]+)*"
 TELL = re.compile(
     POLITE + r"(?:tell me )?(?:what|everything|all)(?: do| have)? you(?:'ve)? "
@@ -44,6 +95,21 @@ YOU = {
 
 def plain(words):
     return " ".join(words.replace("’", "'").split())
+
+
+def statements(words):
+    """The pieces in which the user says something about themselves that may last. Questions give none."""
+    found, sentences = [], re.split(r"(?<=[.!?…:])\s+", plain(words))
+    if any(map(ACTING.match, sentences)):
+        return []
+    for sentence in sentences:
+        if sentence.endswith("?") or ASKING.match(sentence):
+            continue
+        for piece in BORDER.split(sentence):
+            piece = re.sub("^" + OPENING, "", piece, flags=re.IGNORECASE).strip(" .,;:!…")
+            if MINE.search(piece) and not ASKING.match(piece) and not PASSING.search(piece):
+                found.append(piece[:1].upper() + piece[1:])
+    return found
 
 
 def terms(text):
@@ -74,6 +140,17 @@ def subject(text):
     if first.partition("'")[0] in ("i", "we"):
         return "i"
     return re.match(r"\w*", rest)[0].rstrip("s") if first in ("my", "our") else ""
+
+
+def new(facts, lines):
+    """The facts that no line says already."""
+    known, found = [terms(bare(line)) for line in lines], []
+    for fact in facts:
+        words = terms(fact)
+        if not any(words <= old and ("not" in words) == ("not" in old) for old in known):
+            known.append(words)
+            found.append(fact)
+    return found
 
 
 def request(words):
@@ -115,10 +192,14 @@ def spoken(line):
     return text if text.split(" ")[0].isupper() else text[:1].lower() + text[1:]
 
 
+def about_user(lines):
+    """Without what the daily notes have about other things."""
+    return [line for line in lines if not CLOCK.match(line) or MINE.search(bare(line))]
+
+
 def told(lines):
     """What Orbit answers to "What do you know about me?" The newest facts count most."""
-    lines = [line for line in lines if CLOCK.match(line) is None or MINE.search(bare(line))]
-    chosen = []
+    lines, chosen = about_user(lines), []
     for line in reversed(lines):
         if chosen and len("; ".join([*chosen, spoken(line)])) > MOST_SPOKEN:
             break
@@ -140,3 +221,36 @@ def which(lines):
     """Asks which of the lines is meant."""
     some = "; ".join(textwrap.shorten(spoken(line), 50, placeholder="…") for line in lines[-3:])
     return f"I have not forgotten anything yet. Do you mean: {some}? Say “forget that” and then the whole sentence."
+
+
+class Picker(SideModel):
+    """Asks a model which statements are worth keeping."""
+
+    def __init__(self, config):
+        super().__init__(config, SLOT)
+
+    def pick(self, statements, stopped):
+        """The lasting facts among the statements, and how many of them it looked at before it was stopped."""
+        # As earlier turns, the examples are read only once. The model is also surer this way.
+        before = [{"role": "system", "content": TASK}]
+        for text, verdict in EXAMPLES:
+            before += pair(text, verdict)
+        options = {"before": before, "temperature": 0, "tokens": 1, "chances": True}
+        try:
+            output = self.run([{"question": text, **options} for text in statements], 120, stopped)
+        except processes.Ended as ended:
+            if not stopped.is_set():
+                raise
+            output = ended.output
+        replies = map(json.loads, output.split(b"\n")[:-1])  # The last piece is empty, or half a line.
+        chances = [reply.get("first", {}) for reply in replies if "answer" in reply]
+        return [text for text, first in zip(statements, chances, strict=False) if sure(first)], len(chances)
+
+
+def sure(first):
+    """True when the model clearly wants to keep it. A token may be only the beginning of the word."""
+
+    def chance(verdict):
+        return sum(p for token, p in first.items() if token.strip() and verdict.startswith(token.strip().upper()))
+
+    return chance("KEEP") > SURE * (chance("DROP") + 0.0001)

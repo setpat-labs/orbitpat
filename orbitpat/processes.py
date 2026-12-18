@@ -13,6 +13,14 @@ log_file = None
 _starter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="starter")
 
 
+class Ended(RuntimeError):
+    """The program failed or was killed. `output` is what it had said until then."""
+
+    def __init__(self, code, output):
+        super().__init__(f"exit {code}")
+        self.output = output
+
+
 def open_log(path):
     """Collects program messages and timings in a file. Off unless the user asks for it."""
     global log_file
@@ -44,7 +52,7 @@ def run(cmd, data=b"", timeout=45, started=None):
             raise RuntimeError("closing")
         output = process.communicate(input=data, timeout=timeout)[0]
         if process.returncode:
-            raise RuntimeError(f"exit {process.returncode}")
+            raise Ended(process.returncode, output)
         return output
     finally:
         if process.poll() is None:

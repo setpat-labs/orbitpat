@@ -105,9 +105,19 @@ class Session:
             raise RuntimeError(f"{found} was not searched")
 
     def ask(self, what, words, found=""):
-        self.app.words = words
+        self.app.words, self.app.source = words, "mic"
         self.app.show("review", "You asked", words)
         self.answer(what, found)
+
+    def learn(self):
+        """Waits until Orbit has remembered a fact by itself."""
+        deadline = time.monotonic() + 120
+        while not self.app.remembered:
+            if time.monotonic() > deadline:
+                raise RuntimeError("the fact was not remembered")
+            self.app.root.update()
+            time.sleep(0.005)
+        print(f"ok  remembered without being asked: {self.app.remembered}", flush=True)
 
     def run(self):
         app = self.app
@@ -116,6 +126,8 @@ class Session:
         self.answer("a spoken question to Hermes")
         self.ask("a note is saved", "Remember that my locker is number 42.")
         self.ask("a note is found", "What is the number of my locker?", "Note")
+        self.ask("a fact about the user", "My name is Ana.")
+        self.learn()
         fact = "How many moons does Mars have?"
         if app.wiki.file():
             self.ask("Wikipedia is searched", fact, "Wikipedia")

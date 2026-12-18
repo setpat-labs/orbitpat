@@ -142,6 +142,23 @@ class Notes:
         with self.lock:
             return self._facts()
 
+    def unknown(self, statements):
+        """Those that the note does not say yet."""
+        with self.lock:
+            return facts.new(statements, facts.about_user(self._facts())) if self.on else []
+
+    def learn(self, found):
+        """Adds facts that are not in the note yet. Returns the new lines."""
+        with self.lock:
+            found = facts.new(found, facts.about_user(self._facts())) if self.on and found else []
+            if not found:
+                return []
+            self._open_folder()
+            day = time.strftime("%Y-%m-%d")
+            lines = [f"{day}: {fact}" for fact in found]
+            self._request({"add": lines, "to": facts.NOTE, "day": day}, 10)
+            return lines
+
     def _facts(self):
         if not (self.vault / FOLDER).is_dir():
             return []

@@ -64,7 +64,7 @@ def audio_check(t):
     app = t.open()
     t.say("Before your first question, choose Check audio in the menu.")
     t.click(app.menu_button)
-    t.choose(app.menu, 2)
+    t.choose(app.menu, 3)
     t.shot("start")
     t.click(app.right)
     t.wait(lambda: app.state == "playing", "the test sentence", cut=True)
@@ -188,7 +188,7 @@ def notes(t):
     t.click(app.left)
     t.reply("saved")
     t.click(app.menu_button)
-    t.choose(app.menu, 5)
+    t.choose(app.menu, 6)
     t.say("Even in a new chat, Hermes looks in your notes before it answers.")
     t.ask("What is the number of my locker?", app.left)
     t.wait(lambda: app.state == "review", "the words", cut=True)
@@ -215,6 +215,38 @@ def notes_vault(t):
     t.say("That lasts until you close the window.")
 
 
+def about_me(t):
+    app = t.open()
+
+    def talk(words, title):
+        t.ask(words, app.left)
+        t.wait(lambda: app.state == "review", "the words", cut=True)
+        t.shot(title + "-words")
+        t.click(app.left)
+        t.reply(title)
+
+    t.say("Orbit can remember you, without being asked. Just mention something about yourself.")
+    talk("My name is Anna, and I am a vegetarian.", "told")
+    t.wait(lambda: app.remembered, "the facts", cut=True)
+    t.shot("remembered")
+    t.say("A moment later, it shows what it remembered. With Undo, you can take that back.")
+    t.point(app.undo_button)
+    t.say("Only your own words are kept. Questions, answers and Wikipedia never are.")
+    talk("What do you know about me?", "asked")
+    t.say("To remove a fact, say forget that, or name the fact.")
+    talk("Forget that I am a vegetarian.", "forgotten")
+    show = 'cd ~/Documents/Orbitpat*/Orbitpat; echo "About me.md"; echo; cat "About me.md"; sleep 60'
+    terminal = xterm(t, "60x10+300+250", "sh", "-c", show)
+    t.pause(1)
+    t.shot("note")
+    t.say("The facts are in a plain note on the Deck. You can read and edit it.")
+    terminal.kill()
+    t.click(app.menu_button)
+    t.shot("menu")
+    t.say("To switch this off, open the menu, and choose Remember facts about me.")
+    t.choose(app.menu, 2)
+
+
 def wikipedia(t):
     app = t.open()
     t.say("Orbit can look up facts in a Wikipedia stored on the Deck. Just ask.")
@@ -238,5 +270,6 @@ SCENES = {
     "skins": skins,
     "notes": notes,
     "notes-vault": notes_vault,
+    "about-me": about_me,
     "wikipedia": wikipedia,
 }

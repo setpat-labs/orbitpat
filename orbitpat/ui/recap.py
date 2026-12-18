@@ -25,6 +25,8 @@ class Recap:
             self.timers["fold"] = self.root.after(QUIET if above == FULL else 1, self.fold)
 
     def fold(self):
+        if self.stop_learning:
+            return  # learned() tries again.
         turn, stopped = self.transcript.turns[0], self.summariser.start()
         self.work("folded", lambda: (turn, self.summariser.ask(turn, stopped)))
 
