@@ -26,16 +26,20 @@ def fake_paplay(test, folder):
 
 
 # A microphone that does what the file "mic" says: "speech" is a second of sound and then silence,
-# "noise" is sound without end, "gone" is a device that has disappeared, "stalled" is one that sends nothing.
+# "noise" is sound without end, "gone" is a device that has disappeared, "stalled" is one that sends nothing,
+# "late" is one that needs a second for its first sample.
 # Anything else is silence.
 PAREC = """#!{python}
 import os, sys, time
-loud, quiet, spoken = bytes([0, 40]) * 512, bytes(1024), 0
+loud, quiet, spoken, started = bytes([0, 40]) * 512, bytes(1024), 0, False
 while True:
     with open({folder!r} + "/mic") as file:
         mode = file.read()
     if mode == "gone":
         sys.exit(1)
+    if mode == "late" and not started:
+        time.sleep(1)
+    started = True
     if mode == "stalled":
         time.sleep(0.01)
         continue

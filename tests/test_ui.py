@@ -463,7 +463,7 @@ class WindowTest(unittest.TestCase):
             (lambda: self.mic("stalled"), "Check the microphone"),
         )
         for i, (trouble, title) in enumerate(ends):
-            quick = mock.patch.multiple(ui.hands_free, CHECK_SECONDS=0.01, STALLED=0.4)
+            quick = mock.patch.multiple(ui.hands_free, CHECK_SECONDS=0.01, STALLED=0.4, SLOW_START=30)
             with self.subTest(title=title, case=i), quick:
                 self.mic("silence")
                 app.mic_status = lambda: ("microphone", "")
@@ -483,6 +483,44 @@ class WindowTest(unittest.TestCase):
         self.close_windows()
         self.assertIsNotNone(recorder.wait(10), "closing the window ends the recorder")
         self.assertFalse([p for p in processes.children if p.poll() is None])
+
+    def test_a_microphone_may_take_longer_for_its_first_sample(self):
+        app = self.app
+        self.converse()
+        with mock.patch.multiple(ui.hands_free, STALLED=0.3, SLOW_START=5):
+            self.mic("late")
+            self.press()
+            self.listening()
+            time.sleep(1.6)
+            self.listening()
+            self.press("Escape")
+        with mock.patch.multiple(ui.hands_free, STALLED=5, SLOW_START=0.4):
+            self.mic("stalled")
+            self.press()
+            self.wait_for(lambda: not app.auto and app.state == "idle", "the end, when none ever comes")
+            self.mic_is_off("Check the microphone")
+
+    def test_done_answers_a_question_from_hermes_and_ends_it_otherwise(self):
+        app, answers = self.app, iter(("The eggs are in. Are you done?", "Then stir it.", "Never reached."))
+        self.converse("How do I make a cake?", "Done.", "Done.")
+        app.hermes_reply = lambda words, history, tier, on_part=None: self.asked.append(words) or next(answers)
+        self.press()
+        self.wait_for(lambda: not app.auto, "the end")
+        self.assertEqual(self.asked, ["How do I make a cake?", "Done."], "the first one was an answer")
+        self.mic_is_off("Conversation ended")
+
+    def test_a_note_request_stays_on_screen_when_the_conversation_ends_while_it_is_saved(self):
+        app, gate, saved = self.app, threading.Event(), []
+        self.addCleanup(gate.set)
+        app.notes.save = lambda text: gate.wait(20) and saved.append(text)
+        self.converse("Remember that the door code is 42.")
+        self.press()
+        self.wait_for(lambda: app.view[0] == "Saving your note", "the note")
+        self.press("Escape")
+        gate.set()
+        self.wait_for(lambda: saved, "the saved note")
+        self.assertEqual([turn.words for turn in app.turns], ["Remember that the door code is 42."])
+        self.mic_is_off("Conversation ended")
 
     def test_noise_that_is_heard_as_bye_or_thank_you_changes_nothing(self):
         app = self.app

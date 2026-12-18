@@ -48,7 +48,6 @@ class StopWordsTest(unittest.TestCase):
             "Cancel.",
             "Exit.",
             "Pause.",
-            "Finish.",
             "No more questions.",
             "Turn off the microphone.",
             "Stop! Stop!",
@@ -69,6 +68,19 @@ class StopWordsTest(unittest.TestCase):
             "How do you say goodbye in French?",
             "What happens at the end of the conversation?",
             "No.",
+            "Well done.",
+            "Well done, Orbit.",
+            "Finish.",
+            "Finish it.",
+            "Finish that.",
+            "Can you finish?",
+            "Please finish.",
+            "Could you finish that?",
+            "Cancel that.",
+            "Close it.",
+            "So that's it?",
+            "Is that enough?",
+            "Done?",
             "Stop the chat about cats.",
             "Can you stop the washing machine?",
             "I want to stop smoking.",
@@ -97,3 +109,10 @@ class StopWordsTest(unittest.TestCase):
             self.assertTrue(noise(words), words)
         for words in ("Okay, bye.", "Thank you for the answer.", "Thanks.", "Are you there?", "Goodbye.", "Stop."):
             self.assertFalse(noise(words), words)
+
+    def test_an_answer_to_a_question_from_hermes_does_not_end_it(self):
+        for words in ("Done.", "Yes, that's it.", "Enough.", "I'm done.", "Okay, that's enough.", "No, we're done."):
+            self.assertTrue(stops(words), words)
+            self.assertFalse(stops(words, asked=True), words)
+        for words in ("Stop.", "Okay, stop listening.", "That's all.", "Never mind.", "Goodbye.", "Can you stop?"):
+            self.assertTrue(stops(words, asked=True), words)
