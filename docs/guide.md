@@ -126,6 +126,8 @@ The first line says whether the models run on the graphics chip or on the proces
 
 The quiz is small, so a difference of one or two answers means little. The last lines name the file with all numbers and answers.
 
+Two shorter tables follow. **Hermes** has the same times for a conversation: `first` is the first question, while the model loads. **Part** has the time to recognise five seconds of speech, to make the voice clip of one sentence, and to search Wikipedia and 500 made-up notes. [Our numbers from a Steam Deck](benchmarks.md) are there to compare.
+
 ## Hands-free
 
 1. On the Hermes tab, choose **Start Auto**.
