@@ -4,9 +4,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import bench, models
+from orbitpat import agent, audio, bench, bench_parts, context, models, notes
 from orbitpat.config import Config
 from orbitpat.speech import Speech
+from orbitpat.wiki import Wiki
 
 # One right and one wrong answer for each question, in order.
 ANSWERS = (
@@ -60,6 +61,8 @@ class BenchTest(unittest.TestCase):
             report = bench.run(settings, show=lines.append)
         self.assertEqual({slot: r["correct"] for slot, r in report["models"].items()}, {"quick": 0, "deep": 17})
         self.assertEqual(report["models"]["deep"]["first_token_seconds"], 0.25)
+        self.assertEqual(report["models"]["quick"]["words_per_second"], 1.6, "4 words in 20 tokens, 8 tokens/s")
+        self.assertTrue(any("search in 500 notes" in line for line in lines))
         self.assertEqual(spoken[:2], ["", "I do not know."], "the voice is loaded, then says the first sentence")
         self.assertEqual(len(spoken), 2 + 2 * len(bench.QUIZ), "one sentence for each question")
         self.assertIsNotNone(report["models"]["deep"]["first_word_seconds"])
@@ -67,3 +70,47 @@ class BenchTest(unittest.TestCase):
         (saved,) = (settings.data_dir / "bench").glob("*.json")
         self.assertEqual(json.loads(saved.read_text()), report)
         self.assertIn(str(saved), lines[-1])
+
+    def test_parts(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        vault = Path(folder.name) / "my vault"
+        settings = Config(data_dir=Path(folder.name), vault=vault, wikipedia=False, notes=False)
+        for path in (settings.speech_python, settings.model_path("quick"), settings.wikipedia_dir / "a.zim"):
+            path.parent.mkdir(parents=True)
+            path.touch()
+        settings.hermes_home.mkdir(parents=True)
+        clips, turns, vaults, spoken, lines = [], [], [], [], []
+
+        def reply(session, words, history, tier, on_part):
+            turns.append((tier, words, len(history)))
+            on_part("Yes. And")
+            return "Yes. And more."
+
+        def find(store, words):
+            vaults.append(store.vault)
+            self.assertEqual(len(list(store.vault.glob("*.md"))), bench_parts.NOTES)
+            return [context.Snippet("Note", "Note 1", "Shelf 1")]
+
+        with (
+            mock.patch.object(agent.Hermes, "reply", reply),
+            mock.patch.object(Speech, "voice", lambda speech, text, name: spoken.append(text) or b"wav"),
+            mock.patch.object(audio, "to_pcm", lambda wav: b"\1" * 10),
+            mock.patch.object(Speech, "hear", lambda speech, pcm: clips.append(pcm) or "text"),
+            mock.patch.object(Wiki, "find", lambda wiki, words: []),
+            mock.patch.object(notes.Notes, "find", find),
+        ):
+            questions = [question for question, _ in bench.QUIZ]
+            results = bench_parts.measure(settings, questions, bench.ask_aloud, lines.append)
+        self.assertEqual(list(results["hermes"]), ["quick"])
+        self.assertEqual(
+            list(results["parts"]), ["speech to text, 5 s", "text to speech, 1 line", "search in 500 notes"]
+        )
+        self.assertEqual(spoken.count("Yes."), 6, "only the first sentence counts towards the first word")
+        self.assertEqual(turns, [("fast", words, 2 * i) for i, words in enumerate(questions[:6])])
+        self.assertEqual({len(clip) for clip in clips}, {5 * 16000 * 2}, "exactly five seconds")
+        self.assertEqual(len(clips), bench_parts.REPEATS + 1)
+        self.assertNotIn(vault, vaults)
+        self.assertFalse(vaults[0].exists(), "the made-up notes are removed")
+        self.assertTrue(any("deep" in line and "not installed" in line for line in lines))
+        self.assertTrue(any("Wikipedia" in line and "failed: no result" in line for line in lines))

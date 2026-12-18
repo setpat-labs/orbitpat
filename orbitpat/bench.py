@@ -11,7 +11,7 @@ import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import __version__, config, models
+from . import __version__, bench_parts, config, models
 from .sentences import clean, cut
 from .speech import Speech
 
@@ -73,6 +73,7 @@ def measure(backend, slot, voice):
     began = time.monotonic()
     load = backend.details(slot, "Say hello.")["load"]
     first_answer, answers, waits, words, speeds, totals = time.monotonic() - began, [], [], [], [], []
+    paces = []  # Words per second. A token is often only a piece of a word.
     for question, pattern in QUIZ:
         reply, total, first_word = ask_aloud(backend, slot, question + STYLE, voice)
         totals.append(total)
@@ -82,6 +83,7 @@ def measure(backend, slot, voice):
         waits.append(timings["prompt_ms"] / 1000)
         if timings["predicted_n"] > 4:  # One or two tokens are too few to time.
             speeds.append(timings["predicted_per_second"])
+            paces.append(len(reply["answer"].split()) * speeds[-1] / timings["predicted_n"])
         answer = " ".join(reply["answer"].split())
         answers.append({"question": question, "answer": answer, "correct": correct(answer, pattern)})
     return {
@@ -90,6 +92,7 @@ def measure(backend, slot, voice):
         "first_token_seconds": round(statistics.median(waits), 2),
         "first_word_seconds": round(statistics.median(words), 2) if words else None,
         "tokens_per_second": round(statistics.median(speeds), 1) if speeds else None,
+        "words_per_second": round(statistics.median(paces), 1) if paces else None,
         "answer_seconds": round(statistics.median(totals), 2),
         "correct": sum(a["correct"] for a in answers),
         "questions": len(answers),
@@ -128,6 +131,7 @@ def run(settings, show=print):
         "threads": settings.threads,
         "gpu_layers": settings.gpu_layers if settings.gpu else 0,
         "models": results,
+        **bench_parts.measure(settings, [question for question, _ in QUIZ], ask_aloud, show),
     }
     folder = settings.data_dir / "bench"
     folder.mkdir(parents=True, exist_ok=True)
