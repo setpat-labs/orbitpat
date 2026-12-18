@@ -209,15 +209,15 @@ class RuntimeTest(unittest.TestCase):
             sp.run(make, input=json.dumps(ARTICLES).encode(), check=True, capture_output=True)
         return self.write("config.toml", f'data_dir = "{self.data}"\nvault = "{self.home}/vault"\ngpu_layers = 0\n')
 
-    def test_nothing_reaches_for_the_network_with_parakeet(self):
-        self.test_nothing_reaches_for_the_network("parakeet")
+    def test_nothing_reaches_for_the_network_without_parakeet(self):
+        """After --skip parakeet, or new code without a new run of the installer: Whisper, and no complaint."""
+        self.test_nothing_reaches_for_the_network("whisper")
 
-    def test_nothing_reaches_for_the_network(self, recogniser="whisper"):
+    def test_nothing_reaches_for_the_network(self, recogniser="parakeet"):
         settings = self.install_stand_ins()
-        if recogniser == "parakeet":
+        if recogniser == "parakeet":  # Nothing is set: it is the default.
             for name in PARAKEET_FILES:
                 self.write(f"data/parakeet/{name}", "stand-in")
-            settings.write_text(settings.read_text() + 'recogniser = "parakeet"\n')
         env = dict(os.environ, ORBITPAT_CONFIG=str(settings))
         env["PATH"] = f"{self.home}/bin:{env['PATH']}"
         self.write("vault/Orbitpat/.keep")
@@ -228,6 +228,7 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, f"\n{messages}\n{result.stdout}")
         self.assertIn("0 network routes\n", result.stdout, "it must run without a network")
         self.assertIn(f"recogniser: starting {recogniser}\n", log.read_text(errors="replace"))
+        self.assertNotIn("parakeet failed", log.read_text(errors="replace"), "a missing Parakeet is no error")
         print("\n" + result.stdout, end="")
         # The models do use their private loopback, so an empty trace would mean that nothing was watched.
         self.assertIn('inet_addr("127.0.0.1")', log.with_suffix(".strace").read_text())

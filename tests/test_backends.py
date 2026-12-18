@@ -290,7 +290,7 @@ asr.serve(lambda samples: f" {len(samples)} bytes ", open(0, "rb", buffering=0),
 
     def parakeet(self, program):
         """A Speech that chose Parakeet, whose recognisers are this program. It gets the name and the paths."""
-        ears = speech.Speech(dataclasses.replace(self.config, recogniser="parakeet"))
+        ears = speech.Speech(self.config)
         ears._command = lambda *paths, environment=None: [sys.executable, "-c", program]
         self.addCleanup(ears.stop)
         (self.data / "vad").mkdir()
@@ -308,7 +308,9 @@ for line in sys.stdin:
     print(json.dumps({"answer": sys.argv[2]}), flush=True)
 """
         ears = self.parakeet(program)
-        self.assertEqual((ears.hear(), ears.hears_with()), ("whisper", "Whisper base.en (Parakeet is not installed)"))
+        self.assertEqual(
+            (ears.hear(), ears.hears_with()), ("whisper", "Whisper base.en (run ./install.sh for Parakeet)")
+        )
         first = ears.listener.process
         # The encoder is the first file and nearly all of the download. An installation can stop after it.
         self.install_parakeet("encoder.int8.onnx")
@@ -320,7 +322,12 @@ for line in sys.stdin:
         self.install_parakeet("tokens.txt")
         self.assertEqual((ears.hear(), ears.hears_with()), ("parakeet", "Parakeet"))
         self.assertEqual(first.wait(5), 0, "only one recogniser stays in memory")
-        self.assertEqual(speech.Speech(self.config).hears_with(), "Whisper base.en")
+        whisper = speech.Speech(dataclasses.replace(self.config, recogniser="whisper"))
+        whisper._hear_command = ears._hear_command
+        self.addCleanup(whisper.stop)
+        self.assertEqual((whisper.hear(), whisper.hears_with()), ("whisper", "Whisper base.en"), "a choice is kept")
+        small = speech.Speech(dataclasses.replace(self.config, recogniser="whisper", little_memory=True))
+        self.assertEqual(small.hears_with(), "Whisper base.en (Parakeet needs 6 GB of memory)")
 
     def faulty(self, fault):
         """A Speech that chose an installed Parakeet with this fault, and the list of recognisers it starts.
@@ -381,7 +388,7 @@ for line in sys.stdin:
         self.addCleanup(ears.stop)
         with self.assertRaises(RuntimeError):
             ears.hear()
-        self.assertEqual(ears.hears_with(), "Whisper base.en")
+        self.assertEqual(ears.hears_with(), "Whisper base.en (run ./install.sh for Parakeet)")
 
     def test_a_recording_is_overwritten_as_soon_as_it_is_recognised(self):
         from orbitpat.workers import asr

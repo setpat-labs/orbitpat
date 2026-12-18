@@ -99,6 +99,28 @@ class ConfigTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {ENV_PREFIX + "PUSH_TO_TALK": "false"}):
             self.assertFalse(config.load().push_to_talk)
 
+    def test_parakeet_hears_unless_whisper_is_chosen_or_memory_is_short(self):
+        meminfo = self.home / "meminfo"
+        meminfo.write_text("MemFree:  1 kB\nMemTotal:       15229588 kB\n")
+        self.assertEqual((config.memory_gb(meminfo), config.memory_gb(meminfo.with_name("none"))), (15.229588, None))
+        for memory, written, expected in (
+            (15.2, "", ("parakeet", False)),
+            (None, "", ("parakeet", False)),  # No /proc/meminfo: not Linux, and nothing is known.
+            (7.6, "", ("parakeet", False)),
+            (5.7, "", ("whisper", True)),
+            (5.7, 'recogniser = "parakeet"', ("parakeet", False)),
+            (5.7, 'recogniser = "whisper"', ("whisper", False)),
+            (15.2, 'recogniser = "whisper"', ("whisper", False)),
+        ):
+            with (
+                self.subTest(memory=memory, written=written),
+                mock.patch.object(config, "memory_gb", return_value=memory),
+            ):
+                self.write(written + "\n")
+                settings = config.load()
+                self.assertEqual((settings.recogniser, settings.little_memory), expected)
+        self.assertEqual(config.Config().hearing()[0], "whisper", "nothing is installed here, and that is no error")
+
     def test_mistakes_are_reported(self):
         for text in (
             "thread = 4",

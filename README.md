@@ -15,7 +15,7 @@ Small models make things up. In our own test the smallest one said that Mars has
 
 - 64-bit x86 Linux with PulseAudio or PipeWire, and a screen of at least 1184 × 680
 - 16 GB of memory for the Deep model
-- About 14 GB of free storage
+- About 15 GB of free storage, for a download of 10.5 GB
 - Python 3.11 or newer with tkinter, plus `bubblewrap`, `curl`, `ffmpeg`, `git` and the PulseAudio tools (`pactl`, `parec`, `paplay`)
 
 The installer checks for these and names what is missing. It never asks for root.
@@ -35,7 +35,7 @@ This repository contains only Orbitpat's own code. The installer downloads the m
 
 | Option | Effect |
 |---|---|
-| `--skip ID` | Leave a component out, for example `--skip qwen-deep` to save 5.7 GB |
+| `--skip ID` | Leave a component out, for example `--skip qwen-deep` to save 5.7 GB, or `--skip parakeet` to save 0.7 GB and [hear with Whisper](#hearing) |
 | `--with ID` | Add an optional one, such as `adi-everyday` |
 | `--only ID` | Install just this one |
 | `--no-launcher` | Add no `orbitpat` command, no menu entry and no icon |
@@ -90,7 +90,8 @@ On the processor only, the whole text takes 0.5, 3.2 and 6.7 seconds with ask on
 
 | Before the model | Seconds |
 |---|---|
-| Recognise five seconds of speech (measured again on 18 December) | 1.0 |
+| Recognise five seconds of speech with Parakeet (measured on 18 December) | 0.5 |
+| The same with Whisper | 1.0 |
 | Look up a question in Wikipedia (`wiki-simple`) | 0.2 |
 | Search 500 notes | 0.01 |
 
@@ -108,13 +109,19 @@ ORBITPAT_VOICE=alba ORBITPAT_THREADS=6 ~/.local/bin/orbitpat
 
 ### Hearing
 
-Orbit turns your speech into text with Whisper base.en. A larger model, Parakeet, made half as many mistakes in our test on a Steam Deck: 13 of 100 sentences had a mistake, against 27 with Whisper. A short sentence took 0.3 seconds, against 0.4. It needs a download of 661 MB and about 1.1 GB of memory while it is loaded, 1.5 GB after a long turn, against 0.4 and 0.7 GB. It is optional and off until you choose it:
+Orbit turns your speech into text with Parakeet. In our test on a Steam Deck, 13 of 100 sentences had a mistake with it, against 27 with Whisper base.en, which Orbit used until 18 December 2026. A short sentence takes 0.3 seconds, against 0.4. Only the first question after a pause of five minutes is slower, by about two seconds if it is short, because Parakeet takes 2.6 seconds to load. Parakeet is a download of 661 MB and holds about 1.1 GB of memory while it is loaded, 1.5 GB after a long turn, against 0.4 and 0.7 GB.
 
-```sh
-./install.sh --with parakeet
-```
+Whisper is installed too, and Orbit hears with it when Parakeet is not there or cannot load. That needs no setting and gives no error. The **Menu** shows which one hears, and what to do for the other:
 
-Then set `recogniser = "parakeet"` in `config.toml`, above any `[models]` or `[labels]` table, or start with `ORBITPAT_RECOGNISER=parakeet`. The **Menu** shows which one Orbit hears with. If Parakeet is not completely installed or cannot load, Orbit goes on with Whisper and says so there. [docs/benchmarks.md](docs/benchmarks.md#how-well-it-hears) has the test and all seven models.
+| Menu | Meaning |
+|---|---|
+| Hears with: Parakeet | Nothing to do |
+| Hears with: Whisper base.en (run ./install.sh for Parakeet) | You updated Orbitpat, or left Parakeet out with `--skip parakeet`. Run `./install.sh` in the cloned folder. It downloads only what is missing |
+| Hears with: Whisper base.en (Parakeet did not work) | Parakeet failed three times and Whisper took over until the next start. Run `./install.sh` again, which checks every file |
+| Hears with: Whisper base.en (Parakeet needs 6 GB of memory) | The computer has less than 6 GB of memory in all, so Orbit keeps the smaller one. `recogniser = "parakeet"` uses Parakeet anyway |
+| Hears with: Whisper base.en | You chose it |
+
+To stay with Whisper, set `recogniser = "whisper"` in `config.toml`, above any `[models]` or `[labels]` table, or start with `ORBITPAT_RECOGNISER=whisper`. The limit of 6 GB is a calculation, not a measurement: the Everyday model is a file of 2.7 GB and Parakeet adds up to 1.5 GB. On the Steam Deck with 16 GB, 5.9 GB stayed available with Parakeet next to the Deep model. [docs/benchmarks.md](docs/benchmarks.md#how-well-it-hears) has the test and all seven models.
 
 ### Notes
 
@@ -220,8 +227,8 @@ None of these are in this repository. [THIRD_PARTY.md](THIRD_PARTY.md) has the f
 | [ADI Qwen3.5 4B](https://huggingface.co/AdvancedDataIntelligence/adi-qwen3.5-4b-glm5.2-general-GGUF) (optional) | Language model | [Apache-2.0](https://huggingface.co/AdvancedDataIntelligence/adi-qwen3.5-4b-glm5.2-general-GGUF) |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) | Runs the models | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE) |
 | [Colibri](https://github.com/JustVugg/colibri) | Fallback for the ask-once models | [Apache-2.0](https://github.com/JustVugg/colibri/blob/3f367b9bd0b426db1856948c0df94219e1b1a0b7/LICENSE) |
-| [Whisper base.en](https://github.com/openai/whisper) | Speech to text | [MIT](https://github.com/openai/whisper/blob/main/LICENSE) |
-| [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA (optional) | Speech to text with fewer mistakes | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Whisper base.en](https://github.com/openai/whisper) | Speech to text when Parakeet is not there | [MIT](https://github.com/openai/whisper/blob/main/LICENSE) |
+| [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA | Speech to text | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Silero VAD](https://github.com/snakers4/silero-vad) | Finds speech and pauses | [MIT](https://github.com/snakers4/silero-vad/blob/master/LICENSE) |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and [NumPy](https://numpy.org) | Run the speech models | [Apache-2.0](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.4/LICENSE), [BSD-3-Clause](https://github.com/numpy/numpy/blob/v2.5.5/LICENSE.txt) |
 | [espeak-ng](https://github.com/espeak-ng/espeak-ng) | Text to phonemes | [GPL-3.0](https://github.com/espeak-ng/espeak-ng/blob/1.52.0/COPYING) |

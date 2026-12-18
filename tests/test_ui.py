@@ -796,9 +796,14 @@ class WindowTest(unittest.TestCase):
         self.assertIsNone(model.poll(), "the model stays loaded")
 
     def test_the_menu_says_which_recogniser_hears(self):
-        self.assertEqual(self.choose("Hears with: Whisper base.en"), "disabled", "it tells, it is no button")
+        self.assertEqual(
+            self.choose("Hears with: Whisper base.en (run ./install.sh for Parakeet)"),
+            "disabled",
+            "it tells, it is no button",
+        )
+        self.reopen_with(dataclasses.replace(self.app.config, recogniser="whisper"))
+        self.choose("Hears with: Whisper base.en")
         self.reopen_with(dataclasses.replace(self.app.config, recogniser="parakeet"))
-        self.choose("Hears with: Whisper base.en (Parakeet is not installed)")
         self.app.speech_engine.misses = 3
         self.choose("Hears with: Whisper base.en (Parakeet did not work)")
         for name in config.PARAKEET_FILES:
