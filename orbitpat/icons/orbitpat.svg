@@ -14,11 +14,11 @@
     <path d="M16.7 87A120 38 22 0 1 239.3 177" stroke="#5180a4" stroke-width="14"/>
   </g>
   <circle cx="128" cy="132" r="90" fill="url(#planet)" stroke="#061b32" stroke-width="8"/>
-  <path d="M68 106a62 46 0 0 1 120 0q-60 30-120 0z" fill="#061b32"/>
-  <g fill="#a2fff1">
-    <rect x="97" y="70" width="20" height="38" rx="10"/>
-    <rect x="139" y="70" width="20" height="38" rx="10"/>
+  <g fill="#061b32">
+    <rect x="102" y="64" width="22" height="36" rx="11"/>
+    <rect x="148" y="64" width="22" height="36" rx="11"/>
   </g>
+  <path d="M108 114q28 24 56 0" fill="none" stroke="#061b32" stroke-width="14" stroke-linecap="round"/>
   <g fill="none" stroke-linecap="round">
     <path d="M16.7 87A120 38 22 0 0 239.3 177" stroke="#061b32" stroke-width="24"/>
     <path d="M16.7 87A120 38 22 0 0 239.3 177" stroke="#ffd08a" stroke-width="14"/>
