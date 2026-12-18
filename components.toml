@@ -193,6 +193,44 @@ size = 835554
 path = "whisper/base.en-tokens.txt"
 
 [[component]]
+id = "parakeet"
+name = "Parakeet TDT 0.6B v2 (sherpa-onnx export, int8)"
+purpose = "Speech to text with fewer mistakes. Choose it with recogniser = \"parakeet\""
+revision = "84b478d541cdbf0c296a7ab5f1e20a6f8f998114"
+homepage = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "parakeet-tdt-0.6b-v2 by NVIDIA, CC BY 4.0. Converted to ONNX and quantised by the sherpa-onnx project."
+note = "CC BY 4.0 allows commercial use and asks for credit and a note of changes. The original (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) and the converted copy both state it."
+default = false
+cleared = true
+decision = "Ben, 2026-12-18"
+
+[[component.file]]
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114/encoder.int8.onnx"
+sha256 = "92a10bd9c23936ea0566c29f963bc57c2a5df4261b6a8921c39abea66557ca8b"
+size = 652282309
+path = "parakeet/encoder.int8.onnx"
+
+[[component.file]]
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114/decoder.int8.onnx"
+sha256 = "4d097bae3bac5c96018d5293ba39f1b657296102b142affda40378f38b020f41"
+size = 7257753
+path = "parakeet/decoder.int8.onnx"
+
+[[component.file]]
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114/joiner.int8.onnx"
+sha256 = "77a29f3e5ac7d37074e0af465391b80f314015d5b97f0f90c6c7767f1d56f428"
+size = 1739080
+path = "parakeet/joiner.int8.onnx"
+
+[[component.file]]
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114/tokens.txt"
+sha256 = "ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d"
+size = 9384
+path = "parakeet/tokens.txt"
+
+[[component]]
 id = "silero-vad"
 name = "Silero VAD"
 purpose = "Detects when you speak and pause"

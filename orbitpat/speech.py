@@ -1,4 +1,4 @@
-"""Speech to text (Silero VAD, Whisper) and text to speech (Piper voices), all sandboxed.
+"""Speech to text (Silero VAD, Whisper or Parakeet) and text to speech (Piper voices), all sandboxed.
 
 Both directions run through sherpa-onnx. The Piper program itself is not used.
 """
@@ -30,9 +30,17 @@ class Recogniser(WarmModel):
     shares_memory = True
 
 
+NAMES = {"whisper": "Whisper base.en", "parakeet": "Parakeet"}
+# Times in a row the chosen recogniser may fail, while loading or on a recording, before Whisper takes over
+# until the restart. Each failed try costs its loading time, so there are few.
+MOST_MISSES = 3
+
+
 class Speech:
     def __init__(self, config):
         self.config = config
+        self.misses = 0
+        self.answered = None  # The recogniser that last did the work: a recording, or stepping in for a failure.
         self.speaker = Voice(UNLOAD_AFTER)
         self.listener = Recogniser(UNLOAD_AFTER)
 
@@ -52,12 +60,49 @@ class Speech:
         """
         if pcm and len(pcm) < 9600:
             raise ValueError("recording too short")
-        reply = self.listener.request("whisper", self._hear_command, {"bytes": len(pcm)}, HEAR_SECONDS, data=pcm)
+        name, folder = self.hearing()
+        try:
+            text = self._recognise(name, folder, pcm)
+        except (RuntimeError, OSError) as error:
+            if name == "whisper" or processes.closing.is_set():
+                raise
+            # The chosen recogniser is damaged, was ended for memory, or hangs. The question is not lost.
+            self.misses += 1
+            processes.note(f"recogniser: {name} failed ({type(error).__name__}: {error}), using whisper")
+            name, text = "whisper", self._recognise("whisper", self.config.whisper_dir, pcm)
+            self.answered = name
+        else:
+            if pcm and name != "whisper":
+                self.misses = 0  # It recognised a real recording. Loading alone proves nothing.
+            if pcm or not self.misses:  # After a failure, loading again is not yet doing the work.
+                self.answered = name
+        return text
+
+    def hearing(self):
+        """(name, folder) of the recogniser that the next question goes to."""
+        if self.misses >= MOST_MISSES:
+            return "whisper", self.config.whisper_dir
+        return self.config.hearing()
+
+    def hears_with(self):
+        """The recogniser that did the work last, for the Menu and the measurement, or the one that will.
+
+        Says so when it is not the chosen one.
+        """
+        name, chosen = self.answered or self.hearing()[0], self.config.recogniser
+        if name == chosen:
+            return NAMES[name]
+        return f"{NAMES[name]} ({NAMES[chosen]} {'did not work' if self.misses else 'is not installed'})"
+
+    def _recognise(self, name, folder, pcm):
+        command = lambda: self._hear_command(name, folder.resolve())  # noqa: E731
+        reply = self.listener.request(name, command, {"bytes": len(pcm)}, HEAR_SECONDS, data=pcm)
         return reply["answer"].strip()
 
-    def _hear_command(self):
-        whisper, vad = self.config.whisper_dir.resolve(), self.config.vad_model.resolve()
-        return self._command(whisper, vad, environment=WIPE) + [str(WORKERS / "asr.py"), str(whisper), str(vad)]
+    def _hear_command(self, name, folder):
+        processes.note(f"recogniser: starting {name}")
+        vad = self.config.vad_model.resolve()
+        return self._command(folder, vad, environment=WIPE) + [str(WORKERS / "asr.py"), name, str(folder), str(vad)]
 
     def get_ready(self):
         """Loads the recogniser while the user is still speaking. Returns at once."""

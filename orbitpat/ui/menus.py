@@ -85,6 +85,7 @@ class Menus:
         voice = self.voice_name.title() if self.speech else "Text only"
         self._entry("cascade", menu, f"Voice: {voice}", menu=self.voice_menu)
         self._entry("cascade", menu, f"Skin: {self.cv.skin.title}", menu=self.skin_menu)
+        self._entry("command", menu, f"Hears with: {self.speech_engine.hears_with()}", state="disabled")
         chat_only = "disabled" if self.checking else "normal"
         able = "normal" if self.notes.on else "disabled"
         title = "Remember facts about me"

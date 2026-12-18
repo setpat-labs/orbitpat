@@ -60,6 +60,8 @@ class ManifestTest(unittest.TestCase):
             folder = settings.voice_dir(name)
             for file in (f"{folder.name}.onnx", f"{folder.name}.onnx.json", "MODEL_CARD"):
                 self.assertIn(str(folder / file), paths)
+        for file in config.PARAKEET_FILES:
+            self.assertIn(str(settings.parakeet_dir / file), paths)
         for path in (settings.vad_model, settings.llama_dir, settings.colibri_dir, settings.espeak_dir):
             self.assertIn(str(path), paths)
         self.assertIn(str(settings.libzim_dir), paths)

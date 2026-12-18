@@ -106,6 +106,16 @@ Copy [config.example.toml](config.example.toml) to `~/.config/orbitpat/config.to
 ORBITPAT_VOICE=alba ORBITPAT_THREADS=6 ~/.local/bin/orbitpat
 ```
 
+### Hearing
+
+Orbit turns your speech into text with Whisper base.en. A larger model, Parakeet, made half as many mistakes in our test on a Steam Deck: 13 of 100 sentences had a mistake, against 27 with Whisper. A short sentence took 0.3 seconds, against 0.4. It needs a download of 661 MB and about 1.1 GB of memory while it is loaded, 1.5 GB after a long turn, against 0.4 and 0.7 GB. It is optional and off until you choose it:
+
+```sh
+./install.sh --with parakeet
+```
+
+Then set `recogniser = "parakeet"` in `config.toml`, above any `[models]` or `[labels]` table, or start with `ORBITPAT_RECOGNISER=parakeet`. The **Menu** shows which one Orbit hears with. If Parakeet is not completely installed or cannot load, Orbit goes on with Whisper and says so there. [docs/benchmarks.md](docs/benchmarks.md#how-well-it-hears) has the test and all seven models.
+
 ### Notes
 
 Orbitpat can remember things in a vault: a folder of Markdown files that [Obsidian](https://obsidian.md) can open too.
@@ -211,6 +221,7 @@ None of these are in this repository. [THIRD_PARTY.md](THIRD_PARTY.md) has the f
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) | Runs the models | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE) |
 | [Colibri](https://github.com/JustVugg/colibri) | Fallback for the ask-once models | [Apache-2.0](https://github.com/JustVugg/colibri/blob/3f367b9bd0b426db1856948c0df94219e1b1a0b7/LICENSE) |
 | [Whisper base.en](https://github.com/openai/whisper) | Speech to text | [MIT](https://github.com/openai/whisper/blob/main/LICENSE) |
+| [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA (optional) | Speech to text with fewer mistakes | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Silero VAD](https://github.com/snakers4/silero-vad) | Finds speech and pauses | [MIT](https://github.com/snakers4/silero-vad/blob/master/LICENSE) |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and [NumPy](https://numpy.org) | Run the speech models | [Apache-2.0](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.4/LICENSE), [BSD-3-Clause](https://github.com/numpy/numpy/blob/v2.5.5/LICENSE.txt) |
 | [espeak-ng](https://github.com/espeak-ng/espeak-ng) | Text to phonemes | [GPL-3.0](https://github.com/espeak-ng/espeak-ng/blob/1.52.0/COPYING) |

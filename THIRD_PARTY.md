@@ -2,7 +2,7 @@
 
 This repository contains none of these files. `install.sh` downloads them from their publishers, at fixed versions, after you agree to each licence. Addresses and checksums are in [components.toml](components.toml).
 
-**Cleared** means a person checked the licence for this use. Decisions were recorded in a licence report dated 2026-12-16, except for the offline Wikipedia and llama.cpp for Vulkan, which a maintainer cleared on 2026-12-17. That is a careful reading, not legal advice. The `cleared` value in `components.toml` is what the installer shows.
+**Cleared** means a person checked the licence for this use. Decisions were recorded in a licence report dated 2026-12-16, except for the offline Wikipedia and llama.cpp for Vulkan, which a maintainer cleared on 2026-12-17, and Parakeet, which Ben cleared on 2026-12-18. That is a careful reading, not legal advice. The `cleared` value in `components.toml` is what the installer shows.
 
 ## Programs
 
@@ -38,11 +38,13 @@ This repository contains none of these files. `install.sh` downloads them from t
 | Component | Version | Licence | Credit | Status |
 |---|---|---|---|---|
 | [Whisper base.en](https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base.en) `whisper` | `59eea95` | [MIT](https://github.com/openai/whisper/blob/main/LICENSE) | Copyright (c) 2022 OpenAI | Cleared |
+| [Parakeet TDT 0.6B v2](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8) `parakeet` (optional) | `84b478d` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | parakeet-tdt-0.6b-v2 by NVIDIA. Converted to ONNX and quantised by the sherpa-onnx project | Cleared |
 | [Silero VAD](https://github.com/snakers4/silero-vad) `silero-vad` | sherpa-onnx release file | [MIT](https://github.com/snakers4/silero-vad/blob/master/LICENSE) | Copyright (c) 2020-present Silero Team | Cleared |
 | [Joe voice](https://huggingface.co/rhasspy/piper-voices/tree/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_US/joe/medium) `voice-joe` | `58a8b94` | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Open Home Foundation voice datasets](https://github.com/OHF-Voice/voice-datasets) | Cleared |
 | [Alba voice](https://huggingface.co/rhasspy/piper-voices/tree/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_GB/alba/medium) `voice-alba` | `58a8b94` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | See below | Cleared, credit required |
 
 - **Whisper** is a conversion for sherpa-onnx. The converted copy states no licence of its own, so the original MIT licence is assumed to apply.
+- **Parakeet** is optional (`./install.sh --with parakeet`) and off unless you choose it. Ben cleared it on 2026-12-18. NVIDIA publishes the [original weights](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) under CC BY 4.0, which allows commercial use and asks for credit and a note of changes. The copy that is downloaded was converted to ONNX and quantised to 8 bit by the sherpa-onnx project, and states the same licence.
 - **Both voices** are pinned to a version retrained from openly licensed bases. Do not swap in copies made before 9 November 2026, including the ready-made sherpa-onnx packages. Those had a different base with research-only terms.
 - Each voice's `MODEL_CARD` is stored next to it. At run time Orbitpat adds technical metadata to a temporary copy. The downloaded file is not changed.
 

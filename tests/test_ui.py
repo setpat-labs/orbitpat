@@ -1,5 +1,6 @@
 """The real window on a virtual screen, with stand-ins for the models and the sound system."""
 
+import dataclasses
 import gc
 import os
 import signal
@@ -793,6 +794,18 @@ class WindowTest(unittest.TestCase):
         self.assertEqual((app.view[0], app.history[-1]["content"]), ("Speakers muted", "Beijing. It is in the north."))
         self.assertEqual((self.sounds(), self.shown()[-3]), ([], "Beijing. It is in the north."))
         self.assertIsNone(model.poll(), "the model stays loaded")
+
+    def test_the_menu_says_which_recogniser_hears(self):
+        self.assertEqual(self.choose("Hears with: Whisper base.en"), "disabled", "it tells, it is no button")
+        self.reopen_with(dataclasses.replace(self.app.config, recogniser="parakeet"))
+        self.choose("Hears with: Whisper base.en (Parakeet is not installed)")
+        self.app.speech_engine.misses = 3
+        self.choose("Hears with: Whisper base.en (Parakeet did not work)")
+        for name in config.PARAKEET_FILES:
+            (self.data / "parakeet").mkdir(exist_ok=True)
+            (self.data / "parakeet" / name).write_text("model")
+        self.app.speech_engine.misses = 0
+        self.choose("Hears with: Parakeet")
 
     def test_push_to_talk_is_a_saved_choice_and_the_other_tabs_keep_it(self):
         app = self.app

@@ -14,7 +14,10 @@ from .skins import SKINS
 TIERS = ("quick", "everyday", "deep")
 BACKENDS = ("auto", "llama", "colibri")
 SWITCHES = ("notes", "remember", "wikipedia", "push_to_talk")
-SETTINGS = ("data_dir", "backend", "threads", "gpu_layers", "voice", "skin", "vault", *SWITCHES)
+SETTINGS = ("data_dir", "backend", "threads", "gpu_layers", "voice", "recogniser", "skin", "vault", *SWITCHES)
+# Speech to text. Parakeet makes fewer mistakes and needs more memory. It is installed on request.
+RECOGNISERS = ("whisper", "parakeet")
+PARAKEET_FILES = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
 # Menu name -> (Piper voice, region). Only installed voices are offered.
 VOICES = {
     "joe": ("en_US-joe-medium", "US"),
@@ -72,6 +75,7 @@ class Config:
     threads: int = 4
     gpu_layers: int = 99
     voice: str = "joe"
+    recogniser: str = "whisper"
     wikipedia: bool = True
     notes: bool = True
     vault: Path = field(default_factory=default_vault)
@@ -97,6 +101,17 @@ class Config:
     @property
     def whisper_dir(self):
         return self.data_dir / "whisper"
+
+    @property
+    def parakeet_dir(self):
+        return self.data_dir / "parakeet"
+
+    def hearing(self):
+        """(name, folder) of the recogniser to start: the chosen one, or Whisper while that is not all there."""
+        files = [self.parakeet_dir / name for name in PARAKEET_FILES]
+        if self.recogniser == "parakeet" and all(file.is_file() and file.stat().st_size for file in files):
+            return "parakeet", self.parakeet_dir
+        return "whisper", self.whisper_dir
 
     @property
     def vad_model(self):
@@ -198,6 +213,8 @@ def load(environ=None):
         raise ConfigError(f"backend must be one of {', '.join(BACKENDS)}")
     if data.get("voice", "joe") not in VOICES:
         raise ConfigError(f"voice must be one of {', '.join(VOICES)}")
+    if data.get("recogniser", "whisper") not in RECOGNISERS:
+        raise ConfigError(f"recogniser must be one of {', '.join(RECOGNISERS)}")
     if data.get("skin", "orbit") not in SKINS:
         raise ConfigError(f"skin must be one of {', '.join(SKINS)}")
     for tier in TIERS:
