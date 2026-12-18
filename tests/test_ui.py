@@ -419,6 +419,8 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.asked, [], "nothing was sent")
         with mock.patch.object(ui.hands_free, "TURN_SECONDS", 0):
             self.mic("noise")
+            self.wait_for(lambda: app.note.startswith("That was longer than 0 seconds"), "the too long turn")
+            self.mic("silence")
             self.listening("That was longer than 0 seconds")
             self.mic("speech")
         self.wait_for(lambda: self.asked and app.state == "recording", "the answer")
@@ -491,14 +493,23 @@ class WindowTest(unittest.TestCase):
         with mock.patch.multiple(ui.hands_free, STALLED=0.3, SLOW_START=5):
             self.mic("late")
             self.press()
+            self.wait_for(lambda: app.mic and app.mic.poll() is None and app.listener.is_alive(), "the recorder")
+            time.sleep(0.4)
+            waiting = (app.state, app.view[0], self.text("status"), self.text("hint"), self.button())
+            expected = ("hearing", "Getting ready", "Preparing mic", "Mic off", "Stop conversation")
+            self.assertEqual(waiting, expected, "not live before the first sample")
+            self.assertNotIn("I’m listening.", self.shown())
             self.listening()
             time.sleep(1.6)
             self.listening()
             self.press("Escape")
         with mock.patch.multiple(ui.hands_free, STALLED=5, SLOW_START=0.4):
             self.mic("stalled")
+            states, show = [], app.show
+            app.show = lambda state, *view: states.append(state) or show(state, *view)
             self.press()
             self.wait_for(lambda: not app.auto and app.state == "idle", "the end, when none ever comes")
+            self.assertEqual(states, ["hearing", "idle"], "it never said that it was listening")
             self.mic_is_off("Check the microphone")
 
     def test_done_answers_a_question_from_hermes_and_ends_it_otherwise(self):

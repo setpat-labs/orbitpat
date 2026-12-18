@@ -36,7 +36,7 @@ STOP = re.compile(
 # Also what one says to a question from Hermes: "Are you done?" "Done." Then it is an answer.
 ANSWER = re.compile(
     _OPENING + r"(?:done|enough|quiet|that's (?:it|enough)|that is (?:it|enough)"
-    r"|(?:i'm|i am|we're|we are) (?:done|finished))" + _ENDING
+    r"|(?:i'm|i am|we're|we are) (?:done|finished))" + _ENDING.replace("|goodbye|bye", "")  # "Done, goodbye" ends it.
 )
 # What the recogniser tends to write for noise. Alone, it neither ends the conversation nor goes to Hermes.
 # "Okay, bye" and "Bye for now" still end it.
@@ -193,11 +193,15 @@ class HandsFree:
             self.stop_auto("Mic unavailable", "Check the input in Audio Settings.")
             return
         self.mic, self.started, self.spoke = recorder, time.monotonic(), 0.0
-        self.show("recording", self.note or LISTENING, "")
-        self.listener = self.work("segment", lambda: self._listen(recorder, detector, device))
+        # The screen goes on saying "Preparing mic" until the recorder really delivers, see "live" below.
+        turn = self.turn
+        self.listener = self.work("segment", lambda: self._listen(recorder, detector, device, turn))
 
-    def _listen(self, recorder, detector, device):
-        """Records until the speaker pauses, however long that takes. Returns (outcome, samples)."""
+    def _listen(self, recorder, detector, device, turn=None):
+        """Records until the speaker pauses, however long that takes. Returns (outcome, samples).
+
+        Reports the first sample, because only then does anything that is said reach Orbit.
+        """
         heard, frame = bytearray(), bytearray()
         checked = last = time.monotonic()
         try:
@@ -214,6 +218,8 @@ class HandsFree:
                 if not piece:
                     raise RuntimeError("the microphone stopped")
                 last = time.monotonic()
+                if not heard and not frame:
+                    self.events.put((turn, "live", None))
                 frame.extend(piece)
                 if len(frame) < 1024:
                     continue
@@ -244,6 +250,8 @@ class HandsFree:
         """Handles a result during a conversation. False means pump() should treat it as usual."""
         if key == "armed":
             self.start_capture(*data)
+        elif key == "live":
+            self.show("recording", self.note or LISTENING, "")
         elif key == "segment":
             outcome, pcm = data
             if outcome == "changed":

@@ -25,7 +25,8 @@ def fake_paplay(test, folder):
     return lambda: [sound.read_bytes() for sound in Path(folder).glob("*.sound")]
 
 
-# A microphone that does what the file "mic" says: "speech" is a second of sound and then silence,
+# A microphone that does what the file "mic" says: "speech" is a moment of silence, a second of sound, and
+# silence again,
 # "noise" is sound without end, "gone" is a device that has disappeared, "stalled" is one that sends nothing,
 # "late" is one that needs a second for its first sample.
 # Anything else is silence.
@@ -44,7 +45,7 @@ while True:
         time.sleep(0.01)
         continue
     spoken = spoken + 1 if mode == "speech" else 0
-    os.write(1, loud if mode == "noise" or 0 < spoken <= 30 else quiet)
+    os.write(1, loud if mode == "noise" or 100 < spoken <= 130 else quiet)
     time.sleep(0.001)
 """
 # Speaks the language of workers/endpoint.py: sound is speech, and three silent blocks after it are a pause.

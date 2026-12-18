@@ -116,3 +116,5 @@ class StopWordsTest(unittest.TestCase):
             self.assertFalse(stops(words, asked=True), words)
         for words in ("Stop.", "Okay, stop listening.", "That's all.", "Never mind.", "Goodbye.", "Can you stop?"):
             self.assertTrue(stops(words, asked=True), words)
+        for words in ("Done, goodbye.", "Enough, thanks, bye.", "That's it, bye."):
+            self.assertTrue(stops(words, asked=True), words)
