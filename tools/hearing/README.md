@@ -8,7 +8,7 @@ Nothing this makes or downloads belongs in the repository. Keep it in a folder o
 ## The clips
 
 `sentences.txt` holds 48 short things people say to Orbit: questions, follow-ups, names, numbers and
-things to remember. The clips are:
+things to remember. `extra.txt` adds short commands and one long turn. The clips are:
 
 | Set | What | Clips |
 |---|---|---|
@@ -17,6 +17,8 @@ things to remember. The clips are:
 | immediate | two voices per sentence, the first word starts with the first sample | 96 |
 | human | 60 short recordings of 30 people reading aloud, from LibriSpeech test-clean | 60 |
 | human-noise | the same recordings in the room | 60 |
+| command | six words or two from `extra.txt`, such as "Stop." and "Goodbye.", in six voices | 36 |
+| long | one turn of 19 to 24 seconds from `extra.txt`, in six voices | 6 |
 
 Synthetic voices are easier to understand than people, and people who read a book aloud speak more
 clearly than someone who asks a question. Read the numbers as a comparison between models, not as

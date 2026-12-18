@@ -12,13 +12,19 @@ from pathlib import Path
 from orbitpat import config
 from orbitpat.speech import Speech
 
+
+def read(name):
+    return (Path(__file__).parent / name).read_text(encoding="utf-8").splitlines()
+
+
 out = Path(sys.argv[1])
 for name in sys.argv[2:]:
     config.VOICES[name.split("-")[1]] = (name, "")
 settings = config.load()
 speech = Speech(settings)
 try:
-    lines = (Path(__file__).parent / "sentences.txt").read_text(encoding="utf-8").splitlines()
+    # extra.txt goes on where sentences.txt ends, so the numbers of the sentences never change.
+    lines = [line for name in ("sentences.txt", "extra.txt") for line in read(name)]
     for voice in settings.installed_voices():
         (out / voice).mkdir(parents=True, exist_ok=True)
         for number, line in enumerate(lines):

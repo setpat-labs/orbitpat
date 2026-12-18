@@ -100,6 +100,16 @@ Copy [config.example.toml](config.example.toml) to `~/.config/orbitpat/config.to
 ORBITPAT_VOICE=alba ORBITPAT_THREADS=6 ~/.local/bin/orbitpat
 ```
 
+### Hearing
+
+Orbit turns your speech into text with Whisper base.en. A larger model, Parakeet, made half as many mistakes in our test on a Steam Deck: 13 of 100 sentences had a mistake, against 27 with Whisper. A short sentence took 0.3 seconds, against 0.4. It needs a download of 661 MB and about 1.1 GB of memory while it is loaded, against 0.4 GB. It is optional until its licence is confirmed for this project:
+
+```sh
+./install.sh --with parakeet
+```
+
+Then set `recogniser = "parakeet"` in `config.toml`, above any `[models]` or `[labels]` table, or start with `ORBITPAT_RECOGNISER=parakeet`. Without the files, Orbit goes on with Whisper. [docs/benchmarks.md](docs/benchmarks.md#how-well-it-hears) has the test and all seven models.
+
 ### Notes
 
 Orbitpat can remember things in a vault: a folder of Markdown files that [Obsidian](https://obsidian.md) can open too.

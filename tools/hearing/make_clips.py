@@ -7,7 +7,8 @@ Needs numpy, scipy and soundfile. Nothing it reads or writes belongs in the repo
 --libri   unpacked LibriSpeech test-clean (people reading aloud, CC BY 4.0)
 
 Sets: clean (half a second of quiet before the words), noise (a room: echo and hiss), immediate (the
-first word starts with the first sample), and human, human-noise from LibriSpeech.
+first word starts with the first sample), human and human-noise from LibriSpeech, and from extra.txt
+command (a word or two) and long (one turn of about 25 seconds).
 """
 
 import argparse
@@ -96,6 +97,13 @@ def main():
             samples = load(path)
             save(f"human-{path.stem}", "human", speaker.name, texts[path.stem], samples)
             save(f"human-{path.stem}-noise", "human-noise", speaker.name, texts[path.stem], room(samples))
+    # Last, so that adding a line to extra.txt leaves every clip above as it was.
+    extra = (Path(__file__).parent / "extra.txt").read_text(encoding="utf-8").splitlines()
+    for number, line in enumerate(extra, len(lines)):
+        for voice in voices:
+            kind = "long" if len(line) > 100 else "command"
+            padded = np.concatenate([quiet(0.5), trim(spoken[voice][number]), quiet(0.5)])
+            save(f"{voice}-{number:02}-{kind}", kind, voice, line, padded)
     (args.out / "manifest.tsv").write_text("".join(manifest), encoding="utf-8")
     print(len(manifest), "clips")
 

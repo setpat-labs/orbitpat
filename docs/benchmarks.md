@@ -86,6 +86,61 @@ These do not use the graphics chip. The numbers are from the runs on the chip. T
 
 The larger Wikipedia files were not measured.
 
+## How well it hears
+
+Measured on 18 December 2026 on the same Steam Deck, with [tools/hearing](../tools/hearing/README.md). Every model ran on the processor with three threads, through the sherpa-onnx that the installer sets up, while the Everyday model was loaded on the graphics chip.
+
+- **600 clips.** 48 short sentences of the kind people say to Orbit, such as "I like my coffee black", with names, numbers and follow-up questions, in six synthetic voices (288 clips). 96 of them again in a noisy room, and 96 where the first word starts with the first sample. 60 recordings of 30 people reading aloud, from LibriSpeech test-clean, and the same 60 in the noisy room.
+- **A sentence with a mistake** has at least one wrong, missing or extra word. **Word errors** is the usual word error rate. Capitals and punctuation do not count, and "15" equals "fifteen".
+- **Seconds per sentence** is the median time for one clip with the model already loaded. The clips are 2.7 seconds long on average. **Memory** is the most the recognising process held.
+- Times and memory come from one run under equal conditions over every fourth clip. Error rates come from all clips.
+
+| Model | Download, MB | Sentences with a mistake | Word errors: quiet | noisy room | starts at once | people | people, noisy | Seconds per sentence | Loading, s | Memory, MB |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Whisper base.en (the default) | 160 | 162 of 600 (27 %) | 5.5 % | 13.0 % | 9.1 % | 6.6 % | 15.6 % | 0.41 | 1.1 | 420 |
+| Whisper small.en | 375 | 100 of 600 (17 %) | 2.3 % | 10.0 % | 3.2 % | 3.7 % | 10.4 % | 1.30 | 2.1 | 878 |
+| Distil-Whisper small.en | 299 | 133 of 600 (22 %) | 3.3 % | 14.4 % | 3.5 % | 5.1 % | 11.5 % | 0.78 | 0.8 | 618 |
+| Moonshine tiny | 124 | 216 of 600 (36 %) | 9.2 % | 27.5 % | 8.6 % | 8.2 % | 23.2 % | 0.08 | 0.8 | 219 |
+| Moonshine base | 287 | 166 of 600 (28 %) | 5.2 % | 16.9 % | 6.4 % | 4.1 % | 16.0 % | 0.13 | 1.3 | 406 |
+| **Parakeet TDT 0.6B v2** (optional) | 661 | **76 of 600 (13 %)** | 1.9 % | 7.9 % | 2.4 % | 2.0 % | 4.1 % | 0.28 | 2.9 | 1088 |
+| Canary 180M flash | 207 | 102 of 600 (17 %) | 2.4 % | 10.0 % | 4.6 % | 3.1 % | 5.9 % | 0.32 | 1.4 | 458 |
+
+All are 8-bit conversions for sherpa-onnx. Whisper base.en heard "I like my coffee black" correctly in 6 of its 10 clips, and Parakeet in 8. One of the six voices was hard for both.
+
+**The choice.** Parakeet makes half as many mistakes as Whisper base.en and is faster once it is loaded. It needs 0.7 GB more memory and takes 2.9 seconds to load, which happens while you speak. Whisper small.en is nearly as accurate in quiet, but three times slower than today. Moonshine is very fast and no more accurate than today. Canary is the runner-up: a little less accurate than Parakeet, with much less memory.
+
+Parakeet is optional until its licence is confirmed: `./install.sh --with parakeet`, then `recogniser = "parakeet"` in the settings.
+
+The two as Orbit uses them, with 0.3 s of silence in front of every clip and a second try when a text loops:
+
+| | Sentences with a mistake | Word errors: quiet | noisy room | starts at once | people | people, noisy | Seconds per sentence | Loading, s | Memory, MB |
+|---|---|---|---|---|---|---|---|---|---|
+| Whisper base.en | 26 % | 5.0 % | 12.3 % | 7.8 % | 6.4 % | 16.8 % | 0.41 | 0.7 | 459 |
+| Parakeet | 12 % | 1.6 % | 6.9 % | 1.9 % | 2.3 % | 4.1 % | 0.31 | 2.6 | 1157 |
+
+A clip of five seconds through Orbit's own path, in the sandbox (three runs each, in turns, median of five clips after the first):
+
+| | First clip, s | After that, s |
+|---|---|---|
+| Whisper base.en | 1.94 (2.02, 1.94, 1.84) | 1.00 (1.11, 1.00, 0.94) |
+| Parakeet | 3.45 (3.62, 3.42, 3.45) | 0.55 (0.55, 0.55, 0.54) |
+
+Short commands and one long turn, from `extra.txt`: "Stop.", "Goodbye.", "Okay, stop.", "Yes.", "No." and "Cancel that." in five voices, and a turn of 19 to 24 seconds in six. A sixth voice garbles single words for every model and is left out of the commands.
+
+| Model | Commands right, of 30 | Long turn: words wrong, of 498 | Long turn, s | Memory in a long turn, MB |
+|---|---|---|---|---|
+| Whisper base.en | 29 | 2 | 4.2 | 725 |
+| Whisper small.en | 30 | 2 | 12.5 | 1276 |
+| Distil-Whisper small.en | 26 | 2 | 5.3 | 955 |
+| Moonshine tiny | 17 | 5 | 1.0 | 471 |
+| Moonshine base | 19 | 1 | 1.7 | 708 |
+| Parakeet TDT 0.6B v2 | 29 | 1 | 2.1 | 1526 |
+| Canary 180M flash | 30 | 0 | 5.3 | 698 |
+
+As Orbit uses them, Whisper base.en gets 29 commands right and Parakeet all 30. "Stop listening" is one of the 48 sentences: Whisper base.en, Whisper small.en and Parakeet heard it in every clip.
+
+Not measured: a real person asking questions, the Deck's own microphone, and Parakeet next to the Deep model. Synthetic voices and people reading a book aloud are both easier to understand than someone who simply asks.
+
 ## Before and after
 
 Until 17 December 2026, Orbitpat ran on the processor and loaded the model again for every question. Commit `1672bff` is the last one before that changed. Here is the same conversation with Hermes on the Everyday model, on the same Deck and day:

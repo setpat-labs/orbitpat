@@ -23,7 +23,7 @@ SAME = {
     "kilometers": "kilometres", "color": "colour", "gray": "grey", "whats": "what is", "its": "it is",
     "im": "i am", "thats": "that is",
 }  # fmt: skip
-SETS = ("clean", "noise", "immediate", "immediate+0.3", "human", "human-noise")
+SETS = ("clean", "noise", "immediate", "immediate+0.3", "human", "human-noise", "command", "long")
 
 
 def words(text):
