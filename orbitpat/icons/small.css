@@ -1,0 +1,5 @@
+/* Thicker lines for the 48 pixel copy of orbitpat.svg. The drawing itself stays as it is. */
+.planet { stroke-width: 11 }
+.face { stroke-width: 12 }
+.orbit { stroke-width: 7 }
+.moon { stroke: #ffca7e; stroke-width: 4 }
