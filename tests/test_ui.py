@@ -552,6 +552,64 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(lines[0], "2026-12-01: I have a cat")
         self.assertEqual(self.text("memory_line"), "Remembered: My sister lives in Paris")
 
+    def learn_paris(self):
+        """A fact from a turn that was heard right."""
+        lines = self.facts_in_a_note("2026-12-01: I have a cat")
+        self.ask("My sister lives in Paris.")
+        self.wait_for(lambda: len(lines) == 2, "the fact")
+        return lines
+
+    def mishear_paris(self, lines):
+        """Later "Perris" is heard as "Paris" and corrected. The old fact was caused by another turn, and stays."""
+        app = self.app
+        self.assertNotIn("My sister lives in Paris.", [turn.words for turn in app.turns], "it has left the screen")
+        self.ask("My sister lives in Paris.")
+        self.ask("No, I said Perris.")
+        self.assertEqual(app.turns[-1].words, "My sister lives in Perris.")
+        self.wait_for(lambda: app.remembered == ["2026-12-17: My sister lives in Perris"], "the right fact")
+        self.wait_for(lambda: app.events.empty() and "learn" not in app.timers, "everything else")
+        expected = ["I have a cat", "My sister lives in Paris", "My sister lives in Perris"]
+        self.assertEqual(list(map(facts.bare, lines)), expected)
+
+    def test_a_correction_keeps_a_fact_from_a_turn_before_clear_chat(self):
+        lines = self.learn_paris()
+        self.choose("Clear chat")
+        self.mishear_paris(lines)
+
+    def test_a_correction_keeps_a_fact_from_a_turn_that_was_summed_up(self):
+        app = self.app
+        lines = self.learn_paris()
+        app.summariser.ready = lambda: True
+        app.summariser.ask = lambda turn, stopped: f"The user said: {turn.words}"
+        for i in range(9):
+            self.ask(f"Thing {i}")
+        with mock.patch.object(ui.recap, "QUIET", 1):
+            app.show("done", "Hermes", "")
+            self.wait_for(lambda: len(app.transcript.turns) == 4, "the summary")
+        app.set_mode("quick")
+        app.set_mode("hermes")
+        self.assertEqual(len(app.turns), 4, "the screen is built again from what is kept word for word")
+        self.mishear_paris(lines)
+
+    def test_a_correction_keeps_a_fact_from_more_than_thirty_turns_ago(self):
+        lines = self.learn_paris()
+        for i in range(31):
+            self.ask(f"Thing {i}")
+        self.assertEqual(len(self.app.turns), 30)
+        self.mishear_paris(lines)
+
+    def test_a_correction_after_undo_takes_the_fact_back_again(self):
+        app = self.app
+        lines = self.learn_paris()
+        self.wait_for(lambda: app.remembered, "Undo")
+        app.undo()
+        self.wait_for(lambda: len(lines) == 1, "the removal")
+        self.ask("My sister lives in Paris.")
+        self.wait_for(lambda: len(lines) == 2, "the fact again")
+        self.ask("No, I said Perris.")
+        self.wait_for(lambda: app.remembered == ["2026-12-17: My sister lives in Perris"], "the right fact")
+        self.assertEqual(list(map(facts.bare, lines)), ["I have a cat", "My sister lives in Perris"])
+
     def test_muted_speakers_end_a_conversation_but_keep_the_answer(self):
         app = self.app
         self.converse("What is the capital of China?")

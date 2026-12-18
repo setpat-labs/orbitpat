@@ -30,7 +30,7 @@ class Recap:
             self.turns.remove(wrong)
             if self.transcript.remove(wrong):
                 self.transcript.save()
-            self.unlearn(wrong.words, [sentence, *(turn.words for turn in self.turns)])
+            self.unlearn(wrong, sentence)
         return sentence
 
     def fold_later(self, above=FULL):

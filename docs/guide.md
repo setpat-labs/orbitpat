@@ -43,11 +43,13 @@ Orbit sends what it hears without asking first. If a word is wrong, say what you
 
 - "No, I said coffee." or "I meant coffee."
 - "Not copy, coffee."
-- Or the whole sentence again: "No, I said: how do I make coffee?"
+- Or the same sentence again: "No, I said: how do I make coffee?"
 
-Your last turn then becomes the corrected sentence, marked **Corrected**, and Hermes answers that. The wrong sentence and its answer are gone: from the screen, from what Hermes remembers, and from the saved conversation. If Orbit took a fact about you from the wrong sentence, that fact is removed from **About me** too, also when it was still waiting to be saved. Facts from your other sentences stay.
+Your last turn then becomes the corrected sentence, marked **Corrected**, and Hermes answers that. The wrong sentence and its answer are gone: from the screen, from what Hermes remembers, and from the saved conversation. If Orbit took a fact about you from the wrong sentence, that fact is removed from **About me** too, also when it was still waiting to be saved. Facts from your other sentences stay, also when they say the same.
 
-Orbit only does this when it is sure. The corrected word must sound like a word of your last sentence, or you name the wrong word. "No, I don't like it" is an ordinary answer. When Orbit is not sure, Hermes gets your words as they are, and you can say the whole sentence again. Only the turn just before can be corrected, and not a note you asked Orbit to save.
+Orbit only does this when it is sure, because a wrong guess would throw away what you said. The right word must sound like the wrong one, such as "coffee" and "copy" or "Paris" and "Perris", and it must be clear which word you mean. One or two words can be put right at a time. "I meant by train", "I said thanks" and "No, I don't like it" are ordinary turns. When Orbit is not sure, Hermes gets your words as they are, and you can ask again. Only the turn just before can be corrected, and not a note you asked Orbit to save.
+
+A fact that Orbit learned before you closed it the last time is not removed by a correction. Say "Forget that" and the sentence.
 
 ![A corrected turn](guide/corrected.png)
 

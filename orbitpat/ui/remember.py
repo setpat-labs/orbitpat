@@ -34,6 +34,9 @@ class Remember:
         self.waiting = []  # what the user said and nobody has looked at yet
         self.remembered = []  # the new lines in the note that Undo removes
         self.added = []  # every line that this window has written to the note
+        # Which turns said each statement, also after they have left the screen. A correction takes back
+        # only what its own turn caused.
+        self.said_in = {}
         self.memory_text = ""
         self.stop_learning = None
         self.learner = None
@@ -89,14 +92,20 @@ class Remember:
             return "I have nothing like that in my notes."
         return "What should I forget? Say the whole sentence, for example: forget that I like tea."
 
-    def unlearn(self, wrong, others):
-        """Drops what a misheard sentence said about the user: what still waits, and what is in the note by now.
+    def unlearn(self, wrong, sentence):
+        """Drops what a misheard turn said about the user: what still waits, and what is in the note by now.
 
-        Only what this window learned from that sentence. Whatever another turn says too stays, and so
-        does every line that was in the note before.
+        Only what that turn alone caused. A statement that another turn made too stays, wherever that
+        turn is now, and so does one that the corrected sentence still makes, and every line that was
+        in the note before this window.
         """
-        kept = {statement for words in others for statement in facts.statements(words)}
-        mistaken = [statement for statement in facts.statements(wrong) if statement not in kept]
+        still, mistaken = facts.statements(sentence), []
+        for statement, turns in list(self.said_in.items()):
+            if any(turn is wrong for turn in turns):
+                turns[:] = [turn for turn in turns if turn is not wrong]
+                if not turns and statement not in still:
+                    mistaken.append(statement)
+                    del self.said_in[statement]
         self.just_said = ()  # "Forget that" must not mean it either.
         self.waiting = [words for words in self.waiting if words not in mistaken]
         learner = self.learner
@@ -118,6 +127,8 @@ class Remember:
 
     def forgot(self, gone, never):
         self.added = [line for line in self.added if line not in gone]
+        for statement in (*map(facts.bare, gone), *never):
+            self.said_in.pop(statement, None)  # Whoever says it again starts anew.
         self.waiting = [words for words in self.waiting if words not in never]
         self._offer([line for line in self.remembered if line not in gone])
 
@@ -130,6 +141,8 @@ class Remember:
         """Keeps what may be a fact for a quiet moment. The samples are not about the user."""
         if self.learning() and self.source != "sample" and self.picker.ready():
             self.just_said = facts.statements(words)
+            for statement in self.just_said:
+                self.said_in.setdefault(statement, []).append(self.turns[-1])
             self.waiting = list(dict.fromkeys([*self.waiting, *self.just_said]))[-MOST_WAITING:]
 
     def mind_memory(self):
@@ -202,6 +215,9 @@ class Remember:
     def undo(self):
         lines, self.remembered = self.remembered, []
         self.memory_text = ""
+        self.added = [line for line in self.added if line not in lines]
+        for line in lines:
+            self.said_in.pop(facts.bare(line), None)
 
         def job():
             try:
