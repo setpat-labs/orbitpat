@@ -41,16 +41,18 @@ python3 -m orbitpat --version  # the new version
 ### Ask once
 
 - [ ] Start the window with a log: `python3 -m orbitpat --log ~/orbitpat-rc/test.log`
-- [ ] Choose the **Quick** tab. **Start Auto** turns grey. Choosing it here shows "Start Auto needs Hermes" and does not open the microphone.
+- [ ] Choose the **Quick** tab. The main button says **Hold to talk**, and one short press of it does not start a conversation.
 - [ ] In **Quick**, **Everyday** and **Deep**, hold **Hold to talk**, ask the same short question, release, and choose **Ask Orbit**. Each one answers on screen and aloud. A wrong fact from a small model is not a failure. No answer, no sound or an unrelated answer is.
 
 ### Hermes
 
-- [ ] In the **Hermes** tab, hold **Hold to talk**, say "Our spaceship is called Apollo. What is its name?" and choose **Ask Hermes**. Then hold **Hold to reply**, say "What did we call our spaceship?" and choose **Ask Hermes**. The second answer names Apollo.
+- [ ] In the **Hermes** tab, choose **Push to talk** in the **Menu**. Hold **Hold to talk**, say "Our spaceship is called Apollo. What is its name?" and choose **Ask Hermes**. Then hold **Hold to reply**, say "What did we call our spaceship?" and choose **Ask Hermes**. The second answer names Apollo. Choose **Push to talk** again to switch it off.
 - [ ] Choose **Exit** and start the window again. Both exchanges are still there. Ask "What were we talking about before?" The answer mentions the spaceship.
 - [ ] Ask at least nine questions, and wait half a minute after the last answer. `conversation.json` in the data folder then has a sentence for each of the oldest ones under `summary`, and the next answer is as fast as before.
-- [ ] Choose **Start Auto**, wait for "Listening", ask a question and pause. Hermes answers aloud without a button press, then listens again.
-- [ ] Say "stop listening". The window shows "Auto stopped" and "Mic idle".
+- [ ] Choose **Start conversation**, wait for "Listening", ask a question and pause. Hermes answers aloud without a button press, then listens again. It does not take the end of its own answer for a question.
+- [ ] Say nothing for a minute. It still listens, and shows "Mic live". Ask "How do I stop a nosebleed?" It answers.
+- [ ] Say "stop listening". The window shows "Conversation ended" and "Mic idle".
+- [ ] Start again and press Escape once. The conversation ends and the window stays open.
 
 ### Finish
 

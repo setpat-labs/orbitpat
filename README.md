@@ -6,7 +6,7 @@ An offline voice assistant for a Linux handheld, made for Steam Deck. Hold a but
 
 Orbitpat (Orbit on screen) has two ways to answer:
 
-- **Hermes** is an agent, [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research. It remembers the last four exchanges, can run hands-free, and picks a small or large model for each question. It has no tools here: it can talk, but it cannot open files or run commands.
+- **Hermes** is an agent, [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research. It holds a conversation, remembers the last four exchanges, and picks a small or large model for each question. It has no tools here: it can talk, but it cannot open files or run commands.
 - **Ask once** sends one question to one model and forgets it. Quick, Everyday and Deep are three sizes of Qwen3.5. A fourth tab, Creative, appears if you choose a model for it.
 
 Small models make things up. In our own test the smallest one said that Mars has no moons. Check anything that matters.
@@ -56,12 +56,15 @@ Then test it. Neither command needs a microphone:
 Start Orbitpat from the application menu, or with `~/.local/bin/orbitpat`. The [user guide](docs/guide.md) shows each feature with pictures.
 
 1. Choose **Check audio** in the **Menu** the first time, to hear a test sentence and try the microphone.
-2. Hold **Hold to talk**, ask a question, and release.
-3. Your words appear in the conversation. Choose **Ask Hermes** to send them or **Discard** to drop them.
+2. On the **Hermes** tab, choose **Start conversation**. One press is enough: with the D-pad it is **A**, on a keyboard Enter or Space.
+3. Wait for "Listening", speak, and pause. Orbit sends your words without asking first, answers aloud, and listens again by itself. A turn can be 25 seconds long.
+4. Say "stop", "that's all" or "goodbye" to end the conversation, or press the button, **B** or Escape. A second press of B or Escape closes the window.
 
-**Start Auto** makes Hermes hands-free. Wait for "Listening", speak, and pause. Auto sends your words without asking first. Say "stop listening" to finish. It also stops after five minutes, after 20 seconds without a question, or when the window loses focus.
+A conversation goes on for as long as you like, also when you say nothing for a while. If Orbit did not catch your words, or an answer fails, it says so on screen and listens again. Three failures in a row end it. It also ends, with the microphone off, when the window loses focus or the microphone changes. **Mic live** or **Mic off** below Orbit always says whether the microphone is open. Orbit does not listen while it speaks, so wait for the end of an answer.
 
-**Model** picks the model Hermes uses. Auto chooses by question, with simple rules on the device. The **Menu** holds the rest: the voice, the skin, full screen and **Clear chat**. The voices are Joe (US) and Alba (UK), or choose text only. Escape stops Auto, or closes the window. Orbitpat understands and speaks English only.
+In a noisy room, choose **Push to talk** in the **Menu**. Then you hold **Hold to talk** for each question, check your words, and choose **Ask Hermes** to send them or **Discard** to drop them. Orbit remembers this choice. **Quick**, **Everyday** and **Deep** always work this way: one question, one answer.
+
+**Model** picks the model Hermes uses. Auto chooses by question, with simple rules on the device. The **Menu** holds the rest: the voice, the skin, push to talk, full screen and **Clear chat**. The voices are Joe (US) and Alba (UK), or choose text only. A conversation needs a voice, so text only uses push to talk. Orbitpat understands and speaks English only.
 
 **Skin**, in the **Menu**, changes the look at once and remembers it in the config file. High contrast also has larger text.
 

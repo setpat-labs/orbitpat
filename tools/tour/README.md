@@ -20,10 +20,12 @@ docker run --rm -it --init --privileged --platform linux/amd64 -v orbitpat-tour-
 
 ```sh
 tools/tour/run.sh /tmp/tour                 # every scene
-tools/tour/run.sh /tmp/tour talk hands-free # only these
+tools/tour/run.sh /tmp/tour talk skins      # only these
 ORBITPAT_SOURCE=../other-checkout tools/tour/run.sh /tmp/tour skins
 ```
 
 Each scene gets a folder with `screenshots/`, `clips/` (MP4 with subtitles) and `narration/` (WAV and SRT). On a Mac, Docker may not be allowed to write to the Desktop. Use another folder and copy the files.
 
-A scene is a function in [scenes.py](scenes.py). Never commit the videos.
+To narrate in another voice, record each sentence that a scene says as a WAV file (mono, 16 bit, 22050 Hz), named after the sentence with a `-` for everything that is not a letter or a digit: `Press-the-button-once-.wav`. Put them in a folder and name it in `TOUR_NARRATION`. Sentences without a file keep Orbitpat's voice.
+
+A scene is a function in [scenes.py](scenes.py). Never commit the videos or the voice files.

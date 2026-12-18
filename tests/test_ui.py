@@ -15,7 +15,7 @@ from orbitpat import APP_NAME, SCREEN_NAME, audio, config, context, processes, u
 from orbitpat.config import Config
 from orbitpat.skins import SKINS
 
-from .fakes import clip, fake_paplay
+from .fakes import clip, fake_mic, fake_paplay
 
 TURNS = (
     ("fast", "What is the capital of China?"),
@@ -138,10 +138,13 @@ class WindowTest(unittest.TestCase):
     def close_windows(self):
         while self.windows:
             self.windows.pop().close()
+        gc.collect()  # Here, and not whenever a thread of the next window happens to do it. See forget_window().
 
     def reopen(self):
         """Closes the window and starts it again with the same data folder."""
-        config = self.app.config
+        self.reopen_with(self.app.config)
+
+    def reopen_with(self, config):
         self.close_windows()
         self.open(config)
 
@@ -300,7 +303,7 @@ class WindowTest(unittest.TestCase):
 
     def test_hands_free_turn_and_spoken_stop(self):
         app = self.app
-        app.auto, app.auto_started = True, time.monotonic()
+        app.auto = True
         app.set_policy("deep")
         self.assertEqual(app.policy, "auto")
         app.auto_event("heard", "What is the capital of China?")
@@ -319,16 +322,201 @@ class WindowTest(unittest.TestCase):
         self.wait_for(lambda: app.state == "error", "the marker")
         self.assertFalse(app.history or app.response)
 
-    def test_start_auto_explains_hermes(self):
+    def converse(self, *heard):
+        """With a voice, a stand-in microphone that says something in every turn, and what Orbit makes of it."""
+        app, heard = self.app, iter(heard)
+        self.sounds, self.mic = fake_paplay(self, self.data), fake_mic(self, self.data, app)
+        self.mic("speech")
+
+        def hear(pcm):
+            words = next(heard, None)
+            if words is None:
+                self.mic("silence")  # Nothing more to say, so Orbit goes on listening.
+            return words or ""
+
+        app.speech, app.speech_engine.hear = True, hear
+        app.speech_engine.voice = lambda text, name: clip(text.encode()) if text else b""
+        gap = mock.patch.object(ui.hands_free, "GAP_MS", 5)
+        gap.start()
+        self.addCleanup(gap.stop)
+        app.refresh()
+
+    def button(self):
+        return self.app.cv.itemcget(self.app.left.title, "text")
+
+    def press(self, key="Return"):
+        self.app.root.event_generate(f"<{key}>")
+        self.app.root.event_generate(f"<KeyRelease-{key}>")
+        self.wait_for(lambda: not self.app.held, "the end of the key press")  # Sooner, it counts as a held key.
+
+    def listening(self, note="I’m listening."):
+        """Waits until the microphone is open, and checks that the screen says so."""
         app = self.app
+        self.wait_for(lambda: app.state == "recording" and app.view[0].startswith(note), f"listening: {note}")
+        self.assertEqual((app.auto, self.text("hint"), self.button()), (True, "Mic live", "Stop conversation"))
+        self.assertIsNone(app.mic.poll(), "the recorder runs")
+
+    def mic_is_off(self, title):
+        """The conversation has ended: the screen says so, and neither the recorder nor anything else still runs."""
+        app = self.app
+        self.assertEqual((app.auto, app.state, app.view[0]), (False, "idle", title))
+        self.assertEqual((self.text("hint"), self.button()), ("Mic idle", "Start conversation"))
+        self.assertIn("mic is off", app.view[1].lower() + " the mic is off" * (title == "Check the microphone"))
+        self.wait_for(lambda: not [p for p in processes.children if p.poll() is None], "the end of every program")
+        self.assertIsNotNone(app.mic.poll())
+
+    def test_one_press_starts_a_conversation_that_goes_on_by_itself(self):
+        app = self.app
+        self.converse("What is the capital of China?", "How do I stop a nosebleed?", "And of France?", "Okay, stop.")
+        self.assertEqual((self.button(), self.text("hint")), ("Start conversation", "Mic idle"))
+        self.press()
+        self.wait_for(lambda: not app.auto and len(self.asked) == 3, "the end of the conversation")
+        self.assertEqual([words for words, _, _ in self.asked][1], "How do I stop a nosebleed?")
+        self.assertEqual(len(app.history), 6, "every turn was sent without a confirm step, and remembered")
+        self.assertEqual(sorted(self.sounds()), [f"Synthetic turn {i}".encode() for i in (1, 2, 3)])
+        self.mic_is_off("Conversation ended")
+        self.press()
+        self.listening()
+        self.press("space")
+        self.mic_is_off("Conversation ended")
+
+    def test_escape_ends_the_conversation_before_it_closes_the_window(self):
+        app, closed = self.app, []
+        self.converse()
+        app.close, close = lambda: closed.append(True), app.close
+        self.addCleanup(setattr, app, "close", close)
+        self.press()
+        self.listening()
+        self.press("Escape")
+        self.assertFalse(closed)
+        self.mic_is_off("Conversation ended")
+        self.press("Escape")
+        self.assertTrue(closed)
+
+    def test_a_conversation_goes_on_after_silence_and_after_turns_that_come_to_nothing(self):
+        app, checks = self.app, []
+        self.converse("", "[BLANK_AUDIO]", "word " * 120, "What is the capital of China?")
+        app.mic_status = lambda: checks.append(1) or ("microphone", "")
+        self.mic("silence")
+        with mock.patch.object(ui.hands_free, "CHECK_SECONDS", 0.01):
+            self.press()
+            self.listening()
+            self.wait_for(lambda: len(checks) > 20, "a long silence")
+        self.listening()
+        for note in ("I didn’t catch that", "I didn’t catch that", "That was too long"):
+            self.mic("speech")
+            self.wait_for(lambda: app.state == "hearing", "the turn")
+            self.listening(note)
+        self.assertEqual(self.asked, [], "nothing was sent")
+        with mock.patch.object(ui.hands_free, "TURN_SECONDS", 0):
+            self.mic("noise")
+            self.listening("That was longer than 0 seconds")
+            self.mic("speech")
+        self.wait_for(lambda: self.asked and app.state == "recording", "the answer")
+        self.listening()
+        self.assertEqual(app.history[0]["content"], "What is the capital of China?")
+
+    def test_one_failed_answer_is_shown_and_three_in_a_row_end_the_conversation(self):
+        app, answers = self.app, [RuntimeError("no model"), "Beijing.", *[RuntimeError("no model")] * 3]
+        self.converse(*["What is the capital of China?"] * 5)
+
+        def reply(words, history, tier, on_part=None):
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        app.hermes_reply = reply
+        self.press()
+        self.listening("That answer failed. Try again.")
+        self.wait_for(lambda: app.history, "the answer")
+        self.wait_for(lambda: app.failures == 2, "two more failures")
+        self.assertTrue(app.auto, "the good answer in between counts")
+        self.wait_for(lambda: not app.auto, "the third failure in a row")
+        self.assertEqual((answers, len(app.history)), ([], 2))
+        self.mic_is_off("Conversation ended")
+        self.assertIn("Three tries in a row failed", app.view[1])
+
+    def test_the_microphone_is_really_off_when_a_conversation_must_end(self):
+        app = self.app
+        self.converse()
+
+        def new_device():
+            app.mic_status = lambda: ("headset", "")
+
+        def no_device():
+            app.mic_status = lambda: (None, "Select a microphone in Audio Settings.")
+
+        ends = (
+            (app.on_blur, "Conversation paused"),
+            (new_device, "Check audio"),
+            (no_device, "Check audio"),
+            (lambda: self.mic("gone"), "Check audio"),
+        )
+        for i, (trouble, title) in enumerate(ends):
+            with self.subTest(title=title, case=i), mock.patch.object(ui.hands_free, "CHECK_SECONDS", 0.01):
+                self.mic("silence")
+                app.mic_status = lambda: ("microphone", "")
+                self.press()
+                self.listening()
+                trouble()
+                self.wait_for(lambda: not app.auto, "the end")
+                self.mic_is_off(title)
+        no_device()
+        self.press()
+        self.mic_is_off("Check the microphone")
+        app.mic_status = lambda: ("microphone", "")
+        self.mic("silence")
+        self.press()
+        self.listening()
+        recorder = app.mic
+        self.close_windows()
+        self.assertIsNotNone(recorder.wait(10), "closing the window ends the recorder")
+        self.assertFalse([p for p in processes.children if p.poll() is None])
+
+    def test_muted_speakers_end_a_conversation_but_keep_the_answer(self):
+        app = self.app
+        self.converse("What is the capital of China?")
+        app.hermes.process = model = processes.start(["sleep", "60"], stdin=sp.PIPE, stdout=sp.PIPE)
+        self.addCleanup(model.kill)
+
+        def reply(words, history, tier, on_part=None):
+            app.muted = lambda: True  # While Hermes writes.
+            return "Beijing. It is in the north."
+
+        app.hermes_reply = reply
+        self.press()
+        self.wait_for(lambda: not app.auto, "the end")
+        self.assertEqual((app.view[0], app.history[-1]["content"]), ("Speakers muted", "Beijing. It is in the north."))
+        self.assertEqual((self.sounds(), self.shown()[-3]), ([], "Beijing. It is in the north."))
+        self.assertIsNone(model.poll(), "the model stays loaded")
+
+    def test_push_to_talk_is_a_saved_choice_and_the_other_tabs_keep_it(self):
+        app = self.app
+        self.converse()
         app.set_mode("deep")
-        self.assertIn("no memory", self.text("badge"))
-        self.assertTrue(app.auto_button.disabled)
+        self.assertEqual(self.button(), "Hold to talk")
         app.toggle_auto()
         self.assertFalse(app.auto)
-        self.assertEqual(app.view[0], "Start Auto needs Hermes")
         app.set_mode("hermes")
-        self.assertFalse(app.auto_button.disabled)
+        self.assertEqual(self.button(), "Start conversation")
+        self.choose("Text only", "voice_menu")
+        self.assertEqual(self.button(), "Hold to talk", "a conversation is spoken")
+        self.choose("Joe", "voice_menu")
+        file = self.data / "config.toml"
+        self.reopen_with(Config(data_dir=self.data, vault=self.data / "vault", file=file))
+        app = self.app
+        self.converse("What is the capital of China?")
+        self.choose("Push to talk")
+        self.assertEqual((self.button(), file.read_text()), ("Hold to talk", "push_to_talk = true\n"))
+        app.left.action()
+        self.wait_for(lambda: app.state == "recording", "the microphone")
+        time.sleep(0.2)
+        app.release()
+        self.wait_for(lambda: app.state == "review", "the words to check")
+        self.assertFalse(app.auto)
+        self.choose("Push to talk")
+        self.assertEqual((self.button(), file.read_text()), ("Ask Hermes", "push_to_talk = false\n"))
 
     def test_creative_is_optional_and_tabs_fit(self):
         self.assertNotIn("creative", self.app.tabs)
@@ -402,10 +590,10 @@ class WindowTest(unittest.TestCase):
         app.ask()
         self.wait_for(lambda: app.state == "error", "the failure")
         self.assertEqual(app.view[0], "The note was not saved")
-        app.auto, app.auto_started = True, time.monotonic()
-        app.auto_event("heard", "Remember that my locker is 44")
-        self.wait_for(lambda: not app.auto, "the end of Auto")
-        self.assertEqual(app.view[0], "The note was not saved")
+        self.converse("Remember that my locker is 44")
+        self.press()
+        self.listening("The note was not saved. Try again.")
+        app.stop_auto()
         app.toggle_notes()
         self.ask("Remember that my locker is 45")
         self.assertEqual(self.asked[-1][0], "Remember that my locker is 45", "with notes off, Hermes gets the words")
@@ -646,7 +834,7 @@ class WindowTest(unittest.TestCase):
 
     def test_stopping_ends_the_writing_and_the_speaking(self):
         app = self.app
-        app.auto, app.auto_started = True, time.monotonic()
+        app.auto = True
         self.stream("One. Two. T", "hree. Four.")
         app.hermes.process = model = processes.start(["sleep", "60"], stdin=sp.PIPE, stdout=sp.PIPE)
         self.wait_for(lambda: len(app.clips) == 2 and self.sound(), "the first sentences")
@@ -666,7 +854,7 @@ class WindowTest(unittest.TestCase):
 
     def test_stopping_after_the_last_word_keeps_the_model(self):
         app = self.app
-        app.auto, app.auto_started = True, time.monotonic()
+        app.auto = True
         self.stream("One. Two.")
         app.hermes.process = model = processes.start(["sleep", "60"], stdin=sp.PIPE, stdout=sp.PIPE)
         self.addCleanup(model.kill)
@@ -776,7 +964,7 @@ class WindowTest(unittest.TestCase):
         self.assertIn("Question: Tell me about Mars", app.ask_question)
         self.assertEqual(self.credit(), credit)
         app.set_mode("hermes")
-        app.auto, app.auto_started = True, time.monotonic()
+        app.auto = True
         app.auto_event("heard", "How many moons does Mars have?")
         self.wait_for(lambda: app.state == "done", "the hands-free reply")
         self.assertEqual(self.credit(), credit, "hands-free answers are credited too")
