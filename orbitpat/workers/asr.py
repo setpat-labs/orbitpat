@@ -8,8 +8,52 @@ does not wait in this process until the next question. Samples come as plain byt
 text in JSON cannot be overwritten in Python.
 """
 
+import itertools
 import json
+import re
 import sys
+
+# Seconds of silence put before the samples. Whisper often misses a first word that starts at once.
+LEAD = 0.3
+LOOP = 4  # One word this often in a row is taken for a loop: Whisper sometimes repeats instead of listening.
+NUMBERS = frozenset("zero oh one two three four five six seven eight nine ten nought double triple".split())
+
+
+def _runs(text):
+    """The words of `text` as they stand, grouped while the same word repeats."""
+    same = lambda word: re.sub("[^a-z0-9']", "", word.lower()) or word  # noqa: E731
+    return [list(run) for _, run in itertools.groupby(text.split(), same)]
+
+
+def _loop(run):
+    """Whether these equal words are a loop. A digit said again and again is a code or a phone number."""
+    word = re.sub("[^a-z0-9]", "", run[0].lower())
+    return len(run) >= LOOP and not (word.isdigit() or word in NUMBERS)
+
+
+def runaway(text):
+    """True when one word comes four times in a row."""
+    return any(_loop(run) for run in _runs(text))
+
+
+def settle(text):
+    """`text` with every loop cut to three of its word. Whoever said "stop" many times still said it."""
+    return " ".join(word for run in _runs(text) for word in ([*run[:2], run[-1]] if _loop(run) else run))
+
+
+def careful(recognise):
+    """The text of recognise(lead): with silence in front, and for a loop once more without it.
+
+    Whisper also makes a loop of words that really were repeated, so a loop is never thrown away.
+    If both tries loop, or the second hears nothing, the one that kept more words is returned, settled.
+    """
+    first = recognise(LEAD)
+    if not runaway(first):
+        return first
+    second = recognise(0)
+    if second and not runaway(second):
+        return second
+    return max(settle(first), settle(second), key=lambda text: len(text.split()))
 
 
 def serve(hear, requests, reply):
@@ -68,14 +112,22 @@ def main():
 
     def hear(samples):
         audio = np.frombuffer(samples, dtype="<i2").astype("float32")
+
+        def recognise(lead):
+            padded = np.pad(audio, (int(lead * 16000), 0))
+            try:
+                stream = recognizer.create_stream()
+                stream.accept_waveform(16000, padded)
+                recognizer.decode_stream(stream)
+                return stream.result.text.strip()
+            finally:
+                padded.fill(0)
+
         try:
             audio /= 32768.0
             if not spoken(audio):
                 return ""  # No speech: skip Whisper, which tends to invent words for silence.
-            stream = recognizer.create_stream()
-            stream.accept_waveform(16000, audio)
-            recognizer.decode_stream(stream)
-            return stream.result.text.strip()
+            return careful(recognise)
         finally:
             audio.fill(0)
 

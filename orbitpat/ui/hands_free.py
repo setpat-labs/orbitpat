@@ -34,9 +34,17 @@ STOP = re.compile(
 NOISE = frozenset(("bye", "thank you", "thanks for watching", "thank you for watching", "you"))
 
 
+# A lone "Bye" or "Bye-bye" is what noise sounds like. Three or more is somebody leaving.
+FAREWELL = re.compile(r"bye(?: bye){2,}")
+
+
+def _plain(words):
+    return " ".join(re.sub("[^a-z' ]", " ", words.lower().replace("’", "'")).split())
+
+
 def spoken(words):
     """The words alone, in small letters. The recogniser sometimes repeats a word or two many times."""
-    plain = " ".join(re.sub("[^a-z' ]", " ", words.lower().replace("’", "'")).split())
+    plain = _plain(words)
     for group in (r"(\w+)", r"(\w+ \w+)"):
         plain = re.sub(rf"\b{group}(?: \1\b)+", r"\1", plain)
     return plain
@@ -44,7 +52,7 @@ def spoken(words):
 
 def stops(words):
     """Whether all of it asks to end the conversation. "How do I stop a nosebleed?" does not."""
-    return bool(STOP.fullmatch(spoken(words))) and not noise(words)
+    return bool(STOP.fullmatch(spoken(words))) and not noise(words) or bool(FAREWELL.fullmatch(_plain(words)))
 
 
 def noise(words):
