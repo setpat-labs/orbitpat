@@ -453,9 +453,11 @@ class WindowTest(unittest.TestCase):
             (new_device, "Check audio"),
             (no_device, "Check audio"),
             (lambda: self.mic("gone"), "Check audio"),
+            (lambda: self.mic("stalled"), "Check the microphone"),
         )
         for i, (trouble, title) in enumerate(ends):
-            with self.subTest(title=title, case=i), mock.patch.object(ui.hands_free, "CHECK_SECONDS", 0.01):
+            quick = mock.patch.multiple(ui.hands_free, CHECK_SECONDS=0.01, STALLED=0.4)
+            with self.subTest(title=title, case=i), quick:
                 self.mic("silence")
                 app.mic_status = lambda: ("microphone", "")
                 self.press()
@@ -609,6 +611,53 @@ class WindowTest(unittest.TestCase):
         self.ask("No, I said Perris.")
         self.wait_for(lambda: app.remembered == ["2026-12-17: My sister lives in Perris"], "the right fact")
         self.assertEqual(list(map(facts.bare, lines)), ["I have a cat", "My sister lives in Perris"])
+
+    def test_noise_that_is_heard_as_bye_or_thank_you_changes_nothing(self):
+        app = self.app
+        self.converse("Bye.", "Thank you.", "Okay, bye.")
+        notes, listen_next = [], app.listen_next
+        app.listen_next = lambda *note: notes.append(note) or listen_next(*note)
+        self.press()
+        self.wait_for(lambda: not app.auto, "the real goodbye")
+        self.assertEqual(self.asked, [], "nothing went to Hermes")
+        self.assertEqual([note[0][:19] for note in notes[1:]], ["I didn’t catch that"] * 2, "it went on listening")
+        self.mic_is_off("Conversation ended")
+
+    def test_a_voice_that_fails_while_orbit_speaks_counts_once(self):
+        app, heard = self.app, []
+        self.converse("Tell me about numbers.", "Go on.")
+        app.hermes_reply = lambda words, history, tier, on_part=None: "One. Two. Three."
+
+        def voice(text, name):
+            if text.startswith("Two"):
+                raise RuntimeError("no voice")
+            return clip(text.encode()) if text else b""
+
+        app.speech_engine.voice, listen_next = voice, app.listen_next
+        app.listen_next = lambda *note: heard.append(app.failures) or listen_next(*note)
+        self.press()
+        self.wait_for(lambda: len(heard) == 3 and app.state == "recording", "two answers without a voice")
+        self.assertEqual(heard, [0, 1, 2], "one failure for each answer, and one new turn after each")
+        self.assertEqual((app.auto, len(app.history)), (True, 4))
+
+    def test_an_answer_that_is_cut_off_does_not_stay_on_screen(self):
+        app, gate = self.app, threading.Event()
+        self.addCleanup(gate.set)
+        self.ask("My dog is called Biscuit.")
+        self.converse("What is the capital of China?")
+
+        def reply(words, history, tier, on_part):
+            on_part("Bei")
+            gate.wait(20)
+            return "Beijing."
+
+        app.hermes_reply = reply
+        self.press()
+        self.wait_for(lambda: app.turns[-1].answer == "Bei", "the first letters")
+        self.press("Escape")
+        self.assertEqual([turn.words for turn in app.turns], ["My dog is called Biscuit."], "as it is remembered")
+        self.assertNotIn("Bei", self.shown())
+        self.mic_is_off("Conversation ended")
 
     def test_muted_speakers_end_a_conversation_but_keep_the_answer(self):
         app = self.app

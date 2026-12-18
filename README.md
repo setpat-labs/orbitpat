@@ -58,7 +58,7 @@ Start Orbitpat from the application menu, or with `~/.local/bin/orbitpat`. The [
 1. Choose **Check audio** in the **Menu** the first time, to hear a test sentence and try the microphone.
 2. On the **Hermes** tab, choose **Start conversation**. One press is enough: with the D-pad it is **A**, on a keyboard Enter or Space.
 3. Wait for "Listening", speak, and pause. Orbit sends your words without asking first, answers aloud, and listens again by itself. A turn can be 25 seconds long.
-4. Say "stop", "that's all" or "goodbye" to end the conversation, or press the button, **B** or Escape. A second press of B or Escape closes the window.
+4. Say "stop", "that's all", "never mind" or "goodbye" to end the conversation, or press the button, **B** or Escape. A second press of B or Escape closes the window.
 
 A conversation goes on for as long as you like, also when you say nothing for a while. If Orbit did not catch your words, or an answer fails, it says so on screen and listens again. Three failures in a row end it. It also ends, with the microphone off, when the window loses focus or the microphone changes. **Mic live** or **Mic off** below Orbit always says whether the microphone is open. Orbit does not listen while it speaks, so wait for the end of an answer.
 

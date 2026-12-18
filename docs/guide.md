@@ -31,11 +31,13 @@ Talking with Hermes is a conversation. You press one button, once.
 1. On the **Hermes** tab, choose **Start conversation**.
 2. Wait for "Listening", say what you want, and pause. Orbit sends your words without asking first. A turn can be 25 seconds long.
 3. Orbit answers aloud and then listens again by itself. Hermes remembers what you said before, so just go on.
-4. To finish, say "stop", "that's all" or "goodbye", or choose **Stop conversation**. That also ends an answer at once, the text and the voice. If Orbit was still writing, the model loads again for your next question.
+4. To finish, say "stop", "that's all" or "goodbye", or choose **Stop conversation**. That also ends an answer at once, the text and the voice. If Orbit was still writing, that question and its half answer leave the screen, because they are not remembered, and the model loads again for your next question.
 
 ![Orbit is listening in a conversation](guide/conversation.png)
 
-Only a sentence that is nothing but a request to stop ends the conversation. "How do I stop a nosebleed?" is a question like any other.
+Only a sentence that is nothing but a request to stop ends the conversation: also "can you stop?", "that's enough", "never mind", "I'm done", "be quiet", "good night", "cancel" or "exit". "How do I stop a nosebleed?" is a question like any other.
+
+A lone "Bye" or "Thank you" does nothing: Orbit says it did not catch that and listens again. Speech recognition tends to write these two for noise, and noise must not end your conversation or get an answer. "Goodbye" and "Okay, bye" do end it.
 
 ### When Orbit hears a word wrong
 
@@ -60,7 +62,7 @@ The conversation goes on when you say nothing, for as long as you like. Listenin
 - Orbit did not catch your words, or the turn was too long: it says so above the three dots and listens again. Nothing is sent.
 - An answer failed: it says so and listens again. After three failures in a row, the conversation ends.
 
-It ends by itself, with the microphone off, when another window comes to the front, when the microphone changes or disappears, when the speakers are muted, and when you close Orbit. With muted speakers, the answer you were waiting for is still written and kept.
+It ends by itself, with the microphone off, when another window comes to the front, when the microphone changes, disappears or sends no sound for four seconds, when the speakers are muted, and when you close Orbit. With muted speakers, the answer you were waiting for is still written and kept.
 
 **Voice**, in the **Menu**, switches between Joe, Alba and text only. A conversation is spoken, so text only uses push to talk.
 
