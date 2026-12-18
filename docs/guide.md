@@ -39,6 +39,22 @@ Only a sentence that is nothing but a request to stop ends the conversation: als
 
 A lone "Bye" or "Thank you" does nothing: Orbit says it did not catch that and listens again. Speech recognition tends to write these two for noise, and noise must not end your conversation or get an answer. "Goodbye" and "Okay, bye" do end it.
 
+### When Orbit hears a word wrong
+
+Orbit sends what it hears without asking first. If a word is wrong, say what you meant:
+
+- "No, I said coffee." or "I meant coffee."
+- "Not copy, coffee."
+- Or the same sentence again: "No, I said: how do I make coffee?"
+
+Your last turn then becomes the corrected sentence, marked **Corrected**, and Hermes answers that. The wrong sentence and its answer are gone: from the screen, from what Hermes remembers, and from the saved conversation. If Orbit took a fact about you from the wrong sentence, that fact is removed from **About me** too, also when it was still waiting to be saved. Facts from your other sentences stay, also when they say the same.
+
+Orbit only does this when it is sure, because a wrong guess would throw away what you said. The right word must sound like the wrong one, such as "coffee" and "copy" or "Paris" and "Perris", and it must be clear which word you mean. One or two words can be put right at a time. "I meant by train", "I said thanks" and "No, I don't like it" are ordinary turns. So is "I meant cheap" after a question about a chip shop: after "I meant", an everyday word adds to your question. "I said cheap" or "Not chip, cheap" corrects it. When Orbit is not sure, Hermes gets your words as they are, and you can ask again. Only the turn just before can be corrected, and not a note you asked Orbit to save. If you end the conversation before the corrected question has its answer, the earlier question and its answer are back.
+
+A fact that Orbit learned before you closed it the last time is not removed by a correction. Say "Forget that" and the sentence.
+
+![A corrected turn](guide/corrected.png)
+
 **Mic live** or **Mic off**, below Orbit, always says whether the microphone is open. Orbit does not listen while it speaks. Wait until it has finished, then talk.
 
 The conversation goes on when you say nothing, for as long as you like. Listening is cheap: on a Steam Deck, the window and the detector together use about six percent of one of its eight processor threads. It also goes on when something goes wrong once:

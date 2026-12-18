@@ -123,7 +123,9 @@ class HandsFree:
         # A cut-off answer is not remembered, so its turn does not stay on screen. A note request does: the
         # note may be saved by now.
         if writing and self.turns and not self.turns[-1].sample and self.turn_tier:
-            self.turns.pop()
+            cut = self.turns.pop()
+            if self.taken and cut is self.fixed:
+                self.bring_back()  # The corrected question goes, so the earlier one stands again.
         if self.auto_handle is not None:
             self.root.after_cancel(self.auto_handle)
             self.auto_handle = None

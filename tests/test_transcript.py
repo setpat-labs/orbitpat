@@ -30,6 +30,16 @@ class TranscriptTest(unittest.TestCase):
             self.chat.add(turn(i))
         self.chat.save()
 
+    def test_a_misheard_exchange_can_be_taken_back(self):
+        self.fill(WINDOW + 1)
+        skipped, last, early = self.chat.skipped, self.chat.turns[-1], self.chat.turns[0]
+        self.assertTrue(self.chat.remove(last))
+        self.assertFalse(self.chat.remove(last) or self.chat.remove(turn(3)), "only the exchange itself, not its twin")
+        self.assertEqual((self.chat.skipped, len(self.chat.turns)), (skipped, WINDOW))
+        self.assertNotIn(last.words, [message["content"] for message in self.chat.messages("Why?")])
+        self.assertTrue(self.chat.remove(early))
+        self.assertEqual(self.chat.skipped, skipped - 1, "Hermes still gets the same exchanges")
+
     def test_everything_survives_a_restart(self):
         self.fill(6)
         self.chat.fold(self.chat.turns[0], "The user likes “Öl” & tea.")
