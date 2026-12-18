@@ -2,10 +2,13 @@
 
 import io
 import os
+import subprocess as sp
 import sys
 import wave
 from pathlib import Path
 from unittest import mock
+
+from orbitpat import processes
 
 # Writes down what it plays. It ends with its input, or when it is killed.
 PAPLAY = """#!{python}
@@ -18,13 +21,59 @@ with open({folder!r} + "/" + str(os.getpid()) + ".sound", "ab", buffering=0) as 
 
 def fake_paplay(test, folder):
     """Puts a `paplay` in front of the real one. Returns a function that gives the samples of each call to it."""
-    program = Path(folder) / "paplay"
-    program.write_text(PAPLAY.format(python=sys.executable, folder=str(folder)))
+    _program(test, folder, "paplay", PAPLAY)
+    return lambda: [sound.read_bytes() for sound in Path(folder).glob("*.sound")]
+
+
+# A microphone that does what the file "mic" says: "speech" is a second of sound and then silence,
+# "noise" is sound without end, "gone" is a device that has disappeared, "stalled" is one that sends nothing.
+# Anything else is silence.
+PAREC = """#!{python}
+import os, sys, time
+loud, quiet, spoken = bytes([0, 40]) * 512, bytes(1024), 0
+while True:
+    with open({folder!r} + "/mic") as file:
+        mode = file.read()
+    if mode == "gone":
+        sys.exit(1)
+    if mode == "stalled":
+        time.sleep(0.01)
+        continue
+    spoken = spoken + 1 if mode == "speech" else 0
+    os.write(1, loud if mode == "noise" or 0 < spoken <= 30 else quiet)
+    time.sleep(0.001)
+"""
+# Speaks the language of workers/endpoint.py: sound is speech, and three silent blocks after it are a pause.
+DETECTOR = """import os, sys
+os.write(1, b"R")
+spoke = quiet = 0
+while len(block := sys.stdin.buffer.read(1024)) == 1024:
+    loud = any(block)
+    spoke, quiet = spoke or loud, 0 if loud else quiet + 1
+    if spoke and quiet == 3:
+        os.write(1, b"E")
+        break
+    os.write(1, b"V" if loud else b".")
+"""
+
+
+def _program(test, folder, name, text):
+    program = Path(folder) / name
+    program.write_text(text.format(python=sys.executable, folder=str(folder)))
     program.chmod(0o755)
     path = mock.patch.dict(os.environ, {"PATH": f"{folder}:{os.environ['PATH']}"})
     path.start()
     test.addCleanup(path.stop)
-    return lambda: [sound.read_bytes() for sound in Path(folder).glob("*.sound")]
+
+
+def fake_mic(test, folder, app):
+    """A `parec` and a speech detector for a conversation. Returns a function that sets what the microphone hears."""
+    mode = Path(folder) / "mic"
+    mode.write_text("silence")
+    _program(test, folder, "parec", PAREC)
+    command = [sys.executable, "-u", "-c", DETECTOR]
+    app.speech_engine.start_detector = lambda: processes.start(command, stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
+    return mode.write_text
 
 
 def clip(samples):

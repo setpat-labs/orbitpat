@@ -1,5 +1,6 @@
 """The skins: complete, readable, remembered, and drawn by the real window."""
 
+import gc
 import os
 import tempfile
 import tomllib
@@ -107,6 +108,7 @@ class SkinWindowTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
+        self.addCleanup(gc.collect)  # Frees the closed windows in this thread. Tcl aborts if another one does.
         self.file = Path(folder.name) / "config.toml"
         self.file.write_text(f'data_dir = "{folder.name}"\n[models]\ncreative = "mine.gguf"\n')
 

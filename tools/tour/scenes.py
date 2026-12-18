@@ -57,14 +57,14 @@ def first_start(t):
     t.say("In the menu, under Voice, choose Joe, Alba, or text only.")
     t.choose(app.voice_menu, 0)
     t.point(app.left)
-    t.say("And this is the button you hold to talk.")
+    t.say("And this button starts a conversation.")
 
 
 def audio_check(t):
     app = t.open()
     t.say("Before your first question, choose Check audio in the menu.")
     t.click(app.menu_button)
-    t.choose(app.menu, 3)
+    t.choose(app.menu, 4)
     t.shot("start")
     t.click(app.right)
     t.wait(lambda: app.state == "playing", "the test sentence", cut=True)
@@ -79,25 +79,50 @@ def audio_check(t):
     t.click(app.back_button)
 
 
+def listening(t):
+    """Waits until the microphone is open again. Orbit does not listen while it speaks."""
+    t.wait(lambda: t.app.state == "recording", "the microphone", cut=True)
+    t.pause(0.5)
+
+
 def talk(t):
     app = t.open()
-    t.say("Hold the button, ask your question, and let go.")
-    t.ask("Explain in one sentence why the sky is blue.", app.left)
+    t.say("Talking with Hermes is a conversation. Press the button once.")
+    t.click(app.left)
+    listening(t)
+    t.shot("listening")
+    t.say("Wait for Listening. Then say what you want, and pause.")
+    t.ask("Explain in one sentence why the sky is blue.")
+    t.reply("reply")
+    listening(t)
+    t.shot("again")
+    t.say("Orbit sends your words, answers, and listens again by itself. So just go on.")
+    t.ask("Can you say that in five words?")
+    t.reply("follow-up")
+    listening(t)
+    t.say("To finish, say stop, or press the button again.")
+    t.ask("Okay, stop.")
+    t.wait(lambda: not app.auto, "the end of the conversation", cut=True)
+    t.shot("ended")
+
+
+def push_to_talk(t):
+    app = t.open()
+    t.say("In a noisy room, open the menu and choose Push to talk. Orbit remembers that.")
+    t.click(app.menu_button)
+    t.shot("menu")
+    t.choose(app.menu, 3)
+    t.say("Now hold the button, ask your question, and let go.")
+    t.ask("How many moons orbit the planet Mars?", app.left)
     t.wait(lambda: app.state == "review", "the words", cut=True)
     t.shot("review")
     t.say("Read what Orbit heard. Then choose Ask Hermes, or Discard.")
     t.click(app.left)
-    t.shot("thinking")
     t.reply("reply")
-    t.say("Hermes remembers, so you can ask a follow-up.")
-    t.ask("Can you say that in five words?", app.left)
-    t.wait(lambda: app.state == "review", "the words", cut=True)
-    t.click(app.left)
-    t.reply("follow-up")
 
 
 def restart(t):
-    app = t.open()
+    app = t.open(push=True)
     t.say("Orbit now remembers your conversation, even after you close it.")
     t.ask("My dog is called Biscuit, and she is afraid of thunder. How can I help her?", app.left)
     t.wait(lambda: app.state == "review", "the words", cut=True)
@@ -106,7 +131,7 @@ def restart(t):
     t.say("Now we close Orbit, and start it again.")
     app.close()
     processes.closing.clear()
-    app = t.open()
+    app = t.open(push=True)
     t.shot("restarted")
     t.say("The conversation is back. Ask about it.")
     t.ask("What were we talking about yesterday?", app.left)
@@ -140,22 +165,6 @@ def models(t):
     t.say("Deep is the largest and slowest. All of them can be wrong, so check what matters.")
 
 
-def hands_free(t):
-    app = t.open()
-    t.say("Start Auto is hands-free. Wait for Listening, speak, and pause.")
-    t.click(app.auto_button)
-    t.wait(lambda: app.state == "recording", "the microphone", cut=True)
-    t.shot("listening")
-    t.ask("What is the capital of China?")
-    t.reply("reply")
-    t.wait(lambda: app.state == "recording", "the next turn", cut=True)
-    t.say("It listens again by itself. To finish, say stop listening.")
-    t.ask("Stop listening.")
-    t.wait(lambda: not app.auto, "the end of Auto", cut=True)
-    t.shot("stopped")
-    t.say("Auto also ends after five minutes, or twenty seconds without a question.")
-
-
 def skins(t):
     app = t.open()
     t.click(app.menu_button)
@@ -179,7 +188,7 @@ def skins(t):
 
 
 def notes(t):
-    app = t.open()
+    app = t.open(push=True)
     t.say("Orbit can remember things. Just say remember that, and then your note.")
     t.ask("Remember that my locker is number 42.", app.left)
     t.wait(lambda: app.state == "review", "the words", cut=True)
@@ -188,7 +197,7 @@ def notes(t):
     t.click(app.left)
     t.reply("saved")
     t.click(app.menu_button)
-    t.choose(app.menu, 6)
+    t.choose(app.menu, app.menu.index("end"))
     t.say("Even in a new chat, Hermes looks in your notes before it answers.")
     t.ask("What is the number of my locker?", app.left)
     t.wait(lambda: app.state == "review", "the words", cut=True)
@@ -216,7 +225,7 @@ def notes_vault(t):
 
 
 def about_me(t):
-    app = t.open()
+    app = t.open(push=True)
 
     def talk(words, title):
         t.ask(words, app.left)
@@ -248,7 +257,7 @@ def about_me(t):
 
 
 def wikipedia(t):
-    app = t.open()
+    app = t.open(push=True)
     t.say("Orbit can look up facts in a Wikipedia stored on the Deck. Just ask.")
     t.ask("When was the Steam Deck released?", app.left)
     t.wait(lambda: app.state == "review", "the words", cut=True)
@@ -266,7 +275,7 @@ SCENES = {
     "talk": talk,
     "restart": restart,
     "models": models,
-    "hands-free": hands_free,
+    "push-to-talk": push_to_talk,
     "skins": skins,
     "notes": notes,
     "notes-vault": notes_vault,

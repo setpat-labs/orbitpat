@@ -140,7 +140,7 @@ class Session:
         app.toggle_auto()
         self.wait("recording")
         app.stop_auto()
-        print("ok  hands-free listens", flush=True)
+        print("ok  a conversation listens", flush=True)
 
 
 def main(log):
