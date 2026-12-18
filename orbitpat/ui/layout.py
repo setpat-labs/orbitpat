@@ -137,7 +137,8 @@ class Layout:
             return [("notice", title, body)]
         items = []
         for turn in self.turns:
-            items.append(("you", turn.words, "Sample question" if turn.sample else "", True))
+            note = "Sample question" if turn.sample else "Corrected" if turn is self.fixed else ""
+            items.append(("you", turn.words, note, True))
             if turn.answer:
                 items.append(("orbit", turn.speaker, turn.answer, turn.found))
         if state == "review":
