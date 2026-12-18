@@ -1,5 +1,6 @@
 """Which words correct a mishearing, and what the previous sentence becomes."""
 
+import random
 import unittest
 
 from orbitpat.corrections import alike, corrected
@@ -38,6 +39,22 @@ CORRECTIONS = (
     ("Who won the prize war?", "I meant price.", "Who won the price war?"),
     ("What is the weather in Homburg?", "I said Hamburg.", "What is the weather in Hamburg?"),
     ("Can I roam around Rome?", "Not roam, room.", "Can I room around Rome?"),  # The wrong word is named.
+    # Pieces without a word, such as a dash for a pause, are not counted as words.
+    ("How do I make copy?", "No, I said - coffee.", "How do I make coffee?"),
+    ("How do I make copy?", "I said coffee -", "How do I make coffee?"),
+    ("How do I make copy?", "Not copy, - coffee", "How do I make coffee?"),
+    ("Where is the copy shop?", "I said coffee - shop.", "Where is the coffee shop?"),
+    ("How do I make copy?", "No, I said how do I make - coffee.", "How do I make coffee?"),
+    ("How do I make copy?", "I said how do I - make coffee", "How do I make coffee?"),
+    ("How do I make copy?", "I said how do I make … coffee.", "How do I make coffee?"),
+    ("Is Tom - my brother - coming?", "I said Tim.", "Is Tim my brother coming?"),
+    ("Is Tom coming?", "I said 'Tim'.", "Is Tim coming?"),
+    # An everyday word after "I said" still corrects. After "I meant" it does not, see below.
+    ("How do I walk from home?", "No, I said work.", "How do I work from home?"),
+    ("What is a good bag for travel?", "Not bag, big.", "What is a good big for travel?"),
+    ("My daughter is called Kathy.", "No, I said Cassie.", "My daughter is called Cassie."),
+    ("How old is New Deli?", "I said New Delhi.", "How old is New Delhi?"),
+    ("I have a pan pal in Peru.", "Not pan, pen.", "I have a pen pal in Peru."),
 )
 # What the independent review of the first version found: each was taken for a correction, and must not be.
 REVIEW = (
@@ -86,6 +103,20 @@ REVIEW = (
     ("How do I get to the centre?", "I meant on foot."),
     ("Who is the president?", "I meant of France."),
     ("How old is the pope?", "I meant the old pope."),
+)
+# From the second review: everyday words that sound like a word of the question, but add to it.
+EVERYDAY = (
+    ("Do you love music?", "I meant live."),
+    ("What is a good bag for travel?", "I meant big."),
+    ("How do I fix a boat or a canoe?", "I meant both."),
+    ("What should I do this week?", "I meant work."),
+    ("What is a good chip shop?", "I meant cheap."),
+    ("What is the best road bike?", "I meant red."),
+    ("Is it fine to run every day?", "I meant fun."),
+    ("Is the bed too hard?", "I meant bad."),
+    ("What is a good hat for the sun?", "I meant hot."),
+    ("How do I get to the hall?", "I meant whole."),
+    ("Is the sheep far away?", "I meant cheap."),
 )
 ORDINARY = (
     ("Shall I cook pasta?", "No, I don't like it."),
@@ -173,6 +204,44 @@ class CorrectionsTest(unittest.TestCase):
     def test_what_the_review_found_stays_an_ordinary_turn(self):
         for before, words in REVIEW:
             self.assertIsNone(corrected(before, words), f"{before} + {words}")
+
+    def test_everyday_words_that_only_sound_alike_add_to_the_question(self):
+        for before, words in EVERYDAY:
+            self.assertIsNone(corrected(before, words), f"{before} + {words}")
+
+    def test_no_words_at_all_can_make_it_fail(self):
+        pieces = (
+            "no, No. I said meant not Not but and coffee copy - — ... 'tea' \"tea\" tea, (tea) the Tom Tim's don't ’"
+        )
+        pieces = [
+            *pieces.split(),
+            "I said",
+            "I meant",
+            "and not",
+            "?",
+            "!",
+            "x",
+            "42",
+            "é",
+            "office",
+            "copy.",
+            ";",
+            ":",
+        ]
+        sentences = ["How do I make copy?", "copy", "", "?", "I said copy to Tom - today.", "- - -", "Copy copy copy."]
+        sentences += ["Tom and Tim's copy — 42 office!", "a b"]
+        chance = random.Random(7)  # noqa: S311 - the same made-up sentences every time
+        for _ in range(20000):
+            few = chance.random() < 0.5  # Half of them are short and close to a real correction.
+            choice = ["coffee", "copy", "-", "—", "...", "shop", "Tim", "office,"] if few else pieces
+            words = " ".join(chance.choice(choice) for _ in range(chance.randint(1, 3 if few else 9)))
+            words = chance.choice(("", "", "No, I said ", "I meant ", "Not copy, ", "not ")) + words
+            before = chance.choice(sentences)
+            try:
+                after = corrected(before, words)
+            except Exception as error:
+                self.fail(f"{type(error).__name__} for {before!r} + {words!r}")
+            self.assertTrue(after is None or after.strip(), f"{before!r} + {words!r}")
 
     def test_an_ordinary_turn_stays_one(self):
         self.assertGreaterEqual(len(ORDINARY), 58)

@@ -34,6 +34,15 @@ POLITE = frozenset(
     "really exactly right wrong good fine great well now later today tomorrow yesterday again more less only also "
     "too just still yet".split()
 )
+# Everyday words that make a question more exact: "I meant cheap" after "a good chip shop". After "I meant"
+# they must also be written nearly like the word they replace. "I said work" still corrects "walk".
+COMMON = frozenset(
+    "both big small little cheap live work fun red blue green black white new old hot cold warm fast slow easy "
+    "hard free best better worse long short high low late early near far home out up down first last next same "
+    "other real true full open close safe nice bad whole half each every all some any most many much few one two "
+    "three four five six seven eight nine ten".split()
+)
+WRITTEN = 0.8  # How much of such a word must be written the same.
 ALIKE = 0.7  # How much of two words must sound the same.
 CLEARLY = 0.15  # How much more alike than any other word of the sentence.
 MOST = 2  # Words that one correction may change.
@@ -95,6 +104,11 @@ def fits(wrong, right):
     return score if score >= ALIKE else 0.0
 
 
+def tokens(text):
+    """The pieces between spaces that hold a word. A lone dash is none, and must not be counted as one."""
+    return [token for token in text.split() if keys(token)]
+
+
 def find(words, wanted):
     """Where `wanted` is in `words`, each time."""
     size = len(wanted)
@@ -103,13 +117,13 @@ def find(words, wanted):
 
 def put(before, start, right):
     """The sentence with the words from `start` replaced, one for one. It keeps its punctuation and capitals."""
-    tokens = [token for token in before.split() if keys(token)]
-    words = right.strip(" .,;:!?").split()
+    said, words = tokens(before), tokens(right)
     for i, word in enumerate(words, start):
-        if len(words) == 1 and tokens[i][:1].islower() and word[1:].islower():
+        word = re.sub(r"^[^\w']+|[^\w']+$", "", word).strip("'")
+        if len(words) == 1 and said[i][:1].islower() and word[1:].islower():
             word = word.lower()  # "Not copy. Coffee." began a sentence of its own.
-        tokens[i] = word.strip(".,;:!?") + re.search(r"[^\w'’]*$", tokens[i])[0]
-    text = " ".join(tokens)
+        said[i] = word + re.search(r"[^\w'’]*$", said[i])[0]
+    text = " ".join(said)
     return text[:1].upper() + text[1:]
 
 
@@ -130,14 +144,17 @@ def repeated(before, said):
         return None
     if not all(fits([old[i]], [new[i]]) for i in changed):
         return None
-    words = said.strip(" .,;:!?").split()
+    words = tokens(said)
     for i in changed:
         before = put(before, i, words[i])
     return before
 
 
-def replaced(before, right):
-    """For "I said coffee": the one word, or the two, that it sounds like, if no other comes close."""
+def replaced(before, right, careful=False):
+    """For "I said coffee": the one word, or the two, that it sounds like, if no other comes close.
+
+    After "I meant", an everyday word is more likely to add something than to correct, see COMMON.
+    """
     old, new = keys(before), keys(right)
     if find(old, new):
         return None
@@ -145,6 +162,9 @@ def replaced(before, right):
     if not scored or not scored[0][0]:
         return None
     best, start = scored[0]
+    for was, now in zip(old[start:], new, strict=False):
+        if careful and now in COMMON and SequenceMatcher(None, was, now).ratio() < WRITTEN:
+            return None
     others = [alike(word, part) for word in old[:start] + old[start + len(new) :] for part in new if word != part]
     if any(score > best - CLEARLY for score in others):
         return None  # Another word could be meant.
@@ -160,12 +180,13 @@ def corrected(before, words):
         return swapped(before, match["wrong"], match["right"])
     match = NOT_PLAIN.fullmatch(plain)
     if match:
-        rest = match["rest"].split()
+        rest = tokens(match["rest"])
         found = [swapped(before, " ".join(rest[:i]), " ".join(rest[i:])) for i in range(1, len(rest))]
         found = [sentence for sentence in found if sentence]
         return found[0] if len(found) == 1 else None
     match = SAID.fullmatch(plain)
     if match:
         # The previous sentence may itself begin with "I said".
-        return repeated(before, said) or repeated(before, match["right"]) or replaced(before, match["right"])
+        right, careful = match["right"], "meant" in plain[: match.start("right")].lower()
+        return repeated(before, said) or repeated(before, right) or replaced(before, right, careful)
     return None

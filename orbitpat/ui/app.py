@@ -91,6 +91,7 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
         self.spoke = 0.0  # When the first word of this turn was heard.
         self.failures = 0
         self.fixed = None  # The turn that a spoken correction has put right.
+        self.taken = None  # The turn it replaced, and whether that was saved, until the new one has its answer.
         self.listener = None  # The thread that waits for the microphone.
         self.menu = self.voice_menu = self.skin_menu = self.policy_menu = None
 
@@ -171,7 +172,7 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
             self.write(clean(data), finished=True)
             del self.turns[:-MOST_TURNS]
             if self.mode == "hermes":
-                self.last_tier = self.turn_tier
+                self.last_tier, self.taken = self.turn_tier, None
                 self.transcript.add(self.turns[-1])
                 if key == "answer":
                     self.learn_from(self.words)

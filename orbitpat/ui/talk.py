@@ -124,11 +124,13 @@ class Talk:
     def ask(self):
         if self.checking or self.state != "review" or not audio.valid_words(self.words):
             return
+        self.taken = None
         fixed = self.put_right()
-        words = self.words = fixed or self.words
-        turn = self.fixed = Turn(words, self.speaker_name(), self.source == "sample")
-        if not fixed:
-            self.fixed = None
+        words = self.words = fixed[0] if fixed else self.words
+        turn = Turn(words, self.speaker_name(), self.source == "sample")
+        self.fixed = turn if fixed else None
+        if fixed:
+            self.unlearn(fixed[1], turn)
         self.turns.append(turn)
         self.start_reply()
         self.new_exchange()

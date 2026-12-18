@@ -92,18 +92,18 @@ class Remember:
             return "I have nothing like that in my notes."
         return "What should I forget? Say the whole sentence, for example: forget that I like tea."
 
-    def unlearn(self, wrong, sentence):
+    def unlearn(self, wrong, right):
         """Drops what a misheard turn said about the user: what still waits, and what is in the note by now.
 
         Only what that turn alone caused. A statement that another turn made too stays, wherever that
-        turn is now, and so does one that the corrected sentence still makes, and every line that was
-        in the note before this window.
+        turn is now, and so does every line that was in the note before this window. What the corrected
+        turn still says belongs to it from now on, whether or not it gets an answer.
         """
-        still, mistaken = facts.statements(sentence), []
+        still, mistaken = facts.statements(right.words), []
         for statement, turns in list(self.said_in.items()):
             if any(turn is wrong for turn in turns):
-                turns[:] = [turn for turn in turns if turn is not wrong]
-                if not turns and statement not in still:
+                turns[:] = [turn for turn in turns if turn is not wrong] + [right] * (statement in still)
+                if not turns:
                     mistaken.append(statement)
                     del self.said_in[statement]
         self.just_said = ()  # "Forget that" must not mean it either.

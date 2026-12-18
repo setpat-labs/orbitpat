@@ -612,6 +612,64 @@ class WindowTest(unittest.TestCase):
         self.wait_for(lambda: app.remembered == ["2026-12-17: My sister lives in Perris"], "the right fact")
         self.assertEqual(list(map(facts.bare, lines)), ["I have a cat", "My sister lives in Perris"])
 
+    def test_words_that_cannot_be_understood_as_a_correction_are_an_ordinary_turn(self):
+        app = self.app
+        self.converse("How do I make copy?", "No, I said - coffee.", "And tea?")
+        with mock.patch.object(ui.recap, "corrected", side_effect=IndexError("whatever it may be")):
+            self.press()
+            self.wait_for(lambda: len(self.asked) == 3 and app.state == "recording", "three answers")
+        said = ["How do I make copy?", "No, I said - coffee.", "And tea?"]
+        self.assertEqual(([turn.words for turn in app.turns], app.auto), (said, True), "the window goes on")
+
+    def test_a_dash_in_a_correction_is_no_word(self):
+        app = self.app
+        self.converse("How do I make copy?", "No, I said - coffee.")
+        self.press()
+        self.wait_for(lambda: len(self.asked) == 2 and app.state == "recording", "the corrected answer")
+        self.assertEqual([turn.words for turn in app.turns], ["How do I make coffee?"])
+
+    def test_a_correction_whose_answer_fails_keeps_the_facts_of_its_turn(self):
+        app = self.app
+        lines = self.facts_in_a_note("2026-12-01: I have a cat")
+        self.ask("I live in Paris and I like copy.")
+        self.wait_for(lambda: len(lines) == 3, "both facts")
+        reply, app.hermes_reply = app.hermes_reply, mock.Mock(side_effect=RuntimeError("no model"))
+        self.review("No, I said coffee.")
+        app.ask()
+        self.wait_for(lambda: app.state == "error", "the failed answer")
+        self.assertEqual(app.turns[-1].words, "I live in Paris and I like coffee.")
+        self.wait_for(lambda: len(lines) == 2 and app.events.empty(), "the wrong fact to go")
+        app.hermes_reply = reply
+        self.ask("What is the capital of China?")
+        self.ask("I live in Paris.")
+        self.ask("No, I said Perris.")
+        self.wait_for(lambda: app.remembered == ["2026-12-17: I live in Perris"], "the new fact")
+        self.wait_for(lambda: app.events.empty() and "learn" not in app.timers, "everything else")
+        self.assertEqual(list(map(facts.bare, lines)), ["I have a cat", "I live in Paris", "I live in Perris"])
+
+    def test_a_corrected_question_that_is_cut_off_brings_back_the_earlier_one(self):
+        app, gate = self.app, threading.Event()
+        self.addCleanup(gate.set)
+        self.converse("How do I make copy?", "No, I said coffee.")
+        answers = iter(("Use a copier.", gate))
+
+        def reply(words, history, tier, on_part):
+            answer = next(answers)
+            if answer is gate:
+                on_part("Gri")
+                gate.wait(20)
+            return "Grind the beans." if answer is gate else answer
+
+        app.hermes_reply = reply
+        self.press()
+        self.wait_for(lambda: app.turns and app.turns[-1].answer == "Gri", "the first letters")
+        self.assertEqual([turn.words for turn in app.turns], ["How do I make coffee?"])
+        self.press("Escape")
+        self.assertEqual([(turn.words, turn.answer) for turn in app.turns], [("How do I make copy?", "Use a copier.")])
+        self.assertEqual(app.transcript.turns, app.turns, "the screen and the saved conversation agree")
+        self.assertIn("How do I make copy?", (self.data / "conversation.json").read_text())
+        self.mic_is_off("Conversation ended")
+
     def test_noise_that_is_heard_as_bye_or_thank_you_changes_nothing(self):
         app = self.app
         self.converse("Bye.", "Thank you.", "Okay, bye.")
