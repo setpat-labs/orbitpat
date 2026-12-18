@@ -177,7 +177,8 @@ class Layout:
         elif state == "recording":
             self.dock("Release to finish")
         elif state == "review":
-            self.dock("Save note" if self.note() else "Ask " + self.speaker_name(), "Discard")
+            wish = self.wish()
+            self.dock(wish.button if wish else "Ask " + self.speaker_name(), "Discard")
             advice = advice or "Wrong words? Discard them and try again."
         elif state == "done":
             again = "Next sample" if self.source == "sample" and self.second_sample() else "Hold to reply"

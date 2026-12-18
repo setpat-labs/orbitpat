@@ -39,6 +39,7 @@ class Menus:
         """Opens a tab. Hermes goes on with its conversation, the others start with an empty panel."""
         self.last_tier = self.turn_tier = None
         self.route_reason = self.response = ""
+        self.just_saved = ()
         self.turns = list(self.transcript.turns) if self.mode == "hermes" else []
         self.hermes.stop()
         self.clear()
@@ -160,4 +161,4 @@ class Menus:
         self.route_button.set(f"Model: {choice} ▾", False, not self.can_select())
         if self.state == "review":
             preview = pick_tier(self.words, self.history, self.last_tier, self.policy)[0]
-            self.text(self.badge, "Next: " + ("Your notes" if self.note() else "  •  ".join(self.tier_names(preview))))
+            self.text(self.badge, "Next: " + ("Your notes" if self.wish() else "  •  ".join(self.tier_names(preview))))
