@@ -84,7 +84,7 @@ On the processor only, the whole text takes 0.5, 3.2 and 6.7 seconds with ask on
 
 | Before the model | Seconds |
 |---|---|
-| Recognise five seconds of speech | 1.8 |
+| Recognise five seconds of speech (measured again on 18 December) | 1.0 |
 | Look up a question in Wikipedia (`wiki-simple`) | 0.2 |
 | Search 500 notes | 0.01 |
 
