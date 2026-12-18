@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- The Orbitpat icon. Drawn for this project, in the colours of the default skin.
+       After a change, render the PNG copies again:
+       rsvg-convert -w 48 orbitpat.svg -o orbitpat-48.png && rsvg-convert -w 256 orbitpat.svg -o orbitpat-256.png -->
+  <defs>
+    <radialGradient id="planet" cx="0.36" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#66f2db"/>
+      <stop offset="0.45" stop-color="#35baae"/>
+      <stop offset="1" stop-color="#177092"/>
+    </radialGradient>
+  </defs>
+  <g fill="none" stroke-linecap="round">
+    <path d="M16.7 87A120 38 22 0 1 239.3 177" stroke="#061b32" stroke-width="24"/>
+    <path d="M16.7 87A120 38 22 0 1 239.3 177" stroke="#5180a4" stroke-width="14"/>
+  </g>
+  <circle cx="128" cy="132" r="90" fill="url(#planet)" stroke="#061b32" stroke-width="8"/>
+  <path d="M68 106a62 46 0 0 1 120 0q-60 30-120 0z" fill="#061b32"/>
+  <g fill="#a2fff1">
+    <rect x="97" y="70" width="20" height="38" rx="10"/>
+    <rect x="139" y="70" width="20" height="38" rx="10"/>
+  </g>
+  <g fill="none" stroke-linecap="round">
+    <path d="M16.7 87A120 38 22 0 0 239.3 177" stroke="#061b32" stroke-width="24"/>
+    <path d="M16.7 87A120 38 22 0 0 239.3 177" stroke="#ffd08a" stroke-width="14"/>
+  </g>
+  <circle cx="218" cy="48" r="22" fill="#ffd08a" stroke="#061b32" stroke-width="8"/>
+</svg>
