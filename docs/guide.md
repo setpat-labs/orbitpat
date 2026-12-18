@@ -55,7 +55,7 @@ A fact that Orbit learned before you closed it the last time is not removed by a
 
 ![A corrected turn](guide/corrected.png)
 
-**Mic live** or **Mic off**, below Orbit, always says whether the microphone is open. While it says **Preparing mic**, the microphone is not delivering yet, which can take a few seconds with a Bluetooth headset. Speak when you see **Listening**. Orbit does not listen while it speaks. Wait until it has finished, then talk.
+**Mic live** or **Mic off**, below Orbit, always says whether the microphone is open. In between it says **Mic starting**, with **Preparing mic** above it: the microphone has been opened but is not delivering yet, which can take a few seconds with a Bluetooth headset. Speak when you see **Listening**. Orbit does not listen while it speaks. Wait until it has finished, then talk.
 
 The conversation goes on when you say nothing, for as long as you like. Listening is cheap: on a Steam Deck, the window and the detector together use about six percent of one of its eight processor threads. It also goes on when something goes wrong once:
 

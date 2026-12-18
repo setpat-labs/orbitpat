@@ -492,11 +492,15 @@ class WindowTest(unittest.TestCase):
         self.converse()
         with mock.patch.multiple(ui.hands_free, STALLED=0.3, SLOW_START=5):
             self.mic("late")
+            before, start = [], app.start_capture
+            app.start_capture = lambda *given: before.append(self.text("hint")) or start(*given)
             self.press()
             self.wait_for(lambda: app.mic and app.mic.poll() is None and app.listener.is_alive(), "the recorder")
+            self.assertEqual(before, ["Mic off"], "no recorder runs while the detector starts")
+            self.assertEqual(self.text("hint"), "Mic starting", "as soon as the recorder runs")
             time.sleep(0.4)
             waiting = (app.state, app.view[0], self.text("status"), self.text("hint"), self.button())
-            expected = ("hearing", "Getting ready", "Preparing mic", "Mic off", "Stop conversation")
+            expected = ("hearing", "Getting ready", "Preparing mic", "Mic starting", "Stop conversation")
             self.assertEqual(waiting, expected, "not live before the first sample")
             self.assertNotIn("I’m listening.", self.shown())
             self.listening()

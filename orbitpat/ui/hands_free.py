@@ -87,7 +87,8 @@ class HandsFree:
         return self.mode == "hermes" and self.speech and not self.push_to_talk and not self.checking
 
     def show_auto(self):
-        self.text(self.hint, "Mic live" if self.state == "recording" else "Mic off")
+        starting = self.state == "hearing" and self.mic is not None and self.mic.poll() is None
+        self.text(self.hint, "Mic live" if self.state == "recording" else "Mic starting" if starting else "Mic off")
         if self.state == "hearing" and self.view[0] == "Getting ready":
             self.text(self.status, "Preparing mic")
         self.auto_advice()
@@ -194,6 +195,7 @@ class HandsFree:
             return
         self.mic, self.started, self.spoke = recorder, time.monotonic(), 0.0
         # The screen goes on saying "Preparing mic" until the recorder really delivers, see "live" below.
+        self.show_auto()  # "Mic starting" from here on: a recorder runs, although nothing has come from it yet.
         turn = self.turn
         self.listener = self.work("segment", lambda: self._listen(recorder, detector, device, turn))
 
