@@ -103,7 +103,9 @@ class HandsFree:
         writing = self.writing
         self.hush()
         if writing and self.turns and not self.turns[-1].sample:
-            self.turns.pop()  # Its answer was cut off and is not remembered, so it does not stay on screen either.
+            cut = self.turns.pop()  # Its answer was cut off and is not remembered, so it does not stay on screen.
+            if self.taken and cut is self.fixed:
+                self.bring_back()
         if self.auto_handle is not None:
             self.root.after_cancel(self.auto_handle)
             self.auto_handle = None

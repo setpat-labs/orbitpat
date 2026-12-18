@@ -1,5 +1,7 @@
 """Keeps the conversation with Hermes: shows it again after a restart, and sums up what is older."""
 
+from .. import processes
+from ..corrections import corrected
 from ..transcript import FULL, RECENT, Summariser, Transcript
 
 QUIET = 5000  # Milliseconds without anything going on before older exchanges are summed up.
@@ -14,6 +16,37 @@ class Recap:
     def history(self):
         """What Hermes remembers word for word. It changes only through the transcript."""
         return self.transcript.history() if self.mode == "hermes" else ()
+
+    def put_right(self):
+        """The sentence that the words correct and the turn it replaces, if they say how that should have been heard.
+
+        That turn is then gone: from the screen, from what Hermes gets, from the saved conversation and so
+        from its summary. Samples and requests about notes are left alone.
+        """
+        wrong = self.turns[-1] if self.turns else None
+        if self.mode != "hermes" or self.source == "sample" or not wrong or wrong.sample or "•" not in wrong.speaker:
+            return None
+        try:
+            sentence = corrected(wrong.words, self.words)
+        except Exception as error:  # Whatever the words are, they must never stop the window. Then it is a turn.
+            processes.note(f"correction not understood: {type(error).__name__}")
+            return None
+        if not sentence:
+            return None
+        self.turns.remove(wrong)
+        saved = self.transcript.remove(wrong)
+        if saved:
+            self.transcript.save()
+        self.taken = (wrong, saved)
+        return sentence, wrong
+
+    def bring_back(self):
+        """The corrected question was cut off before its answer. The earlier one stands again, instead of nothing."""
+        (wrong, saved), self.taken, self.fixed = self.taken, None, None
+        self.turns.append(wrong)
+        if saved:
+            self.transcript.add(wrong)
+            self.transcript.save()
 
     def fold_later(self, above=FULL):
         """Called whenever the state changes, so an answer never shares the processor with a summary."""
