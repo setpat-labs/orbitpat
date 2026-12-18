@@ -1,5 +1,6 @@
 """Keeps the conversation with Hermes: shows it again after a restart, and sums up what is older."""
 
+from ..corrections import corrected
 from ..transcript import FULL, RECENT, Summariser, Transcript
 
 QUIET = 5000  # Milliseconds without anything going on before older exchanges are summed up.
@@ -14,6 +15,23 @@ class Recap:
     def history(self):
         """What Hermes remembers word for word. It changes only through the transcript."""
         return self.transcript.history() if self.mode == "hermes" else ()
+
+    def put_right(self):
+        """The sentence that the words correct, if they say how the last turn should have been heard.
+
+        That turn is then gone: from the screen, from what Hermes gets, from the saved conversation and so
+        from its summary, and from the facts about the user. Samples and requests about notes are left alone.
+        """
+        wrong = self.turns[-1] if self.turns else None
+        if self.mode != "hermes" or self.source == "sample" or not wrong or wrong.sample or "•" not in wrong.speaker:
+            return None
+        sentence = corrected(wrong.words, self.words)
+        if sentence:
+            self.turns.remove(wrong)
+            if self.transcript.remove(wrong):
+                self.transcript.save()
+            self.unlearn(wrong.words, [sentence, *(turn.words for turn in self.turns)])
+        return sentence
 
     def fold_later(self, above=FULL):
         """Called whenever the state changes, so an answer never shares the processor with a summary."""

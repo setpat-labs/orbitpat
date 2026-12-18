@@ -13,6 +13,7 @@ from unittest import mock
 
 from orbitpat import SCREEN_NAME, audio, config, context, processes, ui
 from orbitpat.config import Config
+from orbitpat.notes import facts
 from orbitpat.skins import SKINS
 
 from .fakes import clip, fake_mic, fake_paplay
@@ -473,6 +474,83 @@ class WindowTest(unittest.TestCase):
         self.close_windows()
         self.assertIsNotNone(recorder.wait(10), "closing the window ends the recorder")
         self.assertFalse([p for p in processes.children if p.poll() is None])
+
+    def test_a_spoken_correction_replaces_the_misheard_turn(self):
+        app = self.app
+        self.ask("My dog is called Biscuit.")
+        self.converse("How do I make copy?", "No, I said coffee.", "No, I don't like it.")
+        self.press()
+        self.wait_for(lambda: len(self.asked) == 3, "the corrected question")
+        self.wait_for(lambda: "Corrected" in self.shown(), "the mark on the corrected turn")
+        self.wait_for(lambda: len(self.asked) == 4 and app.state == "recording", "the last answer")
+        said = ["My dog is called Biscuit.", "How do I make coffee?", "No, I don't like it."]
+        self.assertEqual([turn.words for turn in app.turns], said)
+        self.assertEqual([turn.words for turn in app.transcript.turns], said)
+        self.assertEqual([words for words, _, _ in self.asked[1:]], ["How do I make copy?", *said[1:]])
+        for _, before, _ in self.asked[2:]:
+            self.assertNotIn("copy", str(before), "Hermes no longer gets the wrong sentence or its answer")
+            self.assertNotIn("Synthetic turn 2", str(before))
+            self.assertNotIn("I said coffee", str(before))
+        saved = (self.data / "conversation.json").read_text()
+        self.assertNotIn("copy", saved + " ".join(self.shown()) + " ".join(app.transcript.summary))
+        self.assertNotIn("I said coffee", saved + " ".join(self.shown()))
+        self.assertIn("How do I make coffee?", saved)
+        self.assertNotIn("Corrected", self.shown(), "only until the next turn")
+
+    def facts_in_a_note(self, *lines):
+        """A stand-in for the note about the user, and a model that keeps every statement."""
+        app, lines = self.app, list(lines)
+
+        def learn(found):
+            new = [f"2026-12-17: {fact}" for fact in found if fact not in map(facts.bare, lines)]
+            lines.extend(new)
+            return new
+
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda statements, stop: (statements, len(statements))
+        app.notes.unknown = lambda statements: [fact for fact in statements if fact not in map(facts.bare, lines)]
+        app.notes.learn, app.notes.facts = learn, lambda: list(lines)
+        app.notes.unlearn = lambda gone: [lines.remove(line) for line in gone]
+        idle = mock.patch("orbitpat.ui.remember.IDLE_MS", 10)
+        idle.start()
+        self.addCleanup(idle.stop)
+        return lines
+
+    def test_a_correction_drops_a_fact_that_still_waits(self):
+        app = self.app
+        lines = self.facts_in_a_note("2026-12-01: I have a cat")
+        self.converse("I live in Ghent.", "My name is Anna and I have a cat.", "No, I said Ana.")
+        self.press()
+        self.wait_for(lambda: len(self.asked) == 3 and app.state == "recording", "the corrected turn")
+        self.assertEqual(app.turns[-1].words, "My name is Ana and I have a cat.")
+        self.assertEqual(app.waiting, ["I live in Ghent", "I have a cat", "My name is Ana"])
+        self.assertEqual(len(lines), 1, "nothing is learned during a conversation")
+        app.stop_auto()
+        self.wait_for(lambda: len(lines) == 3, "the facts")
+        self.assertEqual(
+            lines, ["2026-12-01: I have a cat", "2026-12-17: I live in Ghent", "2026-12-17: My name is Ana"]
+        )
+
+    def test_a_correction_removes_a_learned_fact_and_no_other(self):
+        app = self.app
+        lines = self.facts_in_a_note("2026-12-01: I have a cat")
+        self.ask("I like tea.")
+        self.wait_for(lambda: len(lines) == 2, "the first fact")
+        self.ask("I have a dog called Rex.")
+        self.wait_for(lambda: len(lines) == 3, "the second fact")
+        self.ask("What is the capital of China?")
+        self.ask("I meant Max.")
+        self.assertEqual(app.turns[-1].words, "I meant Max.", "only the turn just before can be corrected")
+        self.ask("I like tea and I have a cat and my sister lives in Perris.")
+        self.wait_for(lambda: len(lines) == 4, "the misheard fact")
+        self.assertEqual(lines[3], "2026-12-17: My sister lives in Perris")
+        self.ask("No, I meant Paris.")
+        self.assertEqual(app.turns[-1].words, "I like tea and I have a cat and my sister lives in Paris.")
+        self.wait_for(lambda: app.remembered == ["2026-12-17: My sister lives in Paris"], "the right fact")
+        expected = ["I have a cat", "I like tea", "I have a dog called Rex", "My sister lives in Paris"]
+        self.assertEqual(list(map(facts.bare, lines)), expected, "what other turns said stays, and what was there")
+        self.assertEqual(lines[0], "2026-12-01: I have a cat")
+        self.assertEqual(self.text("memory_line"), "Remembered: My sister lives in Paris")
 
     def test_muted_speakers_end_a_conversation_but_keep_the_answer(self):
         app = self.app

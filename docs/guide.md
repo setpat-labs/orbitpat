@@ -37,6 +37,20 @@ Talking with Hermes is a conversation. You press one button, once.
 
 Only a sentence that is nothing but a request to stop ends the conversation. "How do I stop a nosebleed?" is a question like any other.
 
+### When Orbit hears a word wrong
+
+Orbit sends what it hears without asking first. If a word is wrong, say what you meant:
+
+- "No, I said coffee." or "I meant coffee."
+- "Not copy, coffee."
+- Or the whole sentence again: "No, I said: how do I make coffee?"
+
+Your last turn then becomes the corrected sentence, marked **Corrected**, and Hermes answers that. The wrong sentence and its answer are gone: from the screen, from what Hermes remembers, and from the saved conversation. If Orbit took a fact about you from the wrong sentence, that fact is removed from **About me** too, also when it was still waiting to be saved. Facts from your other sentences stay.
+
+Orbit only does this when it is sure. The corrected word must sound like a word of your last sentence, or you name the wrong word. "No, I don't like it" is an ordinary answer. When Orbit is not sure, Hermes gets your words as they are, and you can say the whole sentence again. Only the turn just before can be corrected, and not a note you asked Orbit to save.
+
+![A corrected turn](guide/corrected.png)
+
 **Mic live** or **Mic off**, below Orbit, always says whether the microphone is open. Orbit does not listen while it speaks. Wait until it has finished, then talk.
 
 The conversation goes on when you say nothing, for as long as you like. Listening is cheap: on a Steam Deck, the window and the detector together use about six percent of one of its eight processor threads. It also goes on when something goes wrong once:

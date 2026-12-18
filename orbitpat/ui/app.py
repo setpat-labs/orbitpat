@@ -87,6 +87,7 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
         self.note = ""  # Why the last turn of the conversation came to nothing.
         self.spoke = 0.0  # When the first word of this turn was heard.
         self.failures = 0
+        self.fixed = None  # The turn that a spoken correction has put right.
         self.listener = None  # The thread that waits for the microphone.
         self.menu = self.voice_menu = self.skin_menu = self.policy_menu = None
 

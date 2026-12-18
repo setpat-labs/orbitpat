@@ -33,6 +33,7 @@ class Remember:
         self.picker = facts.Picker(self.config)
         self.waiting = []  # what the user said and nobody has looked at yet
         self.remembered = []  # the new lines in the note that Undo removes
+        self.added = []  # every line that this window has written to the note
         self.memory_text = ""
         self.stop_learning = None
         self.learner = None
@@ -88,7 +89,35 @@ class Remember:
             return "I have nothing like that in my notes."
         return "What should I forget? Say the whole sentence, for example: forget that I like tea."
 
+    def unlearn(self, wrong, others):
+        """Drops what a misheard sentence said about the user: what still waits, and what is in the note by now.
+
+        Only what this window learned from that sentence. Whatever another turn says too stays, and so
+        does every line that was in the note before.
+        """
+        kept = {statement for words in others for statement in facts.statements(words)}
+        mistaken = [statement for statement in facts.statements(wrong) if statement not in kept]
+        self.just_said = ()  # "Forget that" must not mean it either.
+        self.waiting = [words for words in self.waiting if words not in mistaken]
+        learner = self.learner
+
+        def job():
+            if learner:
+                learner.join(10)  # It is stopped now. What it had found is in the note then.
+            gone = [line for line in self.added if facts.bare(line) in mistaken]
+            try:
+                if gone:
+                    self.notes.unlearn(gone)
+            except Exception as error:
+                processes.note(f"correction not unlearned: {type(error).__name__}")
+                return
+            self.events.put((0, "forgot", (gone, mistaken)))
+
+        if mistaken:
+            threading.Thread(target=job, daemon=True).start()
+
     def forgot(self, gone, never):
+        self.added = [line for line in self.added if line not in gone]
         self.waiting = [words for words in self.waiting if words not in never]
         self._offer([line for line in self.remembered if line not in gone])
 
@@ -133,6 +162,7 @@ class Remember:
                     found, seen = self.picker.pick(unknown, stop)
                     with self.saving:
                         lines = [] if called_off.is_set() else self.notes.learn(found)
+                        self.added += lines
                     left = unknown[seen:] if stop.is_set() else []  # It goes on there next time.
             except Exception as error:
                 processes.note(f"learning failed: {type(error).__name__}")

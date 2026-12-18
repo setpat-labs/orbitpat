@@ -61,6 +61,8 @@ Start Orbitpat from the application menu, or with `~/.local/bin/orbitpat`. The [
 
 A conversation goes on for as long as you like, also when you say nothing for a while. If Orbit did not catch your words, or an answer fails, it says so on screen and listens again. Three failures in a row end it. It also ends, with the microphone off, when the window loses focus or the microphone changes. **Mic live** or **Mic off** below Orbit always says whether the microphone is open. Orbit does not listen while it speaks, so wait for the end of an answer.
 
+If Orbit hears a word wrong, say "No, I said coffee" or "Not copy, coffee". Your last turn becomes the corrected sentence and Hermes answers that. The wrong sentence is forgotten, with any fact Orbit took from it.
+
 In a noisy room, choose **Push to talk** in the **Menu**. Then you hold **Hold to talk** for each question, check your words, and choose **Ask Hermes** to send them or **Discard** to drop them. Orbit remembers this choice. **Quick**, **Everyday** and **Deep** always work this way: one question, one answer.
 
 **Model** picks the model Hermes uses. Auto chooses by question, with simple rules on the device. The **Menu** holds the rest: the voice, the skin, push to talk, full screen and **Clear chat**. The voices are Joe (US) and Alba (UK), or choose text only. A conversation needs a voice, so text only uses push to talk. Orbitpat understands and speaks English only.
