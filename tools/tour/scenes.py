@@ -87,23 +87,45 @@ def listening(t):
 
 def talk(t):
     app = t.open()
-    t.say("Talking with Hermes is a conversation. Press the button once.")
+    t.say("Talking with Hermes is now a real conversation. You press the button once.")
     t.click(app.left)
     listening(t)
     t.shot("listening")
-    t.say("Wait for Listening. Then say what you want, and pause.")
+    t.say("Wait until Orbit says it is listening. Then say what you want, and pause.")
     t.ask("Explain in one sentence why the sky is blue.")
     t.reply("reply")
     listening(t)
     t.shot("again")
-    t.say("Orbit sends your words, answers, and listens again by itself. So just go on.")
+    t.say("Orbit sends your words, answers, and listens again by itself. So you just go on.")
     t.ask("Can you say that in five words?")
     t.reply("follow-up")
     listening(t)
-    t.say("To finish, say stop, or press the button again.")
+    t.say("It keeps listening for as long as you like. To finish, say stop, or press the button again.")
     t.ask("Okay, stop.")
     t.wait(lambda: not app.auto, "the end of the conversation", cut=True)
     t.shot("ended")
+    t.say("In a noisy room, you can switch back to push to talk in the menu.")
+
+
+def corrections(t):
+    """The mishearing is staged: the visitor really says "copy"."""
+    app = t.open()
+    t.say("Orbit sends what it hears without asking first. So what happens when it hears a word wrong?")
+    t.click(app.left)
+    listening(t)
+    t.ask("How do I make copy?")
+    t.reply("misheard")
+    listening(t)
+    t.say("Here it heard copy, but I wanted coffee. I just say what I meant.")
+    t.ask("No, I said coffee.")
+    t.reply("corrected")
+    listening(t)
+    t.shot("again")
+    t.say("The wrong sentence is gone from the conversation, and Hermes answers the right one.")
+    t.say("A fact that Orbit learned from the wrong sentence is removed as well. Everything else stays.")
+    t.ask("That's all, thanks.")
+    t.wait(lambda: not app.auto, "the end of the conversation", cut=True)
+    t.say("An ordinary answer that starts with no is not a correction.")
 
 
 def push_to_talk(t):
@@ -275,6 +297,7 @@ SCENES = {
     "talk": talk,
     "restart": restart,
     "models": models,
+    "corrections": corrections,
     "push-to-talk": push_to_talk,
     "skins": skins,
     "notes": notes,

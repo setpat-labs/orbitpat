@@ -51,6 +51,7 @@ python3 -m orbitpat --version  # the new version
 - [ ] Ask at least nine questions, and wait half a minute after the last answer. `conversation.json` in the data folder then has a sentence for each of the oldest ones under `summary`, and the next answer is as fast as before.
 - [ ] Choose **Start conversation**, wait for "Listening", ask a question and pause. Hermes answers aloud without a button press, then listens again. It does not take the end of its own answer for a question.
 - [ ] Say nothing for a minute. It still listens, and shows "Mic live". Ask "How do I stop a nosebleed?" It answers.
+- [ ] Ask "How do I make copy?" and then say "No, I said coffee." The turn changes to "How do I make coffee?", marked "Corrected", and the answer is about coffee. `conversation.json` has no "copy".
 - [ ] Say "stop listening". The window shows "Conversation ended" and "Mic idle".
 - [ ] Start again and press Escape once. The conversation ends and the window stays open.
 

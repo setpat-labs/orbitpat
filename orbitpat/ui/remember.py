@@ -33,6 +33,10 @@ class Remember:
         self.picker = facts.Picker(self.config)
         self.waiting = []  # what the user said and nobody has looked at yet
         self.remembered = []  # the new lines in the note that Undo removes
+        self.added = []  # every line that this window has written to the note
+        # Which turns said each statement, also after they have left the screen. A correction takes back
+        # only what its own turn caused.
+        self.said_in = {}
         self.memory_text = ""
         self.stop_learning = None
         self.learner = None
@@ -88,7 +92,43 @@ class Remember:
             return "I have nothing like that in my notes."
         return "What should I forget? Say the whole sentence, for example: forget that I like tea."
 
+    def unlearn(self, wrong, right):
+        """Drops what a misheard turn said about the user: what still waits, and what is in the note by now.
+
+        Only what that turn alone caused. A statement that another turn made too stays, wherever that
+        turn is now, and so does every line that was in the note before this window. What the corrected
+        turn still says belongs to it from now on, whether or not it gets an answer.
+        """
+        still, mistaken = facts.statements(right.words), []
+        for statement, turns in list(self.said_in.items()):
+            if any(turn is wrong for turn in turns):
+                turns[:] = [turn for turn in turns if turn is not wrong] + [right] * (statement in still)
+                if not turns:
+                    mistaken.append(statement)
+                    del self.said_in[statement]
+        self.just_said = ()  # "Forget that" must not mean it either.
+        self.waiting = [words for words in self.waiting if words not in mistaken]
+        learner = self.learner
+
+        def job():
+            if learner:
+                learner.join(10)  # It is stopped now. What it had found is in the note then.
+            gone = [line for line in self.added if facts.bare(line) in mistaken]
+            try:
+                if gone:
+                    self.notes.unlearn(gone)
+            except Exception as error:
+                processes.note(f"correction not unlearned: {type(error).__name__}")
+                return
+            self.events.put((0, "forgot", (gone, mistaken)))
+
+        if mistaken:
+            threading.Thread(target=job, daemon=True).start()
+
     def forgot(self, gone, never):
+        self.added = [line for line in self.added if line not in gone]
+        for statement in (*map(facts.bare, gone), *never):
+            self.said_in.pop(statement, None)  # Whoever says it again starts anew.
         self.waiting = [words for words in self.waiting if words not in never]
         self._offer([line for line in self.remembered if line not in gone])
 
@@ -101,6 +141,8 @@ class Remember:
         """Keeps what may be a fact for a quiet moment. The samples are not about the user."""
         if self.learning() and self.source != "sample" and self.picker.ready():
             self.just_said = facts.statements(words)
+            for statement in self.just_said:
+                self.said_in.setdefault(statement, []).append(self.turns[-1])
             self.waiting = list(dict.fromkeys([*self.waiting, *self.just_said]))[-MOST_WAITING:]
 
     def mind_memory(self):
@@ -133,6 +175,7 @@ class Remember:
                     found, seen = self.picker.pick(unknown, stop)
                     with self.saving:
                         lines = [] if called_off.is_set() else self.notes.learn(found)
+                        self.added += lines
                     left = unknown[seen:] if stop.is_set() else []  # It goes on there next time.
             except Exception as error:
                 processes.note(f"learning failed: {type(error).__name__}")
@@ -172,6 +215,9 @@ class Remember:
     def undo(self):
         lines, self.remembered = self.remembered, []
         self.memory_text = ""
+        self.added = [line for line in self.added if line not in lines]
+        for line in lines:
+            self.said_in.pop(facts.bare(line), None)
 
         def job():
             try:
