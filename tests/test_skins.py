@@ -207,8 +207,13 @@ class SkinWindowTest(unittest.TestCase):
     def test_the_menu_opens_clear_of_the_pointer(self):
         app = self.open()
         self.addCleanup(app.close)
+        left, top, right, bottom = app.menu_button.frame
+        # Where the pointer is when somebody opens the Menu. A line can make the Menu wide: "Hears with".
+        app.cv.event_generate("<Motion>", warp=True, x=(left + right) // 2, y=(top + bottom) // 2)
+        app.root.update()
         app.open_menu()
         app.root.update()
+        self.assertGreater(app.menu.winfo_reqwidth(), 300, "wide enough to reach the middle of a small screen")
         menu = app.skin_menu
         self.assertEqual(menu.index("end"), len(SKINS) - 1)
         self.assertTrue(menu.entrycget(0, "accelerator"))
