@@ -43,9 +43,17 @@ ANSWER = re.compile(
 NOISE = frozenset(("bye", "thank you", "thanks for watching", "thank you for watching", "you"))
 
 
+# A lone "Bye" or "Bye-bye" is what noise sounds like. Three or more is somebody leaving.
+FAREWELL = re.compile(r"bye(?: bye){2,}")
+
+
+def _plain(words):
+    return " ".join(re.sub("[^a-z' ]", " ", words.lower().replace("’", "'")).split())
+
+
 def spoken(words):
     """The words alone, in small letters. The recogniser sometimes repeats a word or two many times."""
-    plain = " ".join(re.sub("[^a-z' ]", " ", words.lower().replace("’", "'")).split())
+    plain = _plain(words)
     for group in (r"(\w+)", r"(\w+ \w+)"):
         plain = re.sub(rf"\b{group}(?: \1\b)+", r"\1", plain)
     return plain
@@ -57,6 +65,8 @@ def stops(words, asked=False):
     `asked` says that Hermes has just asked something. A question of the user's own only ends it with
     one of the plain words: "Can you stop?" does, "So that's it?" does not.
     """
+    if FAREWELL.fullmatch(_plain(words)):
+        return True
     plain = spoken(words)
     if not STOP.fullmatch(plain) or plain in NOISE:
         return False
