@@ -17,17 +17,26 @@ MOST_FAILURES = 3  # In a row. Then the conversation ends, so that it cannot go 
 LISTENING = "I’m listening."
 
 STALLED = 4  # Seconds without a single sample. A recorder writes them for silence too.
+SLOW_START = 20  # The same before the first sample. A Bluetooth headset can take a while to open.
 
-_OPENING = r"(?:(?:ok|okay|alright|all right|well|so|now|no|yes|and|please|thanks|thank you|hey|orbit|hermes) )*"
+# "Well done" is praise, not a request.
+_OPENING = (
+    r"(?:(?:ok|okay|alright|all right|well(?! done)|so|now|no|yes|and|please|thanks|thank you|hey|orbit|hermes) )*"
+)
 _ENDING = r"(?: (?:now|then|please|ok|okay|thanks|thank you|for now|for today|orbit|hermes|goodbye|bye))*"
 _ASKING = r"(?:please |can you |could you |would you |will you |you can |we can |let's |lets |i want to |i'd like to )?"
 _WHAT = r"(?: (?:it|this|that|here|there|talking|listening|recording|to me|(?:the |this |our )?(?:conversation|chat)))*"
 STOP = re.compile(
-    _OPENING + rf"(?:{_ASKING}(?:stop|quit|end|cancel|exit|pause|finish|close){_WHAT}|stopped"
+    _OPENING + rf"(?:{_ASKING}(?:stop|quit|end){_WHAT}|cancel|exit|pause|stopped"
     r"|that's (?:all|it|enough)|that is (?:all|it|enough)|that will be all|enough|done|no more questions"
     r"|never ?mind|(?:i'm|i am|we're|we are) (?:done|finished)|be quiet|quiet|shut up"
     r"|goodbye|good bye|good night|see you(?: later| soon| tomorrow)?|bye|ciao"
     r"|turn off the mic(?:rophone)?|turn the mic(?:rophone)? off)" + _ENDING
+)
+# Also what one says to a question from Hermes: "Are you done?" "Done." Then it is an answer.
+ANSWER = re.compile(
+    _OPENING + r"(?:done|enough|quiet|that's (?:it|enough)|that is (?:it|enough)"
+    r"|(?:i'm|i am|we're|we are) (?:done|finished))" + _ENDING.replace("|goodbye|bye", "")  # "Done, goodbye" ends it.
 )
 # What the recogniser tends to write for noise. Alone, it neither ends the conversation nor goes to Hermes.
 # "Okay, bye" and "Bye for now" still end it.
@@ -50,9 +59,20 @@ def spoken(words):
     return plain
 
 
-def stops(words):
-    """Whether all of it asks to end the conversation. "How do I stop a nosebleed?" does not."""
-    return bool(STOP.fullmatch(spoken(words))) and not noise(words) or bool(FAREWELL.fullmatch(_plain(words)))
+def stops(words, asked=False):
+    """Whether all of it asks to end the conversation. "How do I stop a nosebleed?" does not.
+
+    `asked` says that Hermes has just asked something. A question of the user's own only ends it with
+    one of the plain words: "Can you stop?" does, "So that's it?" does not.
+    """
+    if FAREWELL.fullmatch(_plain(words)):
+        return True
+    plain = spoken(words)
+    if not STOP.fullmatch(plain) or plain in NOISE:
+        return False
+    if words.rstrip().endswith("?") and not re.search(r"\b(?:stop|quit|end)\b", plain):
+        return False
+    return not (asked and ANSWER.fullmatch(plain))
 
 
 def noise(words):
@@ -77,7 +97,8 @@ class HandsFree:
         return self.mode == "hermes" and self.speech and not self.push_to_talk and not self.checking
 
     def show_auto(self):
-        self.text(self.hint, "Mic live" if self.state == "recording" else "Mic off")
+        starting = self.state == "hearing" and self.mic is not None and self.mic.poll() is None
+        self.text(self.hint, "Mic live" if self.state == "recording" else "Mic starting" if starting else "Mic off")
         if self.state == "hearing" and self.view[0] == "Getting ready":
             self.text(self.status, "Preparing mic")
         self.auto_advice()
@@ -110,10 +131,12 @@ class HandsFree:
         self.auto = False
         writing = self.writing
         self.hush()
-        if writing and self.turns and not self.turns[-1].sample:
-            cut = self.turns.pop()  # Its answer was cut off and is not remembered, so it does not stay on screen.
+        # A cut-off answer is not remembered, so its turn does not stay on screen. A note request does: the
+        # note may be saved by now.
+        if writing and self.turns and not self.turns[-1].sample and self.turn_tier:
+            cut = self.turns.pop()
             if self.taken and cut is self.fixed:
-                self.bring_back()
+                self.bring_back()  # The corrected question goes, so the earlier one stands again.
         if self.auto_handle is not None:
             self.root.after_cancel(self.auto_handle)
             self.auto_handle = None
@@ -181,11 +204,16 @@ class HandsFree:
             self.stop_auto("Mic unavailable", "Check the input in Audio Settings.")
             return
         self.mic, self.started, self.spoke = recorder, time.monotonic(), 0.0
-        self.show("recording", self.note or LISTENING, "")
-        self.listener = self.work("segment", lambda: self._listen(recorder, detector, device))
+        # The screen goes on saying "Preparing mic" until the recorder really delivers, see "live" below.
+        self.show_auto()  # "Mic starting" from here on: a recorder runs, although nothing has come from it yet.
+        turn = self.turn
+        self.listener = self.work("segment", lambda: self._listen(recorder, detector, device, turn))
 
-    def _listen(self, recorder, detector, device):
-        """Records until the speaker pauses, however long that takes. Returns (outcome, samples)."""
+    def _listen(self, recorder, detector, device, turn=None):
+        """Records until the speaker pauses, however long that takes. Returns (outcome, samples).
+
+        Reports the first sample, because only then does anything that is said reach Orbit.
+        """
         heard, frame = bytearray(), bytearray()
         checked = last = time.monotonic()
         try:
@@ -195,13 +223,15 @@ class HandsFree:
                         return "changed", None
                     checked = time.monotonic()
                 if not select.select([recorder.stdout], [], [], 0.3)[0]:
-                    if time.monotonic() - last >= STALLED:
+                    if time.monotonic() - last >= (STALLED if heard or frame else SLOW_START):
                         return "stalled", None
                     continue
                 piece = os.read(recorder.stdout.fileno(), 1024 - len(frame))
                 if not piece:
                     raise RuntimeError("the microphone stopped")
                 last = time.monotonic()
+                if not heard and not frame:
+                    self.events.put((turn, "live", None))
                 frame.extend(piece)
                 if len(frame) < 1024:
                     continue
@@ -232,6 +262,8 @@ class HandsFree:
         """Handles a result during a conversation. False means pump() should treat it as usual."""
         if key == "armed":
             self.start_capture(*data)
+        elif key == "live":
+            self.show("recording", self.note or LISTENING, "")
         elif key == "segment":
             outcome, pcm = data
             if outcome == "changed":
@@ -245,7 +277,7 @@ class HandsFree:
                 self.work("heard", lambda: self.speech_engine.hear(pcm))
         elif key == "heard":
             text = " ".join(data.split())
-            if stops(text):
+            if stops(text, bool(self.turns) and self.turns[-1].answer.rstrip().endswith("?")):
                 self.stop_auto()
             elif not audio.valid_words(text) or noise(text):
                 self.listen_next("I didn’t catch that. Nothing was sent. " + LISTENING)
