@@ -10,11 +10,12 @@ import subprocess as sp
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import agent, config, models, processes, speech
+from orbitpat import agent, bench, config, models, processes, speech
 from orbitpat.config import Config
 from orbitpat.workers import llama_server
 
@@ -45,6 +46,22 @@ FAKE_SERVER = """
 from unittest import mock
 URL = ALIAS = "local"
 start = mock.Mock(**{{"return_value.poll.return_value": {ended}}})
+"""
+
+# A recogniser with a fault, in the worker's own protocol. Whisper has none. It is told its name as the real one is.
+FAULTY = """
+import json, sys
+name, fault = sys.argv[2], "{fault}" if sys.argv[2] == "parakeet" else "none"
+if fault == "cannot load":
+    sys.exit("cannot load")
+requests = open(0, "rb", buffering=0)
+while line := requests.readline():
+    size, got = json.loads(line)["bytes"], 0
+    while got < size:
+        got += len(requests.read(size - got))
+    if size and fault == "fails on recordings":
+        sys.exit("ended while recognising")
+    print(json.dumps({{"answer": name + " " + str(size)}}), flush=True)
 """
 
 
@@ -254,7 +271,7 @@ class RecogniserTest(Fixture):
         program = """
 import sys
 from orbitpat.workers import asr
-asr.serve(lambda samples: f" {len(samples)} bytes ", sys.stdin, lambda line: print(line, flush=True))
+asr.serve(lambda samples: f" {len(samples)} bytes ", open(0, "rb", buffering=0), lambda line: print(line, flush=True))
 """
         ears = speech.Speech(self.config)
         ears._hear_command = lambda name, folder: [sys.executable, "-c", program]
@@ -262,7 +279,7 @@ asr.serve(lambda samples: f" {len(samples)} bytes ", sys.stdin, lambda line: pri
         self.assertEqual(ears.hear(), "0 bytes", "without samples it only loads")
         first = ears.listener.process
         self.assertEqual(ears.hear(b"\0\1" * 4800), "9600 bytes")
-        self.assertEqual(ears.hear(bytes(range(256)) * 5000), "1280000 bytes", "40 seconds fit in one line")
+        self.assertEqual(ears.hear(bytes(range(256)) * 5000), "1280000 bytes", "40 seconds, newlines among them")
         self.assertIs(ears.listener.process, first)
         self.assertEqual(processes.children, {first})
         with self.assertRaises(ValueError):
@@ -274,7 +291,7 @@ asr.serve(lambda samples: f" {len(samples)} bytes ", sys.stdin, lambda line: pri
     def parakeet(self, program):
         """A Speech that chose Parakeet, whose recognisers are this program. It gets the name and the paths."""
         ears = speech.Speech(dataclasses.replace(self.config, recogniser="parakeet"))
-        ears._command = lambda *paths: [sys.executable, "-c", program]
+        ears._command = lambda *paths, environment=None: [sys.executable, "-c", program]
         self.addCleanup(ears.stop)
         (self.data / "vad").mkdir()
         return ears
@@ -305,29 +322,58 @@ for line in sys.stdin:
         self.assertEqual(first.wait(5), 0, "only one recogniser stays in memory")
         self.assertEqual(speech.Speech(self.config).hears_with(), "Whisper base.en")
 
-    def test_a_recogniser_that_cannot_load_gives_way_to_whisper_and_the_question_is_kept(self):
-        # Parakeet's files are there but damaged: it ends while loading. Whisper tells how much it got.
-        program = """
-import base64, json, sys
-if sys.argv[2] == "parakeet":
-    sys.exit("cannot load")
-for line in sys.stdin:
-    print(json.dumps({"answer": f"whisper {len(base64.b64decode(json.loads(line)['audio']))}"}), flush=True)
-"""
-        ears = self.parakeet(program)
+    def faulty(self, fault):
+        """A Speech that chose an installed Parakeet with this fault, and the list of recognisers it starts.
+
+        Each recogniser answers with its name and how much it got, in the worker's own protocol.
+        """
+        ears = self.parakeet(FAULTY.format(fault=fault))
         self.install_parakeet(*config.PARAKEET_FILES)
-        started = []
-        command = ears._hear_command
+        started, command = [], ears._hear_command
         ears._hear_command = lambda name, folder: started.append(name) or command(name, folder)
+        return ears, started
+
+    def test_a_recogniser_that_cannot_load_gives_way_to_whisper_and_the_question_is_kept(self):
+        ears, started = self.faulty("cannot load")
+        self.assertEqual(ears.hears_with(), "Parakeet", "nothing has been tried yet")
         self.assertEqual(ears.hear(b"\0\1" * 4800), "whisper 9600", "the same recording went to Whisper")
-        self.assertEqual(ears.hears_with(), "Parakeet")  # One failure may be chance: it is tried once more.
+        self.assertEqual(ears.hears_with(), "Whisper base.en (Parakeet did not work)", "said after the first failure")
         self.assertEqual(ears.hear(b"\0\1" * 6000), "whisper 12000")
-        self.assertEqual(started, ["parakeet", "whisper", "parakeet", "whisper"])
-        self.assertEqual(ears.hears_with(), "Whisper base.en (Parakeet did not load)")
-        for _ in range(2):
+        self.assertEqual(ears.hear(), "whisper 0")
+        self.assertEqual(started, ["parakeet", "whisper"] * 3, "one failure may be chance, three are not")
+        for _ in range(3):
             self.assertEqual(ears.hear(b"\0\1" * 4800), "whisper 9600")
-            self.assertEqual(ears.hears_with(), "Whisper base.en (Parakeet did not load)")
-        self.assertEqual(started[4:], [], "Whisper stays, and is still loaded")
+            self.assertEqual(ears.hears_with(), "Whisper base.en (Parakeet did not work)")
+        self.assertEqual(started[6:], [], "Whisper stays, and is still loaded")
+
+    def test_a_recogniser_that_loads_but_fails_on_recordings_is_given_up_too(self):
+        # For example one that is ended for memory while it recognises. The window loads it before every question.
+        ears, started = self.faulty("fails on recordings")
+        for turn in range(8):
+            self.assertEqual(ears.hear(), "parakeet 0" if turn < 3 else "whisper 0", "getting ready")
+            self.assertEqual(ears.hear(b"\0\1" * 4800), "whisper 9600", "no question is lost")
+            self.assertEqual(ears.hears_with(), "Whisper base.en (Parakeet did not work)", "Whisper did the work")
+        self.assertEqual(started, ["parakeet", "whisper"] * 3, "three tries, not one for every question for ever")
+
+    def test_only_a_recognised_recording_counts_as_working(self):
+        ears, started = self.faulty("none")
+        ears.misses = 2
+        self.assertEqual((ears.hear(), ears.misses), ("parakeet 0", 2), "loading alone proves nothing")
+        self.assertEqual((ears.hear(b"\0\1" * 4800), ears.misses), ("parakeet 9600", 0))
+        self.assertEqual((ears.hears_with(), started), ("Parakeet", ["parakeet"]))
+
+    def test_the_measurement_never_calls_whisper_times_parakeet(self):
+        self.install_parakeet(*config.PARAKEET_FILES)
+        chosen = dataclasses.replace(self.config, recogniser="parakeet")
+        chosen.speech_python.parent.mkdir(parents=True)
+        chosen.speech_python.touch()
+        for name in ("quick", "everyday", "deep"):
+            chosen.model_path(name).unlink()
+        program, lines = FAULTY.format(fault="cannot load"), []
+        stand_in = lambda ears, *paths, environment=None: [sys.executable, "-c", program]  # noqa: E731
+        with mock.patch.object(speech.Speech, "_command", stand_in), self.assertRaisesRegex(RuntimeError, "no model"):
+            bench.run(chosen, show=lines.append)
+        self.assertEqual(lines[1], "Hears with Whisper base.en (Parakeet did not work).")
 
     def test_whisper_itself_failing_is_an_error_as_before(self):
         ears = speech.Speech(self.config)
@@ -336,6 +382,47 @@ for line in sys.stdin:
         with self.assertRaises(RuntimeError):
             ears.hear()
         self.assertEqual(ears.hears_with(), "Whisper base.en")
+
+    def test_a_recording_is_overwritten_as_soon_as_it_is_recognised(self):
+        from orbitpat.workers import asr
+
+        def requests(*recordings):
+            return io.BytesIO(b"".join(json.dumps({"bytes": len(r)}).encode() + b"\n" + r for r in recordings))
+
+        kept, replies = [], []
+        asr.serve(
+            lambda samples: kept.append(samples) or str(bytes(samples)),
+            requests(b"\1\2" * 50, b"\n{}" * 9),
+            replies.append,
+        )
+        self.assertEqual(replies, [json.dumps({"answer": str(b"\1\2" * 50)}), json.dumps({"answer": str(b"\n{}" * 9)})])
+        self.assertEqual([bytes(samples) for samples in kept], [bytes(100), bytes(27)], "only zeros are left")
+
+        def fail(samples):
+            kept.append(samples)
+            raise RuntimeError("no recogniser")
+
+        with self.assertRaises(RuntimeError):
+            asr.serve(fail, requests(b"\3" * 40), replies.append)
+        self.assertEqual(bytes(kept[-1]), bytes(40), "also when recognising fails")
+        asr.serve(fail, io.BytesIO(b'{"bytes": 40}\n' + b"\3" * 10), replies.append)  # Cut off: no answer, no error.
+        self.assertEqual(len(replies), 2)
+
+    def test_memory_the_recogniser_gives_back_is_overwritten(self):
+        with mock.patch.object(speech.sandbox, "command", return_value=["box"]) as box:
+            speech.Speech(self.config)._hear_command("whisper", self.data / "whisper")
+        self.assertEqual(box.call_args.kwargs["environment"], {"MALLOC_PERTURB_": "85"})
+
+    def test_the_time_limit_covers_sending_the_recording(self):
+        ears = speech.Speech(self.config)
+        ears._hear_command = lambda name, folder: [sys.executable, "-c", "import time; time.sleep(60)"]  # Never reads.
+        self.addCleanup(ears.stop)
+        began = time.monotonic()
+        with mock.patch.object(speech, "HEAR_SECONDS", 1), self.assertRaisesRegex(RuntimeError, "did not take"):
+            ears.hear(bytes(2_000_000))  # Far more than a pipe holds.
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertEqual(processes.children, set(), "the stuck recogniser is gone")
+        self.assertFalse(ears.listener.lock.locked())
 
     def test_getting_ready_loads_it_without_waiting(self):
         ears, loaded = speech.Speech(self.config), threading.Event()

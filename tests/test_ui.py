@@ -747,8 +747,8 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.choose("Hears with: Whisper base.en"), "disabled", "it tells, it is no button")
         self.reopen_with(dataclasses.replace(self.app.config, recogniser="parakeet"))
         self.choose("Hears with: Whisper base.en (Parakeet is not installed)")
-        self.app.speech_engine.misses = 2
-        self.choose("Hears with: Whisper base.en (Parakeet did not load)")
+        self.app.speech_engine.misses = 3
+        self.choose("Hears with: Whisper base.en (Parakeet did not work)")
         for name in config.PARAKEET_FILES:
             (self.data / "parakeet").mkdir(exist_ok=True)
             (self.data / "parakeet" / name).write_text("model")

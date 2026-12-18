@@ -37,6 +37,26 @@ class LoopTest(unittest.TestCase):
         for text in ("", "Stop, stop, stop.", "very very good", "Is it it?"):
             self.assertEqual(asr.settle(text), text)
 
+    def test_a_number_said_digit_by_digit_comes_through_whole(self):
+        # A code or a phone number with a missing digit is worse than a loop.
+        for text in (
+            "0 0 0 0 0",
+            "0 0 0 0",
+            "zero zero zero zero",
+            "Zero, zero, zero, zero.",
+            "My code is seven seven seven seven.",
+            "Call oh oh oh oh one two.",
+            "1, 1, 1, 1, 1, 2",
+            "nine nine nine nine nine nine",
+            "My pin is 4444",
+            "double double double double",
+        ):
+            self.assertFalse(asr.runaway(text), text)
+            self.assertEqual(asr.settle(text), text)
+            self.assertEqual(heard(text), (text, [asr.LEAD]), text)
+        self.assertEqual(asr.settle("stop stop stop stop 7 7 7 7 7"), "stop stop stop 7 7 7 7 7")
+        self.assertEqual(heard("no no no no no one one one one")[0], "no no no one one one one")
+
     def test_a_question_gets_silence_in_front_and_is_asked_once(self):
         for text in ("Why is the sky blue?", "No, no, no.", "no no no", "very very good", "Yes, yes, yes, I know", ""):
             self.assertEqual(heard(text), (text, [asr.LEAD]), text)

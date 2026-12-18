@@ -1,10 +1,13 @@
 """Runs in the sandbox. Keeps the recogniser loaded between questions.
 
-Reads one JSON object per line, {"audio": ...}: 16 kHz samples in base64. Answers each with one
-line, {"answer": ...}: the recognised English text, or nothing when nobody spoke.
+Reads one JSON object per line, {"bytes": n}, followed by n bytes: 16 kHz samples. Answers each with
+one line, {"answer": ...}: the recognised English text, or nothing when nobody spoke.
+
+A recording is what somebody said. It is overwritten as soon as it has been recognised, so that it
+does not wait in this process until the next question. Samples come as plain bytes for that reason:
+text in JSON cannot be overwritten in Python.
 """
 
-import base64
 import itertools
 import json
 import re
@@ -14,22 +17,29 @@ THREADS = 3
 # Seconds of silence put before the samples. Whisper often misses a first word that starts at once.
 LEAD = 0.3
 LOOP = 4  # One word this often in a row is taken for a loop: Whisper sometimes repeats instead of listening.
+NUMBERS = frozenset("zero oh one two three four five six seven eight nine ten nought double triple".split())
 
 
 def _runs(text):
     """The words of `text` as they stand, grouped while the same word repeats."""
-    same = lambda word: re.sub("[^a-z']", "", word.lower()) or word  # noqa: E731
+    same = lambda word: re.sub("[^a-z0-9']", "", word.lower()) or word  # noqa: E731
     return [list(run) for _, run in itertools.groupby(text.split(), same)]
+
+
+def _loop(run):
+    """Whether these equal words are a loop. A digit said again and again is a code or a phone number."""
+    word = re.sub("[^a-z0-9]", "", run[0].lower())
+    return len(run) >= LOOP and not (word.isdigit() or word in NUMBERS)
 
 
 def runaway(text):
     """True when one word comes four times in a row."""
-    return any(len(run) >= LOOP for run in _runs(text))
+    return any(_loop(run) for run in _runs(text))
 
 
 def settle(text):
     """`text` with every loop cut to three of its word. Whoever said "stop" many times still said it."""
-    return " ".join(word for run in _runs(text) for word in (run if len(run) < LOOP else [*run[:2], run[-1]]))
+    return " ".join(word for run in _runs(text) for word in ([*run[:2], run[-1]] if _loop(run) else run))
 
 
 def careful(recognise):
@@ -48,9 +58,24 @@ def careful(recognise):
 
 
 def serve(hear, requests, reply):
-    """Answers every request line with hear(samples), until the requests end."""
-    for line in requests:
-        reply(json.dumps({"answer": hear(base64.b64decode(json.loads(line)["audio"]))}))
+    """Answers every request with hear(samples), until the requests end. `requests` must not buffer.
+
+    The samples are overwritten with zeros after each answer, also when hearing fails.
+    """
+    while line := requests.readline():
+        samples = bytearray(json.loads(line)["bytes"])
+        view, filled = memoryview(samples), 0
+        try:
+            while filled < len(samples):
+                count = requests.readinto(view[filled:])
+                if not count:
+                    return
+                filled += count
+            answer = hear(samples)
+        finally:
+            view[:] = bytes(len(samples))
+            view.release()
+        reply(json.dumps({"answer": answer}))
 
 
 def load(name, folder):
@@ -88,31 +113,43 @@ def main():
     config.num_threads = 1
     if not config.validate():
         raise RuntimeError("invalid speech detector")
-    detector = sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=20)
     recognizer = load(name, folder)
 
     def spoken(audio):
-        detector.reset()
+        # A detector of its own for every recording: it keeps the samples it was given, and they go with it.
+        detector = sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=30)
         padded = np.pad(audio, (0, (-len(audio)) % 512))
-        for i in range(0, len(padded), 512):
-            detector.accept_waveform(padded[i : i + 512])
-        detector.flush()
-        return not detector.empty()
+        try:
+            for i in range(0, len(padded), 512):
+                detector.accept_waveform(padded[i : i + 512])
+            detector.flush()
+            return not detector.empty()
+        finally:
+            padded.fill(0)
 
     def hear(samples):
-        audio = np.frombuffer(samples, dtype="<i2").astype("float32") / 32768.0
-        if not spoken(audio):
-            return ""  # No speech: skip the recogniser. Whisper tends to invent words for silence.
+        audio = np.frombuffer(samples, dtype="<i2").astype("float32")
 
         def recognise(lead):
-            stream = recognizer.create_stream()
-            stream.accept_waveform(16000, np.pad(audio, (int(lead * 16000), 0)))
-            recognizer.decode_stream(stream)
-            return stream.result.text.strip()
+            padded = np.pad(audio, (int(lead * 16000), 0))
+            try:
+                stream = recognizer.create_stream()
+                stream.accept_waveform(16000, padded)
+                recognizer.decode_stream(stream)
+                return stream.result.text.strip()
+            finally:
+                padded.fill(0)
 
-        return careful(recognise)
+        try:
+            audio /= 32768.0
+            if not spoken(audio):
+                return ""  # No speech: skip the recogniser. Whisper tends to invent words for silence.
+            # Only Whisper loops. Parakeet wrote every repeat it was given, so its text is left as it is.
+            return careful(recognise) if name == "whisper" else recognise(LEAD)
+        finally:
+            audio.fill(0)
 
-    serve(hear, sys.stdin, lambda line: print(line, flush=True))
+    serve(hear, open(sys.stdin.fileno(), "rb", buffering=0), lambda line: print(line, flush=True))
 
 
 if __name__ == "__main__":

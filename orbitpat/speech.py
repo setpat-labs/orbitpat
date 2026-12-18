@@ -16,6 +16,9 @@ from .warm import WarmModel
 HERMES_SAMPLES = ("Our spaceship is called Apollo. What is its name?", "What did we call our spaceship?")
 MOON_SAMPLE = "How many moons orbit the planet Mars?"
 WORKERS = Path(__file__).resolve().parent / "workers"
+# The C library overwrites memory when the recogniser gives it back, so no copy of a recording waits there.
+WIPE = {"MALLOC_PERTURB_": "85"}
+HEAR_SECONDS = 45  # For one recording, from sending it to the text.
 UNLOAD_AFTER = 300  # Seconds without use until the voice or the recogniser leaves memory.
 
 
@@ -28,13 +31,16 @@ class Recogniser(WarmModel):
 
 
 NAMES = {"whisper": "Whisper base.en", "parakeet": "Parakeet"}
-MOST_MISSES = 2  # Times the chosen recogniser may fail to load before Whisper takes over until the restart.
+# Times in a row the chosen recogniser may fail, while loading or on a recording, before Whisper takes over
+# until the restart. Each failed try costs its loading time, so there are few.
+MOST_MISSES = 3
 
 
 class Speech:
     def __init__(self, config):
         self.config = config
         self.misses = 0
+        self.answered = None  # The recogniser that last did the work: a recording, or stepping in for a failure.
         self.speaker = Voice(UNLOAD_AFTER)
         self.listener = Recogniser(UNLOAD_AFTER)
 
@@ -42,9 +48,9 @@ class Speech:
         self.speaker.stop()
         self.listener.stop()
 
-    def _command(self, *paths):
+    def _command(self, *paths, environment=None):
         venv = self.config.data_dir / "speech"
-        box = sandbox.command([venv, WORKERS, *paths], threads=self.config.threads)
+        box = sandbox.command([venv, WORKERS, *paths], threads=self.config.threads, environment=environment)
         return [*box, str(venv.resolve() / "bin/python")]
 
     def hear(self, pcm=b""):
@@ -54,19 +60,22 @@ class Speech:
         """
         if pcm and len(pcm) < 9600:
             raise ValueError("recording too short")
-        message = {"audio": base64.b64encode(pcm).decode()}
         name, folder = self.hearing()
         try:
-            text = self._recognise(name, folder, message)
+            text = self._recognise(name, folder, pcm)
         except (RuntimeError, OSError) as error:
             if name == "whisper" or processes.closing.is_set():
                 raise
-            # The chosen recogniser is damaged or does not fit in memory. The question is not lost.
+            # The chosen recogniser is damaged, was ended for memory, or hangs. The question is not lost.
             self.misses += 1
             processes.note(f"recogniser: {name} failed ({type(error).__name__}: {error}), using whisper")
-            return self._recognise("whisper", self.config.whisper_dir, message)
-        if name != "whisper":
-            self.misses = 0  # It works. A failure that was chance is forgotten.
+            name, text = "whisper", self._recognise("whisper", self.config.whisper_dir, pcm)
+            self.answered = name
+        else:
+            if pcm and name != "whisper":
+                self.misses = 0  # It recognised a real recording. Loading alone proves nothing.
+            if pcm or not self.misses:  # After a failure, loading again is not yet doing the work.
+                self.answered = name
         return text
 
     def hearing(self):
@@ -76,20 +85,24 @@ class Speech:
         return self.config.hearing()
 
     def hears_with(self):
-        """The recogniser in use, for the Menu and the measurement. Says so when it is not the chosen one."""
-        name, chosen = self.hearing()[0], self.config.recogniser
+        """The recogniser that did the work last, for the Menu and the measurement, or the one that will.
+
+        Says so when it is not the chosen one.
+        """
+        name, chosen = self.answered or self.hearing()[0], self.config.recogniser
         if name == chosen:
             return NAMES[name]
-        return f"{NAMES[name]} ({NAMES[chosen]} {'did not load' if self.misses else 'is not installed'})"
+        return f"{NAMES[name]} ({NAMES[chosen]} {'did not work' if self.misses else 'is not installed'})"
 
-    def _recognise(self, name, folder, message):
+    def _recognise(self, name, folder, pcm):
         command = lambda: self._hear_command(name, folder.resolve())  # noqa: E731
-        return self.listener.request(name, command, message, 45)["answer"].strip()
+        reply = self.listener.request(name, command, {"bytes": len(pcm)}, HEAR_SECONDS, data=pcm)
+        return reply["answer"].strip()
 
     def _hear_command(self, name, folder):
         processes.note(f"recogniser: starting {name}")
         vad = self.config.vad_model.resolve()
-        return self._command(folder, vad) + [str(WORKERS / "asr.py"), name, str(folder), str(vad)]
+        return self._command(folder, vad, environment=WIPE) + [str(WORKERS / "asr.py"), name, str(folder), str(vad)]
 
     def get_ready(self):
         """Loads the recogniser while the user is still speaking. Returns at once."""
