@@ -2,7 +2,7 @@
 
 import unittest
 
-from orbitpat.ui.hands_free import stops
+from orbitpat.ui.hands_free import noise, stops
 
 
 class StopWordsTest(unittest.TestCase):
@@ -24,6 +24,34 @@ class StopWordsTest(unittest.TestCase):
             "Okay, bye bye.",
             "Thanks, goodbye Hermes.",
             "Quit.",
+            "Stopped.",
+            "Can you stop?",
+            "Could you stop listening?",
+            "Stop listening to me.",
+            "I want to stop.",
+            "Let's stop here.",
+            "That's enough.",
+            "Okay, that's it.",
+            "That's it, thanks.",
+            "Never mind.",
+            "I'm done.",
+            "We're done.",
+            "Done.",
+            "Enough.",
+            "Be quiet.",
+            "Shut up.",
+            "Good night.",
+            "See you later.",
+            "Bye for now.",
+            "Thank you, goodbye.",
+            "Stop. Thank you.",
+            "Cancel.",
+            "Exit.",
+            "Pause.",
+            "Finish.",
+            "No more questions.",
+            "Turn off the microphone.",
+            "Stop! Stop!",
             "stop stop stop stop stop stop stop",  # What the recogniser made of "Stop listening" once.
             "Okay Okay Stop Okay Okay Okay Okay",
         ):
@@ -41,8 +69,31 @@ class StopWordsTest(unittest.TestCase):
             "How do you say goodbye in French?",
             "What happens at the end of the conversation?",
             "No.",
+            "Stop the chat about cats.",
+            "Can you stop the washing machine?",
+            "I want to stop smoking.",
+            "Is that it?",
+            "That's it for the first question, now the second.",
+            "Never mind the weather, what about the traffic?",
+            "I'm done with work at five.",
+            "Good night is what I say to my children.",
+            "How do I cancel a subscription?",
+            "Where is the exit?",
+            "Be quiet is rude, isn't it?",
+            "Thank you.",
+            "Thanks.",
+            "Bye.",
+            "Bye-bye.",
+            "You",
+            "Thanks for watching!",
             "Okay okay okay.",
             "Okay.",
             "",
         ):
             self.assertFalse(stops(words), words)
+
+    def test_what_is_heard_in_noise_is_no_turn_at_all(self):
+        for words in ("Bye.", "Bye-bye.", "Thank you.", "Thank you. Thank you.", "Thanks for watching!", "you"):
+            self.assertTrue(noise(words), words)
+        for words in ("Okay, bye.", "Thank you for the answer.", "Thanks.", "Are you there?", "Goodbye.", "Stop."):
+            self.assertFalse(noise(words), words)
