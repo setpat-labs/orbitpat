@@ -9,6 +9,7 @@ import subprocess as sp
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -253,7 +254,7 @@ class RecogniserTest(Fixture):
         program = """
 import sys
 from orbitpat.workers import asr
-asr.serve(lambda samples: f" {len(samples)} bytes ", sys.stdin, lambda line: print(line, flush=True))
+asr.serve(lambda samples: f" {len(samples)} bytes ", open(0, "rb", buffering=0), lambda line: print(line, flush=True))
 """
         ears = speech.Speech(self.config)
         ears._hear_command = lambda: [sys.executable, "-c", program]
@@ -261,7 +262,7 @@ asr.serve(lambda samples: f" {len(samples)} bytes ", sys.stdin, lambda line: pri
         self.assertEqual(ears.hear(), "0 bytes", "without samples it only loads")
         first = ears.listener.process
         self.assertEqual(ears.hear(b"\0\1" * 4800), "9600 bytes")
-        self.assertEqual(ears.hear(bytes(range(256)) * 5000), "1280000 bytes", "40 seconds fit in one line")
+        self.assertEqual(ears.hear(bytes(range(256)) * 5000), "1280000 bytes", "40 seconds, newlines among them")
         self.assertIs(ears.listener.process, first)
         self.assertEqual(processes.children, {first})
         with self.assertRaises(ValueError):
@@ -269,6 +270,47 @@ asr.serve(lambda samples: f" {len(samples)} bytes ", sys.stdin, lambda line: pri
         ears.stop()
         self.assertEqual(processes.children, set())
         self.assertEqual(first.poll(), 0, "it ended when its input closed")
+
+    def test_a_recording_is_overwritten_as_soon_as_it_is_recognised(self):
+        from orbitpat.workers import asr
+
+        def requests(*recordings):
+            return io.BytesIO(b"".join(json.dumps({"bytes": len(r)}).encode() + b"\n" + r for r in recordings))
+
+        kept, replies = [], []
+        asr.serve(
+            lambda samples: kept.append(samples) or str(bytes(samples)),
+            requests(b"\1\2" * 50, b"\n{}" * 9),
+            replies.append,
+        )
+        self.assertEqual(replies, [json.dumps({"answer": str(b"\1\2" * 50)}), json.dumps({"answer": str(b"\n{}" * 9)})])
+        self.assertEqual([bytes(samples) for samples in kept], [bytes(100), bytes(27)], "only zeros are left")
+
+        def fail(samples):
+            kept.append(samples)
+            raise RuntimeError("no recogniser")
+
+        with self.assertRaises(RuntimeError):
+            asr.serve(fail, requests(b"\3" * 40), replies.append)
+        self.assertEqual(bytes(kept[-1]), bytes(40), "also when recognising fails")
+        asr.serve(fail, io.BytesIO(b'{"bytes": 40}\n' + b"\3" * 10), replies.append)  # Cut off: no answer, no error.
+        self.assertEqual(len(replies), 2)
+
+    def test_memory_the_recogniser_gives_back_is_overwritten(self):
+        with mock.patch.object(speech.sandbox, "command", return_value=["box"]) as box:
+            speech.Speech(self.config)._hear_command()
+        self.assertEqual(box.call_args.kwargs["environment"], {"MALLOC_PERTURB_": "85"})
+
+    def test_the_time_limit_covers_sending_the_recording(self):
+        ears = speech.Speech(self.config)
+        ears._hear_command = lambda: [sys.executable, "-c", "import time; time.sleep(60)"]  # Never reads.
+        self.addCleanup(ears.stop)
+        began = time.monotonic()
+        with mock.patch.object(speech, "HEAR_SECONDS", 1), self.assertRaisesRegex(RuntimeError, "did not take"):
+            ears.hear(bytes(2_000_000))  # Far more than a pipe holds.
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertEqual(processes.children, set(), "the stuck recogniser is gone")
+        self.assertFalse(ears.listener.lock.locked())
 
     def test_getting_ready_loads_it_without_waiting(self):
         ears, loaded = speech.Speech(self.config), threading.Event()
