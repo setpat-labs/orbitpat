@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import SCREEN_NAME, audio, config, context, processes, ui
+from orbitpat import APP_NAME, SCREEN_NAME, audio, config, context, processes, ui
 from orbitpat.config import Config
 from orbitpat.skins import SKINS
 
@@ -776,6 +776,10 @@ class WindowTest(unittest.TestCase):
 
     def test_name_is_on_screen(self):
         self.assertTrue(self.app.root.title().startswith(SCREEN_NAME))
+
+    def test_window_has_the_icon_and_the_class_of_the_menu_entry(self):
+        self.assertEqual(self.app.root.winfo_class(), APP_NAME)
+        self.assertEqual([icon.width() for icon in self.app.icons], [256, 48])
 
     def stream(self, *pieces, gate=None):
         """Hermes writes the first piece, and each other one after a call to the function this returns."""

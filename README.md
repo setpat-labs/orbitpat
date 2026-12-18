@@ -38,7 +38,8 @@ This repository contains only Orbitpat's own code. The installer downloads the m
 | `--skip ID` | Leave a component out, for example `--skip qwen-deep` to save 5.7 GB |
 | `--with ID` | Add an optional one, such as `adi-everyday` |
 | `--only ID` | Install just this one |
-| `--no-launcher` | Add no `orbitpat` command and no menu entry |
+| `--no-launcher` | Add no `orbitpat` command, no menu entry and no icon |
+| `--uninstall` | Remove the `orbitpat` command, the menu entry and the icon again |
 | `--accept-licenses` | Agree to all selected licences at once, for use without a terminal |
 
 You can stop and run it again at any time. Finished parts are kept. Keep the cloned folder, because the `orbitpat` command runs from it. After a system update that changes the Python version, run `./install.sh` again.
@@ -190,9 +191,11 @@ Three things to know:
 ## Remove
 
 ```sh
+./install.sh --uninstall
 rm -rf ~/.local/share/orbitpat ~/.config/orbitpat
-rm ~/.local/bin/orbitpat ~/.local/share/applications/orbitpat.desktop
 ```
+
+The first line removes the `orbitpat` command, the menu entry and the icon. The second deletes the models and your settings. Your notes stay in `~/Documents/Orbitpat Vault`.
 
 ## Third-party parts
 
