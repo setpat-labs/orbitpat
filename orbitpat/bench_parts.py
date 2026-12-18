@@ -91,9 +91,9 @@ def hear(settings):
     size = CLIP_SECONDS * audio.RATE * 2  # 16-bit samples
     try:
         clip = audio.to_pcm(speech.voice(SPOKEN, voice))[:size].ljust(size, b"\0")
+        return timed(speech.hear, [clip] * (REPEATS + 1))
     finally:
         speech.stop()
-    return timed(speech.hear, [clip] * (REPEATS + 1))
 
 
 def speak(settings):
