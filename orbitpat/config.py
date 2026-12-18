@@ -13,7 +13,12 @@ from .skins import SKINS
 
 TIERS = ("quick", "everyday", "deep")
 BACKENDS = ("auto", "llama", "colibri")
-SETTINGS = ("data_dir", "backend", "threads", "gpu_layers", "voice", "skin", "notes", "vault", "remember", "wikipedia")
+SETTINGS = (
+    "data_dir", "backend", "threads", "gpu_layers", "voice", "recogniser", "skin", "notes", "vault", "remember",
+    "wikipedia",
+)  # fmt: skip
+# Speech to text. Parakeet makes fewer mistakes and needs more memory. It is installed on request.
+RECOGNISERS = ("whisper", "parakeet")
 # Menu name -> (Piper voice, region). Only installed voices are offered.
 VOICES = {
     "joe": ("en_US-joe-medium", "US"),
@@ -71,6 +76,7 @@ class Config:
     threads: int = 4
     gpu_layers: int = 99
     voice: str = "joe"
+    recogniser: str = "whisper"
     wikipedia: bool = True
     notes: bool = True
     vault: Path = field(default_factory=default_vault)
@@ -95,6 +101,16 @@ class Config:
     @property
     def whisper_dir(self):
         return self.data_dir / "whisper"
+
+    @property
+    def parakeet_dir(self):
+        return self.data_dir / "parakeet"
+
+    def hearing(self):
+        """(name, folder) of the recogniser in use: the chosen one, or Whisper while that is not installed."""
+        if self.recogniser == "parakeet" and (self.parakeet_dir / "encoder.int8.onnx").is_file():
+            return "parakeet", self.parakeet_dir
+        return "whisper", self.whisper_dir
 
     @property
     def vad_model(self):
@@ -196,6 +212,8 @@ def load(environ=None):
         raise ConfigError(f"backend must be one of {', '.join(BACKENDS)}")
     if data.get("voice", "joe") not in VOICES:
         raise ConfigError(f"voice must be one of {', '.join(VOICES)}")
+    if data.get("recogniser", "whisper") not in RECOGNISERS:
+        raise ConfigError(f"recogniser must be one of {', '.join(RECOGNISERS)}")
     if data.get("skin", "orbit") not in SKINS:
         raise ConfigError(f"skin must be one of {', '.join(SKINS)}")
     for tier in TIERS:

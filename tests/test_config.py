@@ -101,6 +101,7 @@ class ConfigTest(unittest.TestCase):
             'wikipedia = "maybe"',
             'backend = "cloud"',
             'voice = "nobody"',
+            'recogniser = "cloud"',
             'skin = "plaid"',
             'data_dir = "relative"',
             'vault = "relative"',

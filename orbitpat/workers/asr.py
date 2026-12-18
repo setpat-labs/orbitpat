@@ -9,6 +9,7 @@ import json
 import re
 import sys
 
+THREADS = 3
 # Seconds of silence put before the samples. Whisper often misses a first word that starts at once.
 LEAD = 0.3
 
@@ -34,11 +35,33 @@ def serve(hear, requests, reply):
         reply(json.dumps({"answer": hear(base64.b64decode(json.loads(line)["audio"]))}))
 
 
+def load(name, folder):
+    """The recogniser called `name`, from the files in `folder`."""
+    import sherpa_onnx
+
+    if name == "parakeet":
+        return sherpa_onnx.OfflineRecognizer.from_transducer(
+            encoder=folder + "/encoder.int8.onnx",
+            decoder=folder + "/decoder.int8.onnx",
+            joiner=folder + "/joiner.int8.onnx",
+            tokens=folder + "/tokens.txt",
+            model_type="nemo_transducer",
+            num_threads=THREADS,
+        )
+    return sherpa_onnx.OfflineRecognizer.from_whisper(
+        encoder=folder + "/base.en-encoder.int8.onnx",
+        decoder=folder + "/base.en-decoder.int8.onnx",
+        tokens=folder + "/base.en-tokens.txt",
+        language="en",
+        num_threads=THREADS,
+    )
+
+
 def main():
     import numpy as np
     import sherpa_onnx
 
-    whisper, vad = sys.argv[1:3]
+    name, folder, vad = sys.argv[1:4]
     config = sherpa_onnx.VadModelConfig()
     config.silero_vad.model = vad
     config.silero_vad.threshold = 0.4
@@ -48,13 +71,7 @@ def main():
     if not config.validate():
         raise RuntimeError("invalid speech detector")
     detector = sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=20)
-    recognizer = sherpa_onnx.OfflineRecognizer.from_whisper(
-        encoder=whisper + "/base.en-encoder.int8.onnx",
-        decoder=whisper + "/base.en-decoder.int8.onnx",
-        tokens=whisper + "/base.en-tokens.txt",
-        language="en",
-        num_threads=3,
-    )
+    recognizer = load(name, folder)
 
     def spoken(audio):
         detector.reset()
@@ -67,7 +84,7 @@ def main():
     def hear(samples):
         audio = np.frombuffer(samples, dtype="<i2").astype("float32") / 32768.0
         if not spoken(audio):
-            return ""  # No speech: skip Whisper, which tends to invent words for silence.
+            return ""  # No speech: skip the recogniser. Whisper tends to invent words for silence.
 
         def recognise(lead):
             stream = recognizer.create_stream()

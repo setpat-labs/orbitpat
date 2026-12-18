@@ -1,4 +1,4 @@
-"""Speech to text (Silero VAD, Whisper) and text to speech (Piper voices), all sandboxed.
+"""Speech to text (Silero VAD, Whisper or Parakeet) and text to speech (Piper voices), all sandboxed.
 
 Both directions run through sherpa-onnx. The Piper program itself is not used.
 """
@@ -50,11 +50,13 @@ class Speech:
         if pcm and len(pcm) < 9600:
             raise ValueError("recording too short")
         message = {"audio": base64.b64encode(pcm).decode()}
-        return self.listener.request("whisper", self._hear_command, message, 45)["answer"].strip()
+        name, folder = self.config.hearing()
+        command = lambda: self._hear_command(name, folder.resolve())  # noqa: E731
+        return self.listener.request(name, command, message, 45)["answer"].strip()
 
-    def _hear_command(self):
-        whisper, vad = self.config.whisper_dir.resolve(), self.config.vad_model.resolve()
-        return self._command(whisper, vad) + [str(WORKERS / "asr.py"), str(whisper), str(vad)]
+    def _hear_command(self, name, folder):
+        vad = self.config.vad_model.resolve()
+        return self._command(folder, vad) + [str(WORKERS / "asr.py"), name, str(folder), str(vad)]
 
     def get_ready(self):
         """Loads the recogniser while the user is still speaking. Returns at once."""

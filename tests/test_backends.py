@@ -1,6 +1,7 @@
 """Ask-once backends and the Hermes process, with small stand-ins for the real programs."""
 
 import contextlib
+import dataclasses
 import io
 import json
 import shutil
@@ -256,7 +257,7 @@ from orbitpat.workers import asr
 asr.serve(lambda samples: f" {len(samples)} bytes ", sys.stdin, lambda line: print(line, flush=True))
 """
         ears = speech.Speech(self.config)
-        ears._hear_command = lambda: [sys.executable, "-c", program]
+        ears._hear_command = lambda name, folder: [sys.executable, "-c", program]
         self.addCleanup(ears.stop)
         self.assertEqual(ears.hear(), "0 bytes", "without samples it only loads")
         first = ears.listener.process
@@ -269,6 +270,27 @@ asr.serve(lambda samples: f" {len(samples)} bytes ", sys.stdin, lambda line: pri
         ears.stop()
         self.assertEqual(processes.children, set())
         self.assertEqual(first.poll(), 0, "it ended when its input closed")
+
+    def test_the_chosen_recogniser_is_used_once_it_is_installed(self):
+        program = """
+import json, sys
+for line in sys.stdin:
+    print(json.dumps({"answer": " ".join(sys.argv[1:])}), flush=True)
+"""
+        chosen = dataclasses.replace(self.config, recogniser="parakeet")
+        ears = speech.Speech(chosen)
+        ears._command = lambda *paths: [sys.executable, "-c", program, *map(str, paths)]
+        self.addCleanup(ears.stop)
+        (self.data / "vad").mkdir()
+        worker, vad = speech.WORKERS / "asr.py", self.data / "vad/silero_vad.onnx"
+        whisper = f"{self.data}/whisper {vad} {worker} whisper {self.data}/whisper {vad}"
+        self.assertEqual(ears.hear(), whisper, "Parakeet is not installed: Whisper goes on")
+        first = ears.listener.process
+        (self.data / "parakeet").mkdir()
+        (self.data / "parakeet/encoder.int8.onnx").write_bytes(b"")
+        parakeet = f"{self.data}/parakeet {vad} {worker} parakeet {self.data}/parakeet {vad}"
+        self.assertEqual(ears.hear(), parakeet)
+        self.assertEqual(first.wait(5), 0, "only one recogniser stays in memory")
 
     def test_getting_ready_loads_it_without_waiting(self):
         ears, loaded = speech.Speech(self.config), threading.Event()
