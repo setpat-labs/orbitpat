@@ -8,6 +8,7 @@ import socket
 import subprocess as sp
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -244,6 +245,49 @@ for line in sys.stdin:
         self.assertEqual(voice.voice("?", "silent"), b"", "nothing to say")
         voice.stop()
         self.assertEqual(processes.children, {hermes.process})
+
+
+class RecogniserTest(Fixture):
+    def test_the_recogniser_stays_loaded_between_questions(self):
+        # The real worker's loop, with a stand-in for Whisper that tells how much it got.
+        program = """
+import sys
+from orbitpat.workers import asr
+asr.serve(lambda samples: f" {len(samples)} bytes ", sys.stdin, lambda line: print(line, flush=True))
+"""
+        ears = speech.Speech(self.config)
+        ears._hear_command = lambda: [sys.executable, "-c", program]
+        self.addCleanup(ears.stop)
+        self.assertEqual(ears.hear(), "0 bytes", "without samples it only loads")
+        first = ears.listener.process
+        self.assertEqual(ears.hear(b"\0\1" * 4800), "9600 bytes")
+        self.assertEqual(ears.hear(bytes(range(256)) * 5000), "1280000 bytes", "40 seconds fit in one line")
+        self.assertIs(ears.listener.process, first)
+        self.assertEqual(processes.children, {first})
+        with self.assertRaises(ValueError):
+            ears.hear(b"\0" * 9598)
+        ears.stop()
+        self.assertEqual(processes.children, set())
+        self.assertEqual(first.poll(), 0, "it ended when its input closed")
+
+    def test_getting_ready_loads_it_without_waiting(self):
+        ears, loaded = speech.Speech(self.config), threading.Event()
+        ears.hear = lambda pcm=b"": loaded.set()
+        ears.get_ready()
+        self.assertTrue(loaded.wait(5))
+        tried = threading.Event()
+        ears.hear = mock.Mock(side_effect=lambda: tried.set() or 1 / 0)
+        ears.get_ready()  # A failure here is not shown: the question itself reports it.
+        self.assertTrue(tried.wait(5))
+
+    def test_listening_hands_free_gets_it_ready(self):
+        ears = speech.Speech(self.config)
+        ears.get_ready, ears._command = mock.Mock(), lambda *paths: [sys.executable, "-c", "pass", "--"]
+        (self.data / "vad").mkdir()
+        detector = ears.start_detector()
+        self.addCleanup(lambda: (detector.wait(), detector.stdin.close(), detector.stdout.close()))
+        self.addCleanup(processes.children.discard, detector)
+        ears.get_ready.assert_called_once_with()
 
 
 # Stands in for llama.cpp: does not start with layers on the graphics chip, and says it is healthy otherwise.
