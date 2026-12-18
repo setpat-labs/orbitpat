@@ -1,0 +1,157 @@
+# Speed on a Steam Deck
+
+What to expect, measured on one real Steam Deck. Your numbers will differ a little. [Measure your own](#measure-your-own) and compare.
+
+## The device
+
+| | |
+|---|---|
+| Device | Steam Deck LCD (board Jupiter), 16 GB of memory shared by processor and graphics chip |
+| Processor and chip | AMD Custom APU 0405, 4 cores and 8 threads; RADV VANGOGH, Mesa 26.2.0 |
+| System | SteamOS 3.9.8, build 20261208.2, kernel 7.2.15-valve1. Desktop Mode, plugged in |
+| Orbitpat | Commit `121800b` with the `--bench` of this page. 4 threads, all layers on the chip (the defaults) |
+| Parts | As the installer sets them up: llama.cpp b13361, Qwen3.5 0.8B, 4B and 9B, Hermes Agent `3158e07`, Whisper base.en, the voice Joe, `wiki-simple` |
+| Date | 17 December 2026 |
+
+## How it was measured
+
+- `orbitpat --bench` ran three times on the graphics chip and three times with `ORBITPAT_GPU_LAYERS=0`, which uses the processor only. The runs took turns. Nothing else heavy ran on the Deck, and the window was closed.
+- The tables give the median of the three runs, and the three runs in brackets.
+- A time starts when the question goes to the model. Recognising your words comes before that. It is in the last table.
+- **Ask once** gets the quiz of 17 short questions. The answers are short: at most 72 tokens. A number is the median of the 17.
+- **Hermes** gets the first six of these questions in one conversation, so each one carries the earlier ones along. The first loads the model. A number is the median of the other five.
+- **Voice can start** is the time until the clip of the first sentence is ready. Orbit makes it while the model writes on.
+- **Speech to text** is a clip of exactly five seconds, spoken by the voice Joe. Whisper loads for every clip. **Text to speech** is one sentence of 15 words. The voice stays loaded after the first.
+- **Notes** are 500 made-up notes in a temporary folder. Your own notes are not read. The first time includes making the index.
+- **Words per second** counts the words of each answer. A token is often only a piece of a word.
+
+The quiz is too small to rank the models. It shows that both builds give the same answers.
+
+## Graphics chip
+
+This is the default on a Steam Deck.
+
+| Ask once | Quick | Everyday | Deep |
+|---|---|---|---|
+| Load the model, s | 4.0 (3.6, 4.0, 4.2) | 4.4 (6.0, 4.4, 4.4) | 8.1 (6.2, 8.1, 8.5) |
+| First question, with loading, s | 5.4 (5.0, 5.4, 5.6) | 6.4 (8.0, 6.4, 6.4) | 10.5 (8.8, 10.5, 10.9) |
+| First token of text, s | 0.10 (0.10, 0.09, 0.10) | 0.44 (0.44, 0.44, 0.44) | 0.69 (0.65, 0.69, 0.69) |
+| Voice can start, s | 0.43 (0.43, 0.41, 0.43) | 1.32 (1.32, 1.30, 1.32) | 1.89 (1.89, 1.89, 1.87) |
+| Whole text, s | 0.29 (0.29, 0.28, 0.29) | 1.33 (1.34, 1.31, 1.33) | 2.34 (2.33, 2.36, 2.34) |
+| Tokens per second | 60.8 (60.9, 60.4, 60.8) | 19.4 (19.4, 19.5, 19.4) | 11.8 (11.8, 11.9, 11.8) |
+| Words per second | 37.0 (37.0, 36.8, 37.1) | 13.5 (13.4, 13.5, 13.5) | 8.7 (8.7, 8.7, 8.7) |
+| Quiz, right of 17 | 14 (14, 14, 14) | 15 (15, 15, 15) | 16 (16, 16, 16) |
+
+| Hermes | Quick | Everyday | Deep |
+|---|---|---|---|
+| First question, with loading, s | 13.4 (12.8, 13.5, 13.4) | 16.0 (17.7, 16.0, 16.0) | 21.9 (21.5, 21.9, 25.5) |
+| First text, s | 0.24 (0.24, 0.24, 0.23) | 0.89 (0.89, 0.89, 0.90) | 1.26 (1.26, 1.26, 1.23) |
+| Voice can start, s | 0.37 (0.37, 0.50, 0.37) | 1.59 (1.59, 1.59, 1.63) | 2.21 (2.21, 2.22, 2.20) |
+| Whole text, s | 0.29 (0.29, 0.36, 0.29) | 1.41 (1.41, 1.40, 1.41) | 2.04 (2.04, 2.05, 2.02) |
+
+## Processor only
+
+Orbitpat uses the processor when the graphics chip cannot be used, or with `gpu_layers = 0`.
+
+| Ask once | Quick | Everyday | Deep |
+|---|---|---|---|
+| Load the model, s | 1.8 (1.8, 1.8, 1.8) | 2.6 (4.2, 2.6, 2.6) | 7.7 (6.2, 7.7, 7.7) |
+| First question, with loading, s | 2.4 (2.4, 2.4, 2.4) | 4.8 (6.3, 4.8, 4.8) | 11.3 (9.8, 11.3, 11.4) |
+| First token of text, s | 0.22 (0.23, 0.22, 0.22) | 1.17 (1.16, 1.17, 1.17) | 2.18 (2.19, 2.18, 2.18) |
+| Voice can start, s | 0.64 (0.64, 0.64, 0.65) | 2.92 (2.92, 2.91, 2.94) | 4.98 (4.96, 4.98, 5.00) |
+| Whole text, s | 0.48 (0.48, 0.48, 0.48) | 3.23 (3.22, 3.24, 3.23) | 6.69 (6.69, 6.69, 6.69) |
+| Tokens per second | 35.2 (35.2, 34.7, 35.3) | 7.6 (7.6, 7.6, 7.6) | 4.3 (4.3, 4.3, 4.3) |
+| Words per second | 22.3 (22.3, 22.4, 22.3) | 5.4 (5.4, 5.4, 5.4) | 3.2 (3.2, 3.2, 3.2) |
+| Quiz, right of 17 | 14 (14, 14, 14) | 15 (15, 15, 15) | 16 (16, 16, 16) |
+
+| Hermes | Quick | Everyday | Deep |
+|---|---|---|---|
+| First question, with loading, s | 11.9 (12.0, 11.9, 11.4) | 24.9 (24.7, 24.9, 27.7) | 40.1 (37.8, 40.1, 44.7) |
+| First text, s | 0.28 (0.31, 0.27, 0.28) | 1.44 (1.44, 1.44, 1.45) | 2.54 (2.54, 2.54, 2.55) |
+| Voice can start, s | 0.45 (0.67, 0.43, 0.45) | 2.79 (2.79, 2.79, 2.81) | 4.69 (4.69, 4.68, 4.71) |
+| Whole text, s | 0.39 (0.53, 0.36, 0.39) | 2.65 (2.65, 2.64, 2.65) | 4.52 (4.51, 4.52, 4.56) |
+
+The small Quick model loads faster on the processor. Everything after that is faster on the chip.
+
+## Speech and look-ups
+
+These do not use the graphics chip. The numbers are from the runs on the chip. The runs on the processor gave the same within 0.04 seconds.
+
+| Part | First time, s | After that, s |
+|---|---|---|
+| Speech to text, a clip of 5 s | 2.15 (2.15, 2.10, 2.17) | 1.80 (1.80, 1.82, 1.80) |
+| Text to speech, one sentence | 1.62 (1.62, 1.64, 1.61) | 0.31 (0.31, 0.31, 0.31) |
+| Wikipedia search, `wiki-simple` | 0.17 (0.24, 0.17, 0.15) | 0.17 (0.19, 0.17, 0.17) |
+| Search in 500 notes | 0.14 (0.14, 0.14, 0.12) | 0.007 (0.007, 0.007, 0.006) |
+
+The larger Wikipedia files were not measured.
+
+## Before and after
+
+Until 17 December 2026, Orbitpat ran on the processor and loaded the model again for every question. Commit `1672bff` is the last one before that changed. Here is the same conversation with Hermes on the Everyday model, on the same Deck and day:
+
+| Hermes, Everyday | Seconds for the whole text |
+|---|---|
+| `1672bff`, before | 28.4 (two runs of six questions: 26.2 to 28.9) |
+| `121800b`, processor only | 2.65 |
+| `121800b`, graphics chip | 1.41, and the voice can start after 1.59 |
+
+So most of the gain comes from keeping the model loaded. The graphics chip halves the rest. An earlier measurement of `1672bff` with 16 questions gave 29.6 seconds.
+
+That version has no `--bench`. This script asked it the six questions, started in its folder with `PYTHONPATH=. python3 before.py`:
+
+```python
+import threading, time
+from orbitpat import agent, config
+
+QUESTIONS = (
+    "What is the capital of Australia?",
+    "What is the capital of China?",
+    "How many moons does Mars have?",
+    "Which planet is the largest in our solar system?",
+    "What is the chemical symbol for gold?",
+    "Who wrote the play Romeo and Juliet?",
+)
+hermes, history = agent.Hermes(config.load()), []
+for words in QUESTIONS:
+    time.sleep(5)  # A person listens to the answer first.
+    answer, began = [], time.monotonic()
+    # The window asks each question from a new thread.
+    turn = threading.Thread(target=lambda: answer.append(hermes.reply(words, history, "balanced")))
+    turn.start()
+    turn.join()
+    print(f"{time.monotonic() - began:5.1f} s  {answer[0]}", flush=True)
+    history += [{"role": "user", "content": words}, {"role": "assistant", "content": answer[0]}]
+hermes.stop()
+```
+
+## Measure your own
+
+Close Orbitpat, plug the device in, and wait until nothing else is busy. Then:
+
+```sh
+~/.local/bin/orbitpat --bench                          # as installed
+ORBITPAT_GPU_LAYERS=0 ~/.local/bin/orbitpat --bench    # processor only
+```
+
+A run takes about four minutes on the chip and six on the processor. This is the second of our runs on the chip:
+
+```text
+Running on the graphics chip, 99 layers, 4 threads. This takes a few minutes.
+Model                     load  1st token  tokens/s   answer  1st word  correct
+quick Qwen 0.8B          4.0 s     0.09 s      60.4    0.3 s     0.4 s    14/17
+everyday Qwen 4B         4.4 s     0.44 s      19.5    1.3 s     1.3 s    15/17
+deep Qwen 9B             8.1 s     0.69 s      11.9    2.4 s     1.9 s    16/17
+Hermes                   first   1st text   answer  1st word
+quick Qwen 0.8B         13.5 s     0.24 s    0.4 s     0.5 s
+everyday Qwen 4B        16.0 s     0.89 s    1.4 s     1.6 s
+deep Qwen 9B            21.9 s     1.26 s    2.0 s     2.2 s
+Part                     first    typical
+speech to text, 5 s      2.1 s     1.82 s
+text to speech, 1 line   1.6 s     0.31 s
+Wikipedia search         0.2 s     0.17 s
+search in 500 notes      0.1 s     0.01 s
+Saved to ~/.local/share/orbitpat/bench/20261217-165920.json
+```
+
+The saved file has every number with more digits, and all answers of the quiz. To keep a test apart from your installation, see [A separate test copy](../README.md#a-separate-test-copy).

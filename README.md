@@ -66,6 +66,32 @@ Start Orbitpat from the application menu, or with `~/.local/bin/orbitpat`. The [
 
 ![The six skins: Orbit, Night, Paper, Terminal, High contrast and Bubblegum](docs/skins.png)
 
+## Performance on a Steam Deck
+
+Measured on a Steam Deck LCD (Jupiter, 16 GB) with SteamOS 3.9.8, plugged in, from Orbitpat at commit `121800b`. Each number is the median of three runs of `orbitpat --bench`. The times start when your words are sent to the model.
+
+| Seconds, on the graphics chip | Quick | Everyday | Deep |
+|---|---|---|---|
+| Hermes: the voice starts | 0.4 | 1.6 | 2.2 |
+| Hermes: the whole text is there | 0.3 | 1.4 | 2.0 |
+| Ask once: the voice starts | 0.4 | 1.3 | 1.9 |
+| Ask once: the whole text is there | 0.3 | 1.3 | 2.3 |
+| Words written per second | 37 | 13.5 | 8.7 |
+| First question, while the model loads: Hermes | 13 | 16 | 22 |
+| First question, while the model loads: ask once | 5 | 6 | 11 |
+
+On the processor only, the whole text takes 0.5, 3.2 and 6.7 seconds with ask once, and 0.4, 2.6 and 4.5 seconds with Hermes.
+
+| Before the model | Seconds |
+|---|---|
+| Recognise five seconds of speech | 1.8 |
+| Look up a question in Wikipedia (`wiki-simple`) | 0.2 |
+| Search 500 notes | 0.01 |
+
+**Before and after.** Until 17 December 2026, a follow-up question to Hermes on the Everyday model took 28 seconds: Orbitpat ran on the processor and loaded the model again for every question. Today the text is there after 1.4 seconds, and Orbit starts to speak after 1.6. On the processor only, the text takes 2.6 seconds.
+
+These are short questions with short answers, on one device. [docs/benchmarks.md](docs/benchmarks.md) has the method, every single run, and how to measure your own device.
+
 ## Settings
 
 Copy [config.example.toml](config.example.toml) to `~/.config/orbitpat/config.toml`. It lists every setting with its default. Each one also has an environment variable, which wins over the file:
@@ -120,7 +146,7 @@ If you installed Orbitpat before this was the default, run `./install.sh` again.
 ~/.local/bin/orbitpat --bench
 ```
 
-For each model this prints the loading time, the wait for the first token, the speed, the wait until the voice can start, and the score in a quiz of 17 short questions. The numbers and all answers are saved in `~/.local/share/orbitpat/bench`. Compare two settings by running it twice, for example with `ORBITPAT_GPU_LAYERS=0`.
+For each model this prints the loading time, the wait for the first token, the speed, the wait until the voice can start, and the score in a quiz of 17 short questions. Two more tables give the same for Hermes, and the time for recognising speech, making a voice clip, and searching Wikipedia and notes. The notes are made up for the test, so your own are not read. The numbers and all answers are saved in `~/.local/share/orbitpat/bench`. Compare two settings by running it twice, for example with `ORBITPAT_GPU_LAYERS=0`. [Our numbers from a Steam Deck](docs/benchmarks.md) show what to expect.
 
 ### A separate test copy
 
