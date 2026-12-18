@@ -105,6 +105,15 @@ class Transcript:
         del self.turns[0]
         self.skipped = max(0, self.skipped - 1)
 
+    def remove(self, turn):
+        """Takes an exchange back, as if it had never been said. Returns whether it was there."""
+        for i, kept in enumerate(self.turns):
+            if kept is turn:
+                del self.turns[i]
+                self.skipped -= i < self.skipped
+                return True
+        return False
+
     def history(self):
         """The last exchanges, as messages."""
         return tuple(message for turn in self.turns[self.skipped :] for message in pair(turn.words, turn.answer))
