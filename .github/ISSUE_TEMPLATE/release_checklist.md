@@ -20,6 +20,7 @@ The commands and the expected results are in [RELEASING.md](https://github.com/s
 - [ ] Installed into its own folder with `./install.sh --no-launcher`; `--version` shows the new version
 - [ ] Each licence was shown, and nothing was downloaded before `yes`
 - [ ] `--check` and `--check-hermes` passed
+- [ ] The **Menu** shows "Hears with: Parakeet"
 - [ ] A short press of the main button in the Quick tab does not start a conversation
 - [ ] Quick, Everyday and Deep each answered aloud
 - [ ] Hermes remembered the name in a two-turn question

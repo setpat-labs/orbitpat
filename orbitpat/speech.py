@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 
 from . import processes, sandbox
-from .config import VOICES
+from .config import PARAKEET_MEMORY_GB, VOICES
 from .warm import WarmModel
 
 # Both voices are recognised reliably with these words. Check that again before changing them.
@@ -87,12 +87,14 @@ class Speech:
     def hears_with(self):
         """The recogniser that did the work last, for the Menu and the measurement, or the one that will.
 
-        Says so when it is not the chosen one.
+        Says so when it is not the chosen one, and how to get the better one.
         """
         name, chosen = self.answered or self.hearing()[0], self.config.recogniser
+        if self.config.little_memory:
+            return f"{NAMES[name]} (Parakeet needs {PARAKEET_MEMORY_GB} GB of memory)"
         if name == chosen:
             return NAMES[name]
-        return f"{NAMES[name]} ({NAMES[chosen]} {'did not work' if self.misses else 'is not installed'})"
+        return f"{NAMES[name]} ({'Parakeet did not work' if self.misses else 'run ./install.sh for Parakeet'})"
 
     def _recognise(self, name, folder, pcm):
         command = lambda: self._hear_command(name, folder.resolve())  # noqa: E731

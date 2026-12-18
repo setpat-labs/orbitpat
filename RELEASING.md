@@ -18,7 +18,7 @@ gh run list -R setpat-labs/orbitpat --workflow CI --branch main --commit SHA
 
 ## 2. Smoke test on a Steam Deck
 
-Use Desktop Mode, with the speakers unmuted and about 14 GB of free storage. The candidate gets its own folder, as in [A separate test copy](README.md#a-separate-test-copy), so an existing installation stays as it is.
+Use Desktop Mode, with the speakers unmuted and about 15 GB of free storage. The candidate gets its own folder, as in [A separate test copy](README.md#a-separate-test-copy), so an existing installation stays as it is.
 
 ### Install
 
@@ -41,6 +41,7 @@ python3 -m orbitpat --version  # the new version
 ### Ask once
 
 - [ ] Start the window with a log: `python3 -m orbitpat --log ~/orbitpat-rc/test.log`
+- [ ] Open the **Menu**. It shows "Hears with: Parakeet". Anything in brackets after "Whisper base.en" means that Parakeet was not installed or did not load.
 - [ ] Choose the **Quick** tab. The main button says **Hold to talk**, and one short press of it does not start a conversation.
 - [ ] In **Quick**, **Everyday** and **Deep**, hold **Hold to talk**, ask the same short question, release, and choose **Ask Orbit**. Each one answers on screen and aloud. A wrong fact from a small model is not a failure. No answer, no sound or an unrelated answer is.
 

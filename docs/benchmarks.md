@@ -99,19 +99,19 @@ Measured on 18 December 2026 on the same Steam Deck, with [tools/hearing](../too
 
 | Model | Download, MB | Sentences with a mistake | Word errors: quiet | noisy room | starts at once | people | people, noisy | Seconds per sentence | Loading, s | Memory, MB |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Whisper base.en (the default) | 160 | 162 of 600 (27 %) | 5.5 % | 13.0 % | 9.1 % | 6.6 % | 15.6 % | 0.41 | 1.1 | 420 |
+| Whisper base.en (the default until 18 December 2026) | 160 | 162 of 600 (27 %) | 5.5 % | 13.0 % | 9.1 % | 6.6 % | 15.6 % | 0.41 | 1.1 | 420 |
 | Whisper small.en | 375 | 100 of 600 (17 %) | 2.3 % | 10.0 % | 3.2 % | 3.7 % | 10.4 % | 1.30 | 2.1 | 878 |
 | Distil-Whisper small.en | 299 | 133 of 600 (22 %) | 3.3 % | 14.4 % | 3.5 % | 5.1 % | 11.5 % | 0.78 | 0.8 | 618 |
 | Moonshine tiny | 124 | 216 of 600 (36 %) | 9.2 % | 27.5 % | 8.6 % | 8.2 % | 23.2 % | 0.08 | 0.8 | 219 |
 | Moonshine base | 287 | 166 of 600 (28 %) | 5.2 % | 16.9 % | 6.4 % | 4.1 % | 16.0 % | 0.13 | 1.3 | 406 |
-| **Parakeet TDT 0.6B v2** (optional) | 661 | **76 of 600 (13 %)** | 1.9 % | 7.9 % | 2.4 % | 2.0 % | 4.1 % | 0.28 | 2.9 | 1088 |
+| **Parakeet TDT 0.6B v2** (the default) | 661 | **76 of 600 (13 %)** | 1.9 % | 7.9 % | 2.4 % | 2.0 % | 4.1 % | 0.28 | 2.9 | 1088 |
 | Canary 180M flash | 207 | 102 of 600 (17 %) | 2.4 % | 10.0 % | 4.6 % | 3.1 % | 5.9 % | 0.32 | 1.4 | 458 |
 
 All are 8-bit conversions for sherpa-onnx. Whisper base.en heard "I like my coffee black" correctly in 6 of its 10 clips, and Parakeet in 8, or 7 the way Orbit uses it. One of the six voices was hard for both.
 
 **The choice.** Parakeet makes half as many mistakes as Whisper base.en and is faster once it is loaded. It needs 0.7 GB more memory and takes 2.9 seconds to load, which happens while you speak. Whisper small.en is nearly as accurate in quiet, but three times slower than today. Moonshine is very fast and no more accurate than today. Canary is the runner-up: a little less accurate than Parakeet, with much less memory.
 
-Parakeet is optional and off until you choose it: `./install.sh --with parakeet`, then `recogniser = "parakeet"` in the settings. Its licence was cleared on 18 December 2026.
+Parakeet is the default since 18 December 2026, the day its licence was cleared. Whisper base.en stays installed and hears when Parakeet is not there, cannot load, or the computer has less than 6 GB of memory. `recogniser = "whisper"` chooses it.
 
 The two as Orbit uses them, with 0.3 s of silence in front of every clip and a second try when a text loops:
 
@@ -126,6 +126,16 @@ A clip of five seconds through Orbit's own path, in the sandbox (three runs each
 |---|---|---|
 | Whisper base.en | 1.94 (2.02, 1.94, 1.84) | 1.00 (1.11, 1.00, 0.94) |
 | Parakeet | 3.45 (3.62, 3.42, 3.45) | 0.55 (0.55, 0.55, 0.54) |
+
+**The first question.** The window starts to load the recogniser when the microphone opens, so the wait depends on how long you speak. Measured on 18 December 2026 with Parakeet as the default and no language model loaded: the recogniser starts, the same clip of five seconds is sent after 5, 2 and 1 seconds, and the time is from sending it to the text (three runs each, in turns).
+
+| Sent after | Parakeet, s | Whisper base.en, s |
+|---|---|---|
+| 5 seconds | 0.75 (0.79, 0.75, 0.75) | 1.16 (1.18, 1.16, 1.14) |
+| 2 seconds | 2.39 (2.39, 2.39, 2.37) | 1.16 (1.19, 1.16, 1.15) |
+| 1 second | 3.25 (3.25, 3.25, 3.24) | 1.20 (1.22, 1.19, 1.20) |
+
+So a first question of a few words waits two to three seconds for Parakeet, about two seconds longer than with Whisper. From the second question on, Parakeet is the faster one. Whisper reads a clip a second time when its first text looks wrong. The clip is spoken anew for every run, and with some takes that doubled Whisper's time: 2.3 to 2.5 seconds in the three runs without Parakeet. It stays loaded until Orbit has not listened for five minutes. With Parakeet left out and nothing set, Orbit said "Hears with Whisper base.en (run ./install.sh for Parakeet)" and answered without an error in all three runs.
 
 Short commands and one long turn, from `extra.txt`: "Stop.", "Goodbye.", "Okay, stop.", "Yes.", "No." and "Cancel that." in five voices, and a turn of 19 to 24 seconds in six. A sixth voice, Norman, is left out of the commands for every model: Whisper base.en and Parakeet got none of his six right, Whisper small.en and Canary two each.
 

@@ -163,7 +163,7 @@ path = "colibri/THIRD_PARTY_NOTICES.md"
 [[component]]
 id = "whisper"
 name = "Whisper base.en (sherpa-onnx export)"
-purpose = "Speech to text"
+purpose = "Speech to text when Parakeet is left out, cannot load or has too little memory"
 revision = "59eea950fc76df2453efb57e6c0fd334548e8ffe"
 homepage = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base.en"
 licence = "MIT"
@@ -195,14 +195,14 @@ path = "whisper/base.en-tokens.txt"
 [[component]]
 id = "parakeet"
 name = "Parakeet TDT 0.6B v2 (sherpa-onnx export, int8)"
-purpose = "Speech to text with fewer mistakes. Choose it with recogniser = \"parakeet\""
+purpose = "Speech to text. Without it, Orbit hears with Whisper and makes more mistakes"
 revision = "84b478d541cdbf0c296a7ab5f1e20a6f8f998114"
 homepage = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
 licence = "CC-BY-4.0"
 licence_url = "https://creativecommons.org/licenses/by/4.0/"
 attribution = "parakeet-tdt-0.6b-v2 by NVIDIA, CC BY 4.0. Converted to ONNX and quantised by the sherpa-onnx project."
 note = "CC BY 4.0 allows commercial use and asks for credit and a note of changes. The original (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) and the converted copy both state it."
-default = false
+default = true
 cleared = true
 decision = "Ben, 2026-12-18"
 

@@ -137,7 +137,7 @@ These are typical times on a Steam Deck, from sending the question to having the
 | Everyday tab | 8.4 | 4.5 | 5.3 | 2.0 |
 | Deep tab | 13.8 | 7.6 | 6.9 | 3.1 |
 
-This is the middle of five questions each, also from sending the question. Hermes gains less, because it often answers in a single sentence. Recognising your words takes about one second before that, and looking something up in Wikipedia can add up to one more. The first question is slower, because the model must load: with Hermes it still takes 15 to 23 seconds.
+This is the middle of five questions each, also from sending the question. Hermes gains less, because it often answers in a single sentence. Recognising your words takes about half a second before that, and looking something up in Wikipedia can add up to one more. The first question is slower, because the model must load: with Hermes it still takes 15 to 23 seconds.
 
 If you installed Orbitpat on or before 17 December 2026, get the graphics chip build. In a terminal, go to the folder you cloned and run:
 

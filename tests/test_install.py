@@ -190,6 +190,8 @@ class DownloadTest(unittest.TestCase):
         self.assertEqual(ids(["whisper"], [], []), {"whisper"})
         self.assertNotIn("colibri", ids([], [], ["colibri"]))
         self.assertLessEqual({"libzim", "wiki-simple"}, ids([], [], []), "the small Wikipedia is a default")
+        self.assertLessEqual({"parakeet", "whisper"}, ids([], [], []), "Parakeet hears, Whisper is its fallback")
+        self.assertEqual(ids([], [], ["parakeet"]), ids([], [], []) - {"parakeet"})
         self.assertFalse({"wiki-intros", "wiki-full"} & ids([], [], []), "the large ones are not")
         self.assertEqual(ids(["wiki-full"], [], []), {"wiki-full", "libzim"})
         with self.assertRaises(install.InstallError):

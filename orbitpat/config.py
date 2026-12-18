@@ -15,8 +15,10 @@ TIERS = ("quick", "everyday", "deep")
 BACKENDS = ("auto", "llama", "colibri")
 SWITCHES = ("notes", "remember", "wikipedia", "push_to_talk")
 SETTINGS = ("data_dir", "backend", "threads", "gpu_layers", "voice", "recogniser", "skin", "vault", *SWITCHES)
-# Speech to text. Parakeet makes fewer mistakes and needs more memory. It is installed on request.
+# Speech to text. Parakeet makes fewer mistakes and needs more memory. Whisper steps in when Parakeet is not there.
 RECOGNISERS = ("whisper", "parakeet")
+# Below this much memory in all, Whisper is the default: Parakeet holds up to 1.5 GB, Whisper 0.7 GB.
+PARAKEET_MEMORY_GB = 6
 PARAKEET_FILES = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
 # Menu name -> (Piper voice, region). Only installed voices are offered.
 VOICES = {
@@ -53,6 +55,14 @@ def default_vault():
     return Path.home() / "Documents" / f"{APP_NAME} Vault"
 
 
+def memory_gb(file=Path("/proc/meminfo")):
+    """All the memory of this computer in GB, or None when the system does not say."""
+    try:
+        return int(re.search(r"^MemTotal:\s+(\d+) kB", file.read_text(), re.MULTILINE)[1]) / 1e6
+    except (OSError, TypeError):
+        return None
+
+
 def vulkan_ready(root=Path("/")):
     """True when models can use a graphics chip in the sandbox: a render node, its driver and the Vulkan library.
 
@@ -75,7 +85,8 @@ class Config:
     threads: int = 4
     gpu_layers: int = 99
     voice: str = "joe"
-    recogniser: str = "whisper"
+    recogniser: str = "parakeet"
+    little_memory: bool = False  # Whisper was chosen for this computer, not by the user.
     wikipedia: bool = True
     notes: bool = True
     vault: Path = field(default_factory=default_vault)
@@ -213,8 +224,10 @@ def load(environ=None):
         raise ConfigError(f"backend must be one of {', '.join(BACKENDS)}")
     if data.get("voice", "joe") not in VOICES:
         raise ConfigError(f"voice must be one of {', '.join(VOICES)}")
-    if data.get("recogniser", "whisper") not in RECOGNISERS:
+    if data.get("recogniser", "parakeet") not in RECOGNISERS:
         raise ConfigError(f"recogniser must be one of {', '.join(RECOGNISERS)}")
+    if "recogniser" not in data and (memory_gb() or PARAKEET_MEMORY_GB) < PARAKEET_MEMORY_GB:
+        data.update(recogniser="whisper", little_memory=True)  # A setting of "parakeet" is respected.
     if data.get("skin", "orbit") not in SKINS:
         raise ConfigError(f"skin must be one of {', '.join(SKINS)}")
     for tier in TIERS:
