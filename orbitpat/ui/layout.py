@@ -58,14 +58,12 @@ class Layout:
         cv, skin = self.cv, self.cv.skin
         label(cv, 40, 48, SCREEN_NAME.lower() + ".", 33, skin.accent, True, room=200)
         Button(cv, RIGHT - 88, 24, 88, ROW, "Exit", self.close)
-        about = "Voice, skin, audio check, full screen and clear chat"
+        about = "Voice, skin, push to talk, audio check, full screen and clear chat"
         self.menu_button = Button(cv, RIGHT - 200, 24, 104, ROW, "Menu", self.open_menu, help=about)
         self._build_tabs(LEFT, 24, RIGHT - 216 - LEFT)
 
         self.status = label(cv, 256, 528, "", BASE, skin.text, True, "center", room=430)
         self.hint = label(cv, 256, 558, "", SMALL, skin.dim, False, "center", room=430)
-        about = "Hands-free: speak, pause, and hear the answer"
-        self.auto_button = Button(cv, 156, 592, 200, ROW, "Start Auto", self.toggle_auto, help=about)
 
         self._build_memory()
         roundbox(cv, LEFT, TOP, RIGHT - LEFT, BOTTOM - TOP, skin.radius, skin.surface, outline=skin.line, width=2)
@@ -166,16 +164,15 @@ class Layout:
         for mode, tab in self.tabs.items():
             tab.set(mode.title(), mode == self.mode, self.checking or not resting)
         self.menu_button.set("Menu", False, not resting)
-        self.auto_button.show(not self.auto and not self.checking)
-        self.auto_button.set("Start Auto", False, not hermes or state not in ("idle", "error", "done"))
         self.back_button.show(self.checking)
         self.back_button.set("Back to chat", False, not resting)
         self.text(self.hint, "Mic live" if state == "recording" else "Mic idle")
         self.text(self.status, STATUS[state])
 
         advice = SPEAKERS_MUTED if muted else ""
+        talk, reply = ("Start conversation",) * 2 if self.converses() else ("Hold to talk", "Hold to reply")
         if state in ("idle", "error"):
-            self.dock("Hold to talk", "Try a sample")
+            self.dock(talk, "Try a sample")
         elif state == "recording":
             self.dock("Release to finish")
         elif state == "review":
@@ -183,7 +180,7 @@ class Layout:
             self.dock(wish.button if wish else "Ask " + self.speaker_name(), "Discard")
             advice = advice or "Wrong words? Discard them and try again."
         elif state == "done":
-            again = "Next sample" if self.source == "sample" and self.second_sample() else "Hold to reply"
+            again = "Next sample" if self.source == "sample" and self.second_sample() else reply
             self.dock(again if hermes else "New question", "Play reply" if self.wav else "")
             if self.was_muted and self.wav:
                 advice = "Speakers muted  •  Unmute to hear the reply"
