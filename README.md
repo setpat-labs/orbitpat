@@ -60,7 +60,7 @@ Start Orbitpat from the application menu, or with `~/.local/bin/orbitpat`. The [
 3. Wait for "Listening", speak, and pause. Orbit sends your words without asking first, answers aloud, and listens again by itself. A turn can be 25 seconds long.
 4. Say "stop", "that's all", "never mind" or "goodbye" to end the conversation, or press the button, **B** or Escape. A second press of B or Escape closes the window.
 
-A conversation goes on for as long as you like, also when you say nothing for a while. If Orbit did not catch your words, or an answer fails, it says so on screen and listens again. Three failures in a row end it. It also ends, with the microphone off, when the window loses focus or the microphone changes. **Mic live** or **Mic off** below Orbit always says whether the microphone is open. Orbit does not listen while it speaks, so wait for the end of an answer.
+A conversation goes on for as long as you like, also when you say nothing for a while. If Orbit did not catch your words, or an answer fails, it says so on screen and listens again. Three failures in a row end it. It also ends, with the microphone off, when the window loses focus or the microphone changes. **Mic live** or **Mic off** below Orbit always says whether the microphone is open, and **Mic starting** that it has been opened but is not delivering yet. Orbit does not listen while it speaks, so wait for the end of an answer.
 
 If Orbit hears a word wrong, say "No, I said coffee" or "Not copy, coffee". Your last turn becomes the corrected sentence and Hermes answers that. The wrong sentence is forgotten, with any fact Orbit took from it.
 
