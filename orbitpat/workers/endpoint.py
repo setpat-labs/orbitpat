@@ -13,12 +13,12 @@ config.silero_vad.model = sys.argv[1]
 config.silero_vad.threshold = 0.45
 config.silero_vad.min_speech_duration = 0.2
 config.silero_vad.min_silence_duration = 0.9
-config.silero_vad.max_speech_duration = 15
+config.silero_vad.max_speech_duration = 30  # The window ends a turn before that.
 config.sample_rate = 16000
 config.num_threads = 1
 if not config.validate():
     raise RuntimeError("invalid speech detector")
-detector = sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=22)
+detector = sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=40)
 
 
 def mark(byte):

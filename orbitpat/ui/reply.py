@@ -65,9 +65,7 @@ class Reply:
             if len(self.clips) == 1:
                 self.was_muted = self.muted()
             if self.was_muted:
-                if self.auto:
-                    self.stop_auto("Speakers muted", "Unmute them to hear replies.")
-                return
+                return  # The answer is still written to its end, shown and remembered.
             self.player = audio.Player()
             self.work("played", self.player.run)
             self.levels, self.voice_start = [], now

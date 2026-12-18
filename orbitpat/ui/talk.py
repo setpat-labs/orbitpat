@@ -31,7 +31,10 @@ class Talk:
                 self.sample_start()
                 return
         if self.state in ("idle", "error", "done"):
-            self.record()
+            if self.converses():
+                self.toggle_auto()
+            else:
+                self.record()
 
     def record(self):
         self.turn += 1
@@ -183,10 +186,7 @@ class Talk:
     def playback(self):
         self.was_muted = self.muted()
         if self.was_muted:
-            if self.auto:
-                self.stop_auto("Speakers muted", "Unmute them to hear replies.")
-            else:
-                self.reply_ready()
+            self.reply_ready()
             return
         wav = self.wav
         self.levels, self.voice_start = audio.envelope(wav), time.monotonic()
@@ -195,3 +195,5 @@ class Talk:
 
     def reply_ready(self):
         self.show("done", self.speaker_name(), self.response)
+        if self.auto:
+            self.listen_soon()

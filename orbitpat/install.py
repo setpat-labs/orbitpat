@@ -22,6 +22,8 @@ from . import APP_NAME, APP_SLUG, config, sandbox
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "components.toml"
 REQUIREMENTS = ROOT / "requirements-speech.txt"
+ICONS = Path(__file__).resolve().parent / "icons"
+ICON_SIZES = (48, 256)  # PNG copies, for the window and for desktops that cannot draw the SVG
 MARKER = f"# Created by the {APP_NAME} installer"
 SYSTEM_PROGRAMS = {
     "bwrap": "bubblewrap",
@@ -212,23 +214,62 @@ def import_models(settings):
             print(f"Colibri cannot read {model.name}. {APP_NAME} will use llama.cpp for it.")
 
 
-def write_launcher():
+def launcher_paths():
+    data_home = config.default_data_dir().parent
     command = Path.home() / ".local/bin" / APP_SLUG
-    if command.exists() and MARKER not in command.read_text(errors="replace"):
+    entry = data_home / "applications" / f"{APP_SLUG}.desktop"
+    return command, entry, data_home / "icons/hicolor"
+
+
+def icon_files(theme):
+    """Each icon in this folder, and its place in the user's icon folder."""
+    yield ICONS / f"{APP_SLUG}.svg", theme / "scalable/apps" / f"{APP_SLUG}.svg"
+    for size in ICON_SIZES:
+        yield ICONS / f"{APP_SLUG}-{size}.png", theme / f"{size}x{size}/apps" / f"{APP_SLUG}.png"
+
+
+def made_here(path):
+    return MARKER in path.read_text(errors="replace")
+
+
+def write_launcher():
+    command, entry, theme = launcher_paths()
+    if command.exists() and not made_here(command):
         raise InstallError(f"{command} exists and was not made by this installer. Nothing was changed.")
     command.parent.mkdir(parents=True, exist_ok=True)
     command.write_text(
         f'#!/bin/sh\n{MARKER}\nPYTHONPATH={shlex.quote(str(ROOT))} exec /usr/bin/python3 -m orbitpat "$@"\n'
     )
     command.chmod(0o755)
-    data_home = config.default_data_dir().parent
-    entry = data_home / "applications" / f"{APP_SLUG}.desktop"
+    for source, icon in icon_files(theme):
+        icon.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, icon)
+    os.utime(theme)  # The desktop looks at this date to notice a new icon.
     entry.parent.mkdir(parents=True, exist_ok=True)
+    # The window's class is the app's name, so the task bar finds this entry and its icon.
     entry.write_text(
         f"[Desktop Entry]\n{MARKER}\nType=Application\nName={APP_NAME}\n"
-        f'Comment=Offline voice assistant\nExec="{command}"\nCategories=Utility;\nTerminal=false\n'
+        f'Comment=Offline voice assistant\nExec="{command}"\nIcon={APP_SLUG}\nStartupWMClass={APP_NAME}\n'
+        "Categories=Utility;\nTerminal=false\n"
     )
     print(f"\nInstalled. Start it with: {command}")
+
+
+def remove_launcher():
+    """Takes away what write_launcher() made. Models, settings and notes stay."""
+    command, entry, theme = launcher_paths()
+    for path in (command, entry):
+        if path.exists() and not made_here(path):
+            print(f"Kept {path}, which was not made by this installer.")
+        else:
+            path.unlink(missing_ok=True)
+    for _, icon in icon_files(theme):
+        icon.unlink(missing_ok=True)
+    if theme.is_dir():
+        os.utime(theme)
+    print(f"Removed what the installer added: the {APP_SLUG} command, the menu entry and the icon.")
+    print(f"Your models are still in {config.default_data_dir()}.")
+    print(f"Your settings are still in {config.default_config_file().parent}.")
 
 
 def select(components, only, extra, skip):
@@ -296,8 +337,12 @@ def main(arguments=None):
     parser.add_argument("--with", action="append", default=[], metavar="ID", dest="extra", help="add an optional one")
     parser.add_argument("--no-launcher", action="store_true", help="add no command and no menu entry")
     parser.add_argument("--skip", action="append", default=[], metavar="ID", help="leave this component out")
+    parser.add_argument("--uninstall", action="store_true", help="remove the command, the menu entry and the icon")
     options = parser.parse_args(arguments)
     try:
+        if options.uninstall:
+            remove_launcher()
+            return 0
         components = load_manifest()
         if options.list:
             for component in components:

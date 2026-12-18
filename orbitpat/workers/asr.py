@@ -5,27 +5,45 @@ line, {"answer": ...}: the recognised English text, or nothing when nobody spoke
 """
 
 import base64
+import itertools
 import json
 import re
 import sys
 
 # Seconds of silence put before the samples. Whisper often misses a first word that starts at once.
 LEAD = 0.3
+LOOP = 4  # One word this often in a row is taken for a loop: Whisper sometimes repeats instead of listening.
+
+
+def _runs(text):
+    """The words of `text` as they stand, grouped while the same word repeats."""
+    same = lambda word: re.sub("[^a-z']", "", word.lower()) or word  # noqa: E731
+    return [list(run) for _, run in itertools.groupby(text.split(), same)]
 
 
 def runaway(text):
-    """True when one word comes four times in a row: Whisper sometimes loops instead of listening."""
-    words = re.sub(r"[^a-z' ]", "", text.lower()).split()
-    return any(len(set(words[i : i + 4])) == 1 for i in range(len(words) - 3))
+    """True when one word comes four times in a row."""
+    return any(len(run) >= LOOP for run in _runs(text))
+
+
+def settle(text):
+    """`text` with every loop cut to three of its word. Whoever said "stop" many times still said it."""
+    return " ".join(word for run in _runs(text) for word in (run if len(run) < LOOP else [*run[:2], run[-1]]))
 
 
 def careful(recognise):
-    """The text of recognise(lead). A loop is tried again without the silence, then given up."""
-    for lead in (LEAD, 0):
-        text = recognise(lead)
-        if not runaway(text):
-            return text
-    return ""
+    """The text of recognise(lead): with silence in front, and for a loop once more without it.
+
+    Whisper also makes a loop of words that really were repeated, so a loop is never thrown away.
+    If both tries loop, or the second hears nothing, the one that kept more words is returned, settled.
+    """
+    first = recognise(LEAD)
+    if not runaway(first):
+        return first
+    second = recognise(0)
+    if second and not runaway(second):
+        return second
+    return max(settle(first), settle(second), key=lambda text: len(text.split()))
 
 
 def serve(hear, requests, reply):

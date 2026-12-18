@@ -6,9 +6,8 @@ from ..scene import BASE, corners, fit, label, roundbox
 
 RESTING = ("idle", "review", "done", "error")
 MIC_SECONDS = 12
-AUTO_TURN_SECONDS = 20
-AUTO_SESSION_SECONDS = 300
-MAX_QUESTION = 250
+TURN_SECONDS = 25  # The longest turn of a conversation. The recogniser takes 30 seconds at most.
+MAX_QUESTION = 500  # Characters: what fits in that time.
 STEP = 70  # how far the conversation scrolls at once
 
 
