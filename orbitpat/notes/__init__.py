@@ -7,7 +7,6 @@ models never see the vault, only the snippets that end up in a question.
 
 import json
 import os
-import re
 import select
 import subprocess as sp
 import threading
@@ -15,31 +14,18 @@ import time
 from pathlib import Path
 
 from .. import processes, safety, sandbox
+from ..asking import for_a_note
 from ..config import default_vault
 from ..context import Snippet
 from . import facts
 
 FOLDER = "Orbitpat"
 WORKER = Path(__file__).resolve().with_name("worker.py")
-SAVE = re.compile(
-    r"(?:(?:please|hey|okay|ok|can you|could you)[, ]+)*"
-    r"(?:remember|note(?: down)?|write down|(?:make|take|add|save|write)(?: me)? a note)\b"
-    r"(?P<that>[:,]? that\b)?(?: to\b)?[:,.]?\s+(?P<text>.+)",
-    re.IGNORECASE | re.DOTALL,
-)
-QUESTION = re.compile(r"(?:what|when|where|who|whose|why|how|which|if|whether|me)\b", re.IGNORECASE)
 
 
 def note_in(words):
     """The text to save when the words ask for a note, otherwise an empty string."""
-    match = SAVE.fullmatch(" ".join(words.split()))
-    if not match or safety.urgent(words):  # "Remember that I took thirty pills" needs help and no note.
-        return ""
-    text = match["text"]
-    # "Remember my name?" asks something. "Can you remember that I am Ana?" does not.
-    if not match["that"] and (text.endswith("?") or QUESTION.match(text)):
-        return ""
-    return text.rstrip("?") if match["that"] else text
+    return "" if safety.urgent(words) else for_a_note(words)  # "Remember that I took thirty pills" needs help.
 
 
 class Notes:
