@@ -121,7 +121,7 @@ class FollowUpTest(unittest.TestCase):
 
 
 class PathsTest(unittest.TestCase):
-    """No model, no search, no process: in every tab."""
+    """No model, no search, no process: in a conversation and for one question."""
 
     WORDS = "My daughter took ten paracetamol."
 

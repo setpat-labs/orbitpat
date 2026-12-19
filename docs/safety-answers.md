@@ -2,7 +2,7 @@
 
 **No medical professional has checked these answers.** They are short forms of official advice, written by Claude, an AI model. Orbit is no medical device and no replacement for calling for help.
 
-A small language model can name a deadly dose, or say that all is well. So when somebody tells Orbit of an emergency, or asks how much medicine to take, no model is asked. Orbit gives one of the answers below, in every tab and with every model, at once and without looking anything up.
+A small language model can name a deadly dose, or say that all is well. So when somebody tells Orbit of an emergency, or asks how much medicine to take, no model is asked. Orbit gives one of the answers below, in a conversation, for one question, and with every model, at once and without looking anything up.
 
 - Orbit has no internet and no phone. Each answer says that you have to call yourself.
 - No answer names a dose, for anybody.
