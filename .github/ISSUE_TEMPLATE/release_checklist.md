@@ -20,13 +20,13 @@ The commands and the expected results are in [RELEASING.md](https://github.com/s
 - [ ] Installed into its own folder with `./install.sh --no-launcher`; `--version` shows the new version
 - [ ] Each licence was shown, and nothing was downloaded before `yes`
 - [ ] `--check` and `--check-hermes` passed
-- [ ] The **Menu** shows "Hears with: Parakeet"
-- [ ] A short press of the main button in the Quick tab does not start a conversation
+- [ ] **Settings** shows "Hears with: Parakeet"
+- [ ] With **One question, one answer** on Quick, a short press of the main button does not start a conversation
 - [ ] Quick, Everyday and Deep each answered aloud
 - [ ] Hermes remembered the name in a two-turn question
-- [ ] Start conversation answered a question from the live microphone, then listened again without hearing itself
+- [ ] **Start talking** answered a question from the live microphone, then listened again without hearing itself
 - [ ] "Stop listening" ended the conversation, and "How do I stop a nosebleed?" did not
-- [ ] Nothing was left running after Exit
+- [ ] Nothing was left running after the window was closed
 - [ ] The test copy is uninstalled
 
 | | Result |
