@@ -2,7 +2,7 @@
 
 import datetime
 
-from . import processes, reckon, sandbox
+from . import processes, reckon, safety, sandbox
 from .router import TIERS
 from .speech import WORKERS
 from .warm import WarmModel
@@ -40,7 +40,7 @@ class Hermes(WarmModel):
         return processes.low_priority(cmd + worker)
 
     def reply(self, words, history, tier, on_part=None):
-        known = reckon.answer(words)
+        known = safety.answer(words, history) or reckon.answer(words)
         if known:
             if on_part:
                 on_part(known)

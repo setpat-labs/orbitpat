@@ -83,6 +83,8 @@ def numerals(words):
                 done.append(str(int(number)) if number.denominator == 1 else str(float(number)))
             elif word == "hundred":
                 part *= 100
+            elif total and not part:
+                total *= SCALES[word]  # "Ten million million".
             else:
                 total, part = total + part * SCALES[word], 0
         elif (
@@ -110,10 +112,15 @@ def plain(words):
 
 
 def said(number, digits=2):
-    """(the number as it is spoken, whether it was rounded)"""
-    short = round(Fraction(number), digits)
-    if not short and number:
-        return f"{float(number):.2g}", True
+    """(the number as it is spoken, whether it was rounded). What nobody can listen to raises ValueError."""
+    number = Fraction(number)
+    if number and not Fraction(1, 1000) <= abs(number) < 10**15:
+        raise ValueError("too small or too large to say")
+    if (number * 10**4).denominator == 1:
+        digits = 4  # 1 divided by 8 is 0.125, and not "about 0.12".
+    elif abs(number) < Fraction(1, 10):
+        digits = max(digits, 4)
+    short = round(number, digits)
     text = f"{int(short):,}" if short.denominator == 1 else f"{float(short):,.{digits}f}".rstrip("0")
     return text, short != number
 
@@ -177,7 +184,8 @@ class Sum:
 SIGNS = (
     (r"\b(?:plus|added to)\b", "+"), (r"\b(?:minus|take away)\b", "-"), (r"×|\b(?:times|multiplied by|x)\b", "*"),
     (r"÷|\bdivided by\b", "/"), (r"\b(?:to the power of|raised to)\b", "^"), (r"\bsquared\b", "^2"),
-    (r"\bcubed\b", "^3"), (rf"\b({NUMBER}) percent of\b", r"(\1/100)*"), (r"\bhalf of\b", "0.5*"),
+    (r"\bcubed\b", "^3"), (rf"\b({NUMBER}) percent of ({NUMBER})\b", r"(\1/100*\2)"),
+    (rf"\bhalf of ({NUMBER})\b", r"(0.5*\1)"),
 )  # fmt: skip
 
 
@@ -226,8 +234,10 @@ def a_price(s):
     split = re.fullmatch(split, s)
     if split and int(split[3]):
         return f"Each pays {money(Fraction(split[1]) / int(split[3]), split[2])}."
-    off = rf".{{2,40}} (?:costs?|is|for) ({NUMBER}) {MONEY},? (?:and (?:is |it is |it's )?|with |but |at )?"
-    off += rf"({NUMBER}) percent (?:off|discount)\b.{{0,40}}"
+    # "80 dollars with 20 percent off" may already be the lower price, and "what do I save?" asks something else.
+    off = rf"[^\d]{{2,40}} costs? ({NUMBER}) {MONEY},? (?:and|but)(?: is| it is| it's| there is| i get)? "
+    off += rf"({NUMBER}) percent (?:off|discount)[.,?]* (?:so )?(?:(?:what|how much) (?:do|will|would|must) (?:i|we) "
+    off += r"(?:have to )?pay|what is the (?:new|final|sale|reduced) price|how much is it(?: now| then)?)"
     off = re.fullmatch(off, s)
     if off:
         return f"You pay {money(Fraction(off[1]) * (100 - Fraction(off[3])) / 100, off[2])}."
@@ -266,8 +276,10 @@ def spoken_date(day, year=False):
     return f"{day:%A}, {day.day} {day:%B}" + (f" {day.year}" if year else "")
 
 
-def a_day(text, today):
-    """The date that the words name: a holiday, a weekday or "April 10th". Without a year, the next one."""
+def a_day(text, today, past=False):
+    """The date that the words name: a holiday, a weekday or "April 10th". Without a year, the next or last one."""
+    if re.fullmatch(rf"next (?:{'|'.join(DAYS)})", text):
+        return None  # Some mean the first one, others the one a week later.
     text = re.sub(r"^(?:next |this )", "", text)
     if text in ("today", "now", "tomorrow", "yesterday"):
         return today + datetime.timedelta({"tomorrow": 1, "yesterday": -1}.get(text, 0))
@@ -278,8 +290,12 @@ def a_day(text, today):
         return None
     month, day = NAMED.get(text) or (MONTHS.index(found[2] or found[3]) + 1, int(found[1] or found[4]))
     if found and found[5]:
+        if int(found[5]) < 1583:
+            raise ValueError("another calendar")
         return datetime.date(int(found[5]), month, day)
     day = datetime.date(today.year, month, day)
+    if past:
+        return day if day <= today else day.replace(year=today.year - 1)
     return day if day >= today else day.replace(year=today.year + 1)
 
 
@@ -293,19 +309,24 @@ def a_date(s, today):
         s,
     ):
         return f"It is {today:%A}."
+    # A whole question only. "What day?" goes on about something that was said before.
     asked = re.fullmatch(
-        r"what(?: is)?(?: the| is)? (?:date|day)(?: is)?(?: it)?(?: is)?(?: (today|tomorrow|yesterday))?", s
+        r"what (?:is the (?:date|day)|(?:date|day) is it)(?: (today|tomorrow|yesterday))?|"
+        r"what (?:date|day) (?:is|was) (today|tomorrow|yesterday)|what (?:is|was) (today|tomorrow|yesterday)'s date",
+        s,
     )
     if asked:
-        day = a_day(asked[1] or "today", today)
-        return f"{(asked[1] or 'today').capitalize()} {'was' if day < today else 'is'} {spoken_date(day)}."
+        name = asked[1] or asked[2] or asked[3] or "today"
+        day = a_day(name, today)
+        return f"{name.capitalize()} {'was' if day < today else 'is'} {spoken_date(day)}."
     if re.fullmatch(r"(?:what|which) (?:year is (?:it|this)|is the year)(?: now)?", s):
         return f"It is {today.year}."
     later = re.fullmatch(
         r"(?:what|which) (?:day|date|weekday)(?: of the week)? (?:is it|will it be|is) in (\d+) (day|week)s?", s
     )
     if later and int(later[1]) < 10**5:
-        return f"That is {spoken_date(today + datetime.timedelta(int(later[1]) * (7 if later[2] == 'week' else 1)))}."
+        day = today + datetime.timedelta(int(later[1]) * (7 if later[2] == "week" else 1))
+        return f"That is {spoken_date(day, day.year != today.year)}."
     until = re.fullmatch(
         r"how (?:many (days|weeks)|(long)) (?:is it |are there |are left |is there |left |to go )?"
         r"(?:until|till|to|before) (.+)",
@@ -330,10 +351,10 @@ def a_date(s, today):
         last = a_day(last[0], first)
         return f"It is {count((last - first).days, 'day')}." if last >= first else None
     weekday = re.fullmatch(
-        r"(?:what|which) (?:day|weekday)(?: of the week)? (?:is|was|will be)(?: it on)? (.+?)(?: on)?", s
+        r"(?:what|which) (?:day|weekday)(?: of the week)? (is|was|will be)(?: it on)? (.+?)(?: on)?", s
     )
-    if weekday and (re.fullmatch(DATE, weekday[1]) or weekday[1] in NAMED):
-        day = a_day(weekday[1], today)
+    if weekday and (re.fullmatch(DATE, weekday[2]) or weekday[2] in NAMED):
+        day = a_day(weekday[2], today, past=weekday[1] == "was")
         year = day.year != today.year
         return f"{day.day} {day:%B}{f' {day.year}' if year else ''} {'was' if day < today else 'is'} a {day:%A}."
     return None
@@ -348,6 +369,15 @@ def minutes_of(match):
     late = half == "p" or part in ("afternoon", "evening") or night and 6 <= hour < 12
     early = half == "a" or part == "morning" or night and hour == 12
     return ((hour % 12 + 12) if late and hour <= 12 else hour % 12 if early else hour) * 60 + minute
+
+
+def clear(*clocks):
+    """Whether these times can be read in only one way: "from 9 to 5" can not."""
+    halves = [bool(half or part or night) for _, _, half, part, night in clocks]
+    whole_day = [int(hour) > 12 or int(hour) == 0 for hour, *_ in clocks]
+    return (
+        all(half or whole for half, whole in zip(halves, whole_day, strict=True)) or any(whole_day) and not any(halves)
+    )
 
 
 def span_of(match):
@@ -377,11 +407,13 @@ def a_time(s, now):
         end = (minutes_of(clock) + span_of(span) * (-1 if after and groups[5] == "before" else 1)) % 1440
         if half:
             return f"That is {(end // 60 - 1) % 12 + 1}:{end % 60:02} {'p.m.' if end >= 720 else 'a.m.'}"
+        if not clear(clock):  # Morning or evening: the answer is the same.
+            return f"That is {(end // 60 - 1) % 12 + 1}" + (f":{end % 60:02}." if end % 60 else " o'clock.")
         return f"That is {end // 60}:{end % 60:02}."
     long = rf"how (?:long|many hours)(?: is it| are there| is| are)? (?:from|between) {CLOCK} "
     long += rf"(?:until|till|to|and) {CLOCK}"
     long = re.fullmatch(long, s)
-    if long:
+    if long and clear(long.groups()[:5], long.groups()[5:]):
         first, last = minutes_of(long.groups()[:5]), minutes_of(long.groups()[5:])
         hours, minutes = divmod((last - first) % 1440, 60)
         parts = [count(hours, "hour")] * bool(hours) + [count(minutes, "minute")] * bool(minutes)

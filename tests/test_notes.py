@@ -89,6 +89,16 @@ class IndexTest(VaultFixture):
         self.assertEqual(self.titles(index, "Who wrote the opera about Egypt with elephants?"), [])
         self.assertEqual(self.titles(index, 'What is "the" AND * ( NEAR?'), [])
 
+    def test_what_a_note_is_called_does_not_hide_it(self):
+        self.write("Pancakes.md", "Two eggs, 250 g of flour.\n")
+        self.write("Lisbon.md", "We stay near the river.\n")
+        index = self.open()
+        self.assertEqual(self.titles(index, "Read me my pancake recipe."), ["Pancakes"])
+        self.assertEqual(self.titles(index, "Read me my lasagne recipe."), [])
+        self.assertEqual(self.titles(index, "Show me the recipe list."), [])
+        self.write("Cake.md", "A recipe for chocolate cake.\n")
+        self.assertEqual(self.titles(index, "Which recipe do I have?"), ["Cake"], "a word that a note has counts")
+
     def test_follows_changes(self):
         note = self.write("Car.md", "The car is parked on level three.")
         index = self.open()
