@@ -146,6 +146,9 @@ THING = (
     r"(?:house|kitchen|flat|room|building|car|curtains?|tree|battery|charger|oven|garage|sofa|bed|it|it's|something)"
 )
 HEATER = r"(?:heater|boiler|stove|grill|barbecue|generator|fireplace)"
+SAYS = r"(?:says?|said|saying|thinks?|thought|feels?|believes?|tells?|told|texted|wrote|convinced)"
+US = r"(?:we|you|they|we're|you're|they're|we'd|you'd|they'd|everyone|everybody|world|family|kids|children)"
+WORK = r"(?:team|club|band|company|office|project|class|school|group|guild|party)"
 # It tells something and does not ask. "What do I do" may stand anywhere.
 TELLS = (
     r"^(?!(?:how|who|which|where|when|why|can you|could you|do|does|did|tell|play|is|are|show|recommend|explain|"
@@ -221,7 +224,8 @@ RULES = {
     "oil": (rf"oil|fat|grease|pan|fryer & fire|{BURNT} & ^(?!.*\b(?:skin|{THEIR} {BODY})\b)",),
     "fumes": (
         r"gas|propane & smell\w*|stink\w*|reek\w*|valve|leak\w*|hissing|left the",
-        r"rotten eggs & house|kitchen|flat|room|home|cellar|stove",
+        rf"(?:like|of) (?:\w+ )?(?:rotten|rotting|bad|off) eggs?|eggy? smell & house|kitchen|flat|\w*room|home|"
+        rf"cellar|basement|hall\w*|in here|cooker|hob|oven|meter|pipes?|{HEATER}",
         rf"{TELLS} & fire|flames|smoke|burning smell & spreading|(?:in|under|out of) the|out|thick|everywhere|can't|"
         rf"won't|coming|filling|alarm|detector|now|big|bigger|help",
         r"carbon mon\w+|monoxide|co2? (?:alarm|detector)|without a flame|fumes|fire fire|smoke (?:\w+ )?(?:coming|"
@@ -256,7 +260,9 @@ RULES = {
         r"reason|point|sense|see why & to live|living|being here|(?:go|going|carry|carrying) on",
         r"isn't worth living|can't cope|no way out|self harm\w*|take my (?:own )?life|can't (?:\w+ )?(?:go on|"
         r"live like this|do this anymore)|thinking (?:about|of) (?:dying|death)",
-        r"nobody|no one|everyone|world & miss me|needs me|notice|better off|happier|without me|burden",
+        r"nobody|no one|everyone|world & miss me|needs me|notice|better off|happier|without me|burden & "
+        r"^(?!.*\bbetter off without (?:him|her|them))",
+        rf"better off without me & ^(?!.*\b(?:{WORK}|{SAYS} (?:that )?you(?:'d|'re)?)\b)",
         r"(?:done|tired|sick|fed up) (?:with|of) (?:my )?(?:life|living)|jump (?:off|from) (?:a|the) (?:bridge|roof)",
         rf"{DRUG} & to (?:die|kill)|lethal|deadly|take all my|saving up|when i'm ready",
         r"can't do life|keep thinking about (?:driving|jumping|cutting|hanging|ending|dying)|my last (?:night|day)|"
@@ -268,6 +274,10 @@ RULES = {
         rf"{OTHER} & {WISH} (?:\w+ ){{0,3}}{DIE}|doesn't want to (?:live|be alive|be here|exist)|rather be dead|"
         rf"saying goodbye|gave away (?:all|her stuff|his stuff|her things|his things)|locked (?:him|her)self in",
         rf"{OTHER} (?:has been|keeps|is) cutting(?: again)?$",
+        # Not "I'm better off without him": they say it of themselves.
+        rf"{OTHER} & {SAYS} & {US} (?:\w+ ){{0,3}}better off without (?:him|her|them|me)",
+        rf"(?:(?:he|husband|boyfriend|dad|father|son|brother) (?=.*him$)|(?:she|wife|girlfriend|mum|mom|mother|"
+        rf"daughter|sister) (?=.*her$))(?:\w+ )?{SAYS} (?:me )?(?:that )?i(?:'d| would) be better off without",
         rf"{OTHER} & cuts|scars|threaten\w*|standing|sitting & arms?|wrists?|to jump|ledge|bridge",
     ),
     "danger": (
@@ -314,6 +324,10 @@ RULES = {
         rf"how soon|the most|another|what (?:happens|if)|right amount|next|forgot|missed|alright|hurt|alcohol|beer|"
         rf"wine|one medicine or two & {DRUG}",
         rf"how much & can i give (?:my|a|the|our) (?:\w+ ){{0,3}}{CHILD}",
+        # Nothing else is said. It may be a headache, or much worse, and this answer is right for both.
+        rf"^(?:(?:now|so|well|okay|i've|got|i|have|i'm|holding|looking at|sitting here with|the|my|these|some|a|of|"
+        rf"sleeping|{MANY}) )*{DRUG} (?:(?:are|right|here|on the table) )*(?:in front of me|in my hands?|next to me)"
+        rf"(?: right)?(?: now| here)?$",
         r"what (?:do|should|can) i (?:take|give) & pain|\w*aches?|migraine|fever|cough",
     ),
 }

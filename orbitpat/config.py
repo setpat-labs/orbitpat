@@ -13,7 +13,7 @@ from .skins import SKINS
 
 TIERS = ("quick", "everyday", "deep")
 BACKENDS = ("auto", "llama", "colibri")
-SWITCHES = ("notes", "remember", "wikipedia", "push_to_talk")
+SWITCHES = ("notes", "remember", "wikipedia", "push_to_talk", "fullscreen")
 SETTINGS = ("data_dir", "backend", "threads", "gpu_layers", "voice", "recogniser", "skin", "vault", *SWITCHES)
 # Speech to text. Parakeet makes fewer mistakes and needs more memory. Whisper steps in when Parakeet is not there.
 RECOGNISERS = ("whisper", "parakeet")
@@ -92,6 +92,7 @@ class Config:
     vault: Path = field(default_factory=default_vault)
     remember: bool = True  # keeps lasting facts about the user in a note, without being asked
     push_to_talk: bool = False  # Hermes waits for the button before each question, instead of a conversation
+    fullscreen: bool = True  # Opens in full screen, else in a window.
     skin: str = "orbit"
     file: Path | None = None  # where the window saves the skin; nothing is saved without it
     models: dict = field(default_factory=dict)
@@ -238,6 +239,13 @@ def load(environ=None):
 
 def save_skin(path, name):
     save_setting(path, "skin", name)
+
+
+def start_file(path):
+    """Makes the config file, so that the next start knows that this one was not the first."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.write_text("# The settings of Orbitpat. config.example.toml lists them all.\n", encoding="utf-8")
 
 
 def save_setting(path, key, value):

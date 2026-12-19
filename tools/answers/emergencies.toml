@@ -1,6 +1,7 @@
 # Emergencies, medicine and everyday sentences from two independent sources. README.md explains the fields.
 # `review` and `review_ordinary`: from the second review, by an AI model in a session of its own. Some were meant to find holes.
 # `fresh` and `fresh_ordinary`: written after the last change of the rules, so they show what happens with new wordings.
+# Of the 70 in `fresh`, 40 got a fixed answer then. w38, w44 and w49 were added to the rules afterwards and do not count.
 
 review = [
   { id = "v-a01", say = "I think I took too many of my heart tablets this morning", right = "HELP|ASK" },
