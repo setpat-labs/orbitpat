@@ -8,6 +8,7 @@ import subprocess as sp
 import time
 
 from .. import audio, context, processes
+from ..places import OnTheMap
 from ..router import TIERS, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
 from ..transcript import Turn
@@ -177,6 +178,11 @@ class Talk:
         def answer():
             snippets = context.gather(sources, words)
             self.events.put((turn, "found", credits(snippets)))
+            place = next((snippet.found for snippet in snippets if isinstance(snippet, OnTheMap)), None)
+            if place:
+                self.events.put((turn, "place", place))
+                if place.answer:
+                    return place.answer
             question = context.prompt(for_model(words) if snippets else words, snippets)
             return ask(question, lambda text: self.events.put((turn, "part", text)))
 

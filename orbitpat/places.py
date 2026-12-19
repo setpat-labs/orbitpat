@@ -14,10 +14,13 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from . import processes
+from .chart import World
+from .context import Snippet
 
 EARTH = 6371.0088  # Its mean radius in kilometres.
 MILE = 1.609344
 TWICE = 50  # Kilometres. Two entries with one name that are closer than this are the same town.
+GEONAMES, BOTH = "map (GeoNames CC BY 4.0)", "map (GeoNames CC BY 4.0, Natural Earth)"
 CLEAR, FAMOUS = 5, 20  # So many times larger than the next one: then the largest is meant, or need not be explained.
 
 START = r"(?:(?:ok|okay|so|and|well|hey|hi|please|orbit)[, ]+)*(?:(?:can|could|would) you (?:please )?)?"
@@ -81,7 +84,18 @@ class Found:
     places: tuple  # What the question is about. Of several places with one name the two largest.
     facts: str = ""  # What the model has to know, so that its words fit the map.
     answer: str = ""  # The whole answer, when code can give it.
-    kilometres: float = 0.0
+    line: str = ""  # What stands at the line between two places: "500 km, straight line".
+
+
+@dataclass(frozen=True)
+class OnTheMap(Snippet):
+    """Goes to the model like a note or an article, and brings the map along."""
+
+    found: Found
+
+    @property
+    def label(self):
+        return "Map"
 
 
 def distance(a, b):
@@ -116,7 +130,7 @@ def clear(towns, times=CLEAR):
 class Atlas:
     def __init__(self, config):
         self.file, self.lock, self.loaded = config.map_file, threading.Lock(), False
-        self.shapes, self.towns = {}, {}
+        self.shapes, self.towns, self.shaped = {}, {}, None
         self.countries, self.areas, self.codes, self.regions = {}, {}, {}, defaultdict(set)
 
     def load(self):
@@ -151,6 +165,12 @@ class Atlas:
         areas = {fold(name): Place("area", name, number=i) for i, (name, _) in enumerate(shapes["areas"]) if name}
         self.towns, self.regions, self.codes = towns, {fold(r): c for r, c in regions.items() if r}, codes
         self.countries, self.areas, self.shapes = countries, areas, shapes
+
+    def world(self):
+        """The shapes, ready for drawing. This takes a moment, so it waits for the first map."""
+        with self.lock:
+            self.shaped = self.shaped or World(self.shapes)
+            return self.shaped
 
     # Names
 
@@ -187,6 +207,15 @@ class Atlas:
 
     # Questions
 
+    def look_up(self, words, more):
+        """Snippets for a question, together with those that `more` finds. Code answers some questions alone."""
+        found = self.find(words)
+        if found and found.answer:
+            return [OnTheMap(BOTH, "", found.answer, found)]
+        others = more(words)
+        # With Wikipedia there is only room for the credit that the licence asks for.
+        return [*others, OnTheMap(GEONAMES if others else BOTH, "", found.facts, found)] if found else others
+
     def find(self, words):
         """Found, or None when the question is not clearly about a place on the map."""
         where, show, far = match(WHERE, words), match((SHOW,), words), match(FAR, words)
@@ -197,7 +226,11 @@ class Atlas:
         places, doubt = self.named((show or where)["a"])
         if not places or doubt == "!" or doubt and not show and not re.search(MAP, words, re.IGNORECASE):
             return None
-        return Found(tuple(places[:2]), self._facts(places))
+        facts, shown = self._facts(places), tuple(places[:2])
+        if all(place.country for place in shown):
+            return Found(shown, facts)
+        # A model, or an article, would name a country for it.
+        return Found(shown, facts, f"{facts} The map shows where {'they are' if len(shown) > 1 else 'it is'}.")
 
     def _facts(self, places):
         first = places[0]
@@ -209,7 +242,7 @@ class Atlas:
             facts += [f"This is the country, not the region {first.name} in {other}."] * bool(other)
             return " ".join(facts)
         if len(places) == 1:
-            return f"{first.name} is {first.where}." if first.country != first.name else ""
+            return f"{first.name} is {first.where}." if first.country != first.name else f"{first.name} is on the map."
         return (
             f"There are several places called {first.name}. The largest is {first.where}. "
             f"Another one is {places[1].where}."
@@ -232,7 +265,8 @@ class Atlas:
         number = rounded(kilometres / MILE if miles else kilometres)
         one, two = (p.name if clear(all_, FAMOUS) else p.full_name for p, all_ in ((first, a), (second, b)))
         answer = f"{one} is about {number} {'miles' if miles else 'kilometres'} from {two} in a straight line."
-        return Found((first, second), answer=f"{answer} Any real route is longer.", kilometres=kilometres)
+        line = f"{number} {'miles' if miles else 'km'}, straight line"
+        return Found((first, second), answer=f"{answer} Any real route is longer.", line=line)
 
     @staticmethod
     def _meant(places, others):
