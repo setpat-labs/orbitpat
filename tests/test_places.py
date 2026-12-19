@@ -204,13 +204,13 @@ class PlacesTest(unittest.TestCase):
 
     def test_no_distance_if_too_many_places_may_be_meant(self):
         found = self.atlas.find("How far is Springfield from Paris?")
-        places = "Springfield in Missouri and Springfield in Massachusetts"
+        places = "Springfield in Massachusetts and Springfield in Missouri"
         self.assertEqual(
             found.answer,
             f"There are several places called Springfield, such as {places}. "
             "Please ask again with the country or the region.",
         )
-        self.assertEqual([place.region for place in found.places], ["Missouri", "Massachusetts"])
+        self.assertEqual([place.region for place in found.places], ["Massachusetts", "Missouri"])
         self.assertTrue(self.answer("How far is Springfield, Illinois from Paris?").startswith("Springfield in Ill"))
 
     def test_without_a_whole_file_nothing_is_found(self):

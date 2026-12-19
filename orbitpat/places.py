@@ -216,7 +216,8 @@ class Atlas:
         if not pairs:
             return None
         if len(pairs) > 2:
-            towns = a if len({first for first, _ in pairs}) > 1 else b
+            firsts, seconds = (list(dict.fromkeys(places)) for places in zip(*pairs, strict=True))
+            towns = firsts if len(firsts) > 1 else seconds
             one, two = (self._full_name(town, towns) for town in towns[:2])
             answer = f"There are several places called {towns[0].name}, such as {one} and {two}."
             return Found(tuple(towns[:2]), answer=f"{answer} Please ask again with the country or the region.")
@@ -262,4 +263,4 @@ class Atlas:
         for pair in pairs:
             if pair not in found and 5 * people(pair) >= people(largest) and SIMILAR * weight(pair) >= weight(best):
                 found.append(pair)
-        return found
+        return found if len(found) < 3 else sorted(found, key=weight, reverse=True)
