@@ -19,7 +19,7 @@ from pathlib import Path
 from orbitpat.places import fold
 
 NATURAL_EARTH = "https://naciscdn.org/naturalearth/50m"
-GEONAMES = "https://download.geonames.org/export/dump"
+RELEASE = "https://github.com/setpat-labs/orbitpat/releases/download/map-data-1"
 SOURCES = {
     "ne_50m_admin_0_countries.zip": (
         f"{NATURAL_EARTH}/cultural",
@@ -37,8 +37,8 @@ SOURCES = {
         f"{NATURAL_EARTH}/physical",
         "f28d42c286d96b57a17aac2cbeb432f8c65532c20063495711fbc64e24666df3",
     ),
-    "cities15000.zip": (GEONAMES, "86ba3b72f67ca54debfae3c7a097da5759c7c411de2d7ef78d7e7372f0651032"),
-    "admin1CodesASCII.txt": (GEONAMES, "f8f097f17c62ce2d751a235be3cae5ca5d099c5794d8eab3afb0385f08f05813"),
+    "geonames-towns.txt": (RELEASE, "3d87fed89b143119f750d1288622f94570c7c7368890c34de5292f6f02aaa409"),
+    "admin1CodesASCII.txt": (RELEASE, "f8f097f17c62ce2d751a235be3cae5ca5d099c5794d8eab3afb0385f08f05813"),
 }
 NOTES = """\
 # Map data for Orbitpat (https://github.com/setpat-labs/orbitpat), version 1.
@@ -62,15 +62,46 @@ ENGLISH = {
     "Ulaanbaatar": 2028462, "Marrakech": 2542997, "Hull": 2645425, "Lucerne": 2659811, "Heraklion": 261745,
     "Pompeii": 3170335, "Macao": 1821274, "Antioch": 323779, "Brunswick": 2945024, "Smyrna": 311046,
     "Corinth": 259289, "Baroda": 1253573, "Cordova": 2519240, "Lerida": 3118514, "Gerona": 3121456,
+    "Naypyidaw": 6611854, "Katmandu": 1283240, "Berne": 2661552, "South Tarawa": 2110257, "Dacca": 1185241,
+    "Sri Jayawardenepura Kotte": 1238992, "Sukhumi": 611847, "Hargeisa": 57289, "Aarhus": 2624652, "Basra": 99532,
+    "Nizhny Novgorod": 520555, "Veliky Novgorod": 519336, "Rostov": 501175, "Quebec City": 6325494, "Mysore": 1262321,
+    "Mangalore": 1263780, "Cochin": 1273874, "Trivandrum": 1254163, "Darjeeling": 1273467, "Benares": 1253405,
+    "Chittagong": 1205733, "Zaporizhzhia": 687700, "Mykolaiv": 700569, "Vinnytsia": 689558, "Kryvyi Rih": 703845,
+    "Lvov": 702550, "Raqqa": 172955, "Hama": 170017, "Daraa": 170905, "Palmyra": 163808, "Dohuk": 96994,
+    "Gaza City": 281133, "Misrata": 2214846, "Patras": 255683, "Salonica": 734077, "St. Gallen": 2658822,
+    "Palma de Mallorca": 2512989, "Saragossa": 3104324, "Oporto": 2735943, "Ypres": 2795100, "Cracow": 3094802,
+    "Plzen": 3068160, "Port Elizabeth": 964420, "Penang": 1735106, "Pusan": 1838524, "Nara": 1855612,
+    "Cuzco": 3941584, "Londonderry": 2643736, "Gomel": 627907, "Grodno": 627904, "Vitebsk": 620127,
+    "Syracuse": 2523083, "Reggio": 2523630,
 }  # fmt: skip
+# The place that people mean by a name, although another one is larger, or a region or a far larger town is called so.
+MEANT = {
+    "Bethlehem": 284315, "Canterbury": 2653877, "Concepción": 3893894, "Copacabana": 3473664, "Heliopolis": 352262,
+    "Hollywood": 5357527, "Newcastle": 2641673, "Salamanca": 3111108, "San Sebastián": 3110044, "Santa Cruz": 3904906,
+}  # fmt: skip
+# Towns whose short name is not in GeoNames, or is missing there.
+SHORTER = {
+    "2510693": "Talavera", "2732773": "Viana", "2185018": "Palmerston", "3038350": "Aix", "3519537": "San Cristóbal",
+    "3493032": "San Pedro",
+}  # fmt: skip
+MOVED = {"2262912": (38.7992, -9.3883)}  # Sintra, which GeoNames has in the sea.
+FEWEST = 1000  # People. Capitals may have fewer. Anything else that small may be somebody's home.
 # Names that are only a note, an address or a formal title in GeoNames.
 REPAIRED = {
     "12492662": "Mianzhu", "6822137": "Misato", "1680116": "Valencia", "2661513": "Biel", "2849156": "Reichenbach",
     "2917788": "Greifswald", "2317397": "Bandundu", "3104499": "Vitoria", "3110044": "San Sebastián",
-    "3116503": "Mondragón", "3118228": "Llodio",
+    "3116503": "Mondragón", "3118228": "Llodio", "2476412": "El Hed", "293420": "Maalot Tarshīhā",
+    "6695465": "Koppana Agrahara", "7931312": "Maqin", "12492660": "Longling", "12492669": "Pingwu",
+    "13405906": "Luohu", "1620919": "Bang Bo", "13494094": "Chatuchak", "7160204": "Milford",
 }  # fmt: skip
-# Second entries for a place that has one already, such as Redford, and the old city of Victoria in Hong Kong.
-TWICE_THERE = {"7259466", "7160204", "1931681"}
+# The word for "town" or "district" in front of a name.
+FORMAL = re.compile(
+    r"^(?:gorod|thị xã|thị trấn|thành phố|huyện|nāḩiyat|mueang|amphoe|district of|city of) (?=.)", re.IGNORECASE
+)
+# Second entries for a place that has one already, some of them far away, and the old city of Victoria in Hong Kong.
+TWICE_THERE = {
+    "7259466", "7160204", "1931681", "1332083", "48918", "124878", "125206", "142496", "2241372", "2241954", "193627",
+}  # fmt: skip
 # Numbered or joined quarters of a city, such as "Sector 1", "Lyon 03" and "Makakilo / Kapolei / Honokai Hale".
 QUARTER = re.compile(r"\d|/|Circoiscrizione|kerület|Kreis")
 NUMBERED = {"6th of October City", "Mile 91"}
@@ -399,7 +430,9 @@ def contradiction(x, y, code, countries, unsettled):
 
 
 def title(f):
-    return REPAIRED.get(f[0], re.sub(r" ?\(.+\)", "", f[1]))
+    name = re.sub(r" ?\(.+\)", "", f[1])
+    short = FORMAL.sub("", unicodedata.normalize("NFC", name))
+    return REPAIRED.get(f[0], short[0].upper() + short[1:] if FORMAL.match(name) else name)
 
 
 def names_of(f, english):
@@ -410,15 +443,13 @@ def names_of(f, english):
     keys = {fold(shown), *(fold(part) for part in re.split(" ?/ ?", name))}
     if number not in REPAIRED:
         keys.add(fold(ascii_name))
-    if (short := SHORT.fullmatch(shown)) and not english and int(f[14]) >= LARGE:
-        keys.add(fold(short[1]))
     return dict.fromkeys(keys, shown) | {fold(known): known for known in english}
 
 
 def short_names(f):
     """Other spellings that are a part of the name: "Cebu" for "Cebu City", "Matamoros" for "Heroica Matamoros"."""
     words, found = fold(title(f)).split(), set()
-    for other in f[3].split(",") if int(f[14]) >= LARGE and words[0] != "new" else ():
+    for other in f[3].split(",") if words[0] != "new" else ():
         part = fold(other).split()
         if any(words[i : i + len(part)] == part for i in range(len(words) - len(part) + 1)):
             found.add(" ".join(part))
@@ -428,7 +459,10 @@ def short_names(f):
 def check(places, countries):
     """Stops on entries that nobody would say or write like that. A published file never changes again."""
     wrong = set()
-    for key, name, _, region, *_, marks in places:
+    for key, name, code, region, lat, lon, people, marks in places:
+        if people < FEWEST and "c" not in marks:
+            wrong.add(f"a place with {people} people at {lat}, {lon} in {code}")  # Its name may be private.
+            continue
         strange = any(
             not (c.isalpha() or unicodedata.category(c) in ("Mn", "Lm") or c in " .-–'’‘`") for c in name + region
         )
@@ -454,43 +488,50 @@ def build_places(folder, countries, disputed, unsettled, doubtful):
         code, name, *_ = line.split("\t")
         name = re.sub(r" ?\(.+\)", "", name).replace("/", "-").replace("B&H", "Bosnia and Herzegovina")
         regions[code] = "" if name == "Jerusalem" else name  # "In Israel, region Jerusalem" would not be neutral.
-    with zipfile.ZipFile(folder / "cities15000.zip") as archive:
-        table = [line.split("\t") for line in archive.read("cities15000.txt").decode().splitlines()]
+    table = [line.split("\t") for line in (folder / "geonames-towns.txt").read_text("utf-8").splitlines()]
     table = [f for f in table if f[7] not in PARTS or int(f[14]) >= 100000 and f[7] == "PPLX"]
-    towns, largest = defaultdict(int), {}
+    count, largest = defaultdict(int), {}
     for f in table:
-        towns[f[8]] += 1
+        count[f[8]] += 1
     for code, name in regions.items():
-        if towns[code[:2]] >= 20:  # The parishes of small islands are not famous.
+        if count[code[:2]] >= 20:  # The parishes of small islands are not famous.
             famous[fold(name)].add(code)
     english = defaultdict(list)
     for name, number in ENGLISH.items():
         english[str(number)].append(name)
+    meant = {fold(name): str(number) for name, number in MEANT.items()}
     areas = [(*box(shape), shape) for _, shape in disputed]
     lands = [(*box(shape), shape) for _, shape in countries]
     owned = [(*box(shape), code, shape) for code, shape in countries]
     found, spellings = [], defaultdict(int)
     names = {f[0]: names_of(f, english[f[0]]) for f in table}
-    real = defaultdict(int)  # The people of the largest town that is really called that.
+    # A district of a city does not take the place of a town that is really called that.
+    towns = {key for f in table if f[7] != "PPLX" for key in names[f[0]]}
     for f in table:
-        for key in names[f[0]]:
-            real[key] = max(real[key], int(f[14]))
-    taken, first = set(famous), {}
+        if f[7] == "PPLX":
+            names[f[0]] = {k: shown for k, shown in names[f[0]].items() if k not in towns or meant.get(k) == f[0]}
+    known, first, weak = {key for keys in names.values() for key in keys}, {}, set()
     for f in sorted(table, key=lambda f: -int(f[14])):
-        if names[f[0]]:
-            # Oklahoma is not Oklahoma City.
-            short = {key for key in short_names(f) if int(f[14]) > real[key]} - taken
-            names[f[0]] |= dict.fromkeys(short, title(f))
-            # In one country only the largest has such a name: Newcastle upon Tyne, not Newcastle under Lyme.
-            if (short := SHORT.fullmatch(title(f))) and not english[f[0]]:
-                key = fold(short[1])
-                if key in taken or len(key) < 3 or first.setdefault((f[8], key), f[0]) != f[0]:
-                    names[f[0]].pop(key, None)
+        if not names[f[0]]:
+            continue
+        short = short_names(f) | {fold(SHORTER.get(f[0], title(f)))}
+        # In one country only the largest has such a name: Newcastle upon Tyne, not Newcastle under Lyme.
+        if (match := SHORT.fullmatch(title(f))) and not english[f[0]]:
+            short.discard(key := fold(match[1]))
+            if len(key) > 2 and first.setdefault((f[8], key), f[0]) == f[0]:
+                short.add(key)
+        # Small towns only share a name that is there already. And Oklahoma is not Oklahoma City.
+        short = {key for key in short if int(f[14]) >= LARGE or key in known} - set(famous) - set(names[f[0]])
+        short |= {key for key, number in meant.items() if number == f[0]} - set(names[f[0]])
+        known |= short
+        weak |= {(f[0], key) for key in short}
+        names[f[0]] |= dict.fromkeys(short, title(f))
     for f in table:
         number, others = f[0], f[3]
         if not (keys := names[f[0]]):
             continue
-        lat, lon, code, region, people = float(f[4]), float(f[5]), f[8], f"{f[8]}.{f[10]}", int(f[14])
+        lat, lon = MOVED.get(number, (float(f[4]), float(f[5])))
+        code, region, people = f[8], f"{f[8]}.{f[10]}", int(f[14])
         against = contradiction(lon * 100, lat * 100, code, owned, unsettled)
         if against == "wrong":
             continue  # Ceuta, Melilla and Kafia Kingi: the map would show another country than the words.
@@ -500,18 +541,21 @@ def build_places(folder, countries, disputed, unsettled, doubtful):
         place = ["", ""] if nowhere else [code, regions.get(region, "")]
         for key, shown in keys.items():
             largest[key] = max(largest.get(key, (0, "", False)), (people, region, f[7] == "PPLC"))
-            found.append([key, shown, *place, f"{lat:.4f}", f"{lon:.4f}", people, "c" if f[7] == "PPLC" else ""])
+            place_of = [key, shown, *place, f"{lat:.4f}", f"{lon:.4f}", people, "c" if f[7] == "PPLC" else ""]
+            # Perth in Scotland comes before Perth Amboy, which has a few more people.
+            order = key, meant.get(key) != number, -people // (3 if (number, key) in weak else 1)
+            found.append((order, place_of))
         for other in {fold(other) for other in others.split(",") if other.isascii()} - set(keys):
             spellings[other] = max(spellings[other], people)
-    known = {fold(name) for name in ENGLISH} | KEPT
-    for place in found:
+    kept = {fold(name) for name in ENGLISH} | KEPT | set(meant)
+    for _, place in found:
         people, region, capital = largest[place[0]]
-        well_known = capital or people >= 250000
+        well_known = capital or people >= 250000 or place[0] in meant
         # The name of a region elsewhere, or of a town three times as large, is not a question about this place.
         elsewhere = famous[place[0]] and region not in famous[place[0]] and not well_known
-        shadowed = spellings[place[0]] >= 3 * people and place[0] not in known and not well_known
+        shadowed = spellings[place[0]] >= 3 * people and place[0] not in kept and not well_known
         place[-1] += "!" if elsewhere or shadowed else "?" * (place[0] in doubtful)
-    return sorted(found, key=lambda place: (place[0], -place[6], place))
+    return [place for _, place in sorted(found)]
 
 
 def build(folder, doubtful):

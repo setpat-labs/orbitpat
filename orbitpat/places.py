@@ -19,7 +19,7 @@ EARTH = 6371.0088  # Its mean radius in kilometres.
 MILE = 1.609344
 TWICE = 50  # Kilometres. Two entries with one name that are closer than this are the same town.
 # Which of several places with one name a distance is about, see Atlas._meant().
-SIMILAR, CLOSER, NEXT_DOOR = 10, 5, 300
+SIMILAR, CLOSER = 10, 5
 
 START = r"(?:(?:ok|okay|so|and|well|hey|hi|please|orbit)[, ]+)*(?:(?:can|could|would) you (?:please )?)?"
 MAP = r"on (?:the|a|your|my) (?:world )?map"
@@ -38,7 +38,7 @@ FAR = (
     rf"(?:what is|what's|tell me) the distance (?:between|from) (?P<a>.+?) (?:and|to) (?P<b>.+?){LINE}",
     rf"how many {UNIT} (?:is it|are there) (?:from|between) (?P<a>.+?) (?:to|and) (?P<b>.+?)(?: please)?",
 )
-SMALL = set("of the and de del la le les di da do dos upon on am an der den by sur el al in".split())
+SMALL = set("of the and de del la le les di da do dos upon on am an der den by sur el al in au aux es ez i".split())
 
 
 def fold(name):
@@ -201,7 +201,8 @@ class Atlas:
         if len(places) == 1:
             return f"{first.name} is {first.where}." if first.country != first.name else ""
         # Not "the largest is in Australia": a small model makes it the largest city there.
-        return f"{first.name} is {first.where}. There is also a smaller {places[1].name} {places[1].where}."
+        other = "a smaller" if places[1].people < first.people else "another"
+        return f"{first.name} is {first.where}. There is also {other} {places[1].name} {places[1].where}."
 
     def _namesake(self, country):
         """The country that has a region with this country's name, such as Georgia in the United States."""
@@ -217,9 +218,9 @@ class Atlas:
             return None
         if len(pairs) > 2:
             firsts, seconds = (list(dict.fromkeys(places)) for places in zip(*pairs, strict=True))
-            towns = firsts if len(firsts) > 1 else seconds
+            name, towns = (question["a"], firsts) if len(firsts) > 1 else (question["b"], seconds)
             one, two = (self._full_name(town, towns) for town in towns[:2])
-            answer = f"There are several places called {towns[0].name}, such as {one} and {two}."
+            answer = f"There are several places called {name.strip(' ,')}, such as {one} and {two}."
             return Found(tuple(towns[:2]), answer=f"{answer} Please ask again with the country or the region.")
         miles, sentences = bool(question["unit"]) and question["unit"].lower() == "miles", []
         for first, second in pairs:
@@ -244,8 +245,8 @@ class Atlas:
         """The pairs of places that a question about a distance may mean, the most likely one first.
 
         People ask about large places, and about places that are close to each other. So each pair has a weight, as in
-        the law of gravity. The largest two are meant, unless the weight of another pair is so many times theirs: then
-        both pairs may be, or only the other one if it is NEXT_DOOR. And so may all pairs of similar size and weight.
+        the law of gravity. The first two are meant, which are the largest or best known ones. If another pair is so
+        much CLOSER, both may be meant. And so may all pairs of similar size and weight.
         """
 
         def people(pair):
@@ -257,10 +258,9 @@ class Atlas:
         pairs = [(a, b) for a in ones for b in others if distance(a, b) >= 1]
         if ones == others or not pairs:
             return []
-        largest, best = max(pairs, key=people), max(pairs, key=weight)
-        times = weight(best) / weight(largest)
-        found = [largest] if times < CLOSER else [best, largest] if times < NEXT_DOOR else [best]
+        first, best = pairs[0], max(pairs, key=weight)
+        found = [first] if weight(best) < CLOSER * weight(first) else [first, best]
         for pair in pairs:
-            if pair not in found and 5 * people(pair) >= people(largest) and SIMILAR * weight(pair) >= weight(best):
+            if pair not in found and 5 * people(pair) >= people(first) and SIMILAR * weight(pair) >= weight(best):
                 found.append(pair)
         return found if len(found) < 3 else sorted(found, key=weight, reverse=True)
