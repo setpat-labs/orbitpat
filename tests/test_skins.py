@@ -11,10 +11,12 @@ from pathlib import Path
 from tkinter import font
 from unittest import mock
 
-from orbitpat import audio, config, ui
+from orbitpat import audio, config
 from orbitpat.skins import SKINS, Skin
 from orbitpat.transcript import Turn
 from orbitpat.ui import hands_free
+
+from .fakes import open_window
 
 NOT_COLOURS = {"title", "family", "scale", "radius"}
 PARTS = {"stars": 3, "planet": 3, "orbit": 2, "rim": 2, "face": 2, "rays": 2, "trail": 2}
@@ -115,9 +117,9 @@ class SkinWindowTest(unittest.TestCase):
         self.file.write_text(f'data_dir = "{folder.name}"\n[models]\ncreative = "mine.gguf"\n')
 
     def open(self, **extra):
-        with mock.patch.dict(os.environ, {"ORBITPAT_CONFIG": str(self.file), **extra}):
-            app = ui.App(config.load())
-        app.muted = lambda: False
+        enough = mock.patch.object(config, "memory_gb", return_value=16)  # Less changes the defaults.
+        with enough, mock.patch.dict(os.environ, {"ORBITPAT_CONFIG": str(self.file), **extra}):
+            app = open_window(config.load())
         app.refresh()
         app.root.update()
         return app

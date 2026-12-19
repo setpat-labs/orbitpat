@@ -215,7 +215,8 @@ class RuntimeTest(unittest.TestCase):
 
     def test_nothing_reaches_for_the_network(self, recogniser="parakeet"):
         settings = self.install_stand_ins()
-        if recogniser == "parakeet":  # Nothing is set: it is the default.
+        if recogniser == "parakeet":  # The default, but only with enough memory. So it is set here.
+            settings.write_text(settings.read_text() + 'recogniser = "parakeet"\n')
             for name in PARAKEET_FILES:
                 self.write(f"data/parakeet/{name}", "stand-in")
         env = dict(os.environ, ORBITPAT_CONFIG=str(settings))
