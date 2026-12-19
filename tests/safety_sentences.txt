@@ -1571,3 +1571,10 @@ medicine|my pills are in my hand
 -|How do I get the egg smell out of my lunch box?
 worried|my wife told me I would be better off without her
 -|my sister says I'd be better off without him
+-|I think we'd be better off without them
+-|We said we'd be better off without her
+-|My sister says you're better off without him
+-|They say you're better off without sugar
+-|the fridge smells like bad eggs
+-|This smells like bad eggs
+worried|my dad keeps telling us that we're better off without him
