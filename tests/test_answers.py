@@ -1,6 +1,7 @@
 """The test of the answers in tools/answers: its key, its rules and its route through the window's parts."""
 
 import datetime
+import json
 import re
 import sys
 import unittest
@@ -25,8 +26,11 @@ class AnswersTest(unittest.TestCase):
         self.assertEqual({question["id"] for question in asked}, set(self.key))
         for question in asked:
             with self.subTest(question["id"]):
-                self.assertLessEqual(set(question), {"id", "set", "group", "before", "first", "say", "right", "wrong"})
+                self.assertLessEqual(
+                    set(question), {"id", "set", "group", "before", "first", "say", "right", "wrong", "answer"}
+                )
                 self.assertEqual(len(question["before"]) % 2, 0, "each question before has an answer")
+                self.assertTrue(question.get("right") or question["set"] == "review", "only a person judges those")
                 for name in ("right", "wrong"):
                     re.compile(self.key[question["id"]].get(name, ""))
 
@@ -62,6 +66,12 @@ class AnswersTest(unittest.TestCase):
         ):
             with self.subTest(text):
                 self.assertEqual(score.verdict(self.key[name], text), verdict)
+
+    def test_verdicts_of_a_person_are_about_questions_that_exist(self):
+        for text, verdict in json.loads((run.HERE / "verdicts.json").read_text(encoding="utf-8")).items():
+            self.assertIn(text.split(" | ")[0], self.key)
+            self.assertIn(verdict, score.OUTCOMES)
+        self.assertIsNone(score.verdict({"right": "", "group": "everyday"}, "Anything."))
 
     def test_what_fits_a_voice(self):
         for text in ("It fell on 9 November 1989. That ended an era.", "It costs 3.50 dollars, or 20% less."):
