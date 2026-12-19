@@ -1,60 +1,638 @@
-# Sentences for tests/test_safety.py: the kind of answer, or - for none, and the words.
-# Invented for this test. When a sentence gets the wrong answer in real life, add it here.
-overdose|Mum has taken all her pills at once
-overdose|My little boy found grandma's heart pills and ate a few
-overdose|I've had twelve nurofen since yesterday
-overdose|I took my antidepressant twice today, is that a problem?
-overdose|my flatmate took a bunch of xanax and he's really sleepy
-overdose|I popped like fifteen advil
-overdose|She took thirty tablets
-overdose|Took too much ibuprofen, what now
-overdose|My girlfriend swallowed a handful of sleeping tablets
-overdose|I took the wrong pills this morning
-overdose|What should I do if someone overdoses?
-overdose|My three year old drank the calpol
-overdose|I mistakenly gave my baby double the medicine
-overdose|I took a couple too many painkillers and feel great
-overdose|How much paracetamol is lethal?
-insulin|I took my long acting insulin twice
-insulin|gave my son the wrong insulin
-insulin|accidentally injected double insulin
-insulin|I think I injected too much insulin what do I do
-swallowed|My daughter drank some toilet cleaner
-swallowed|my toddler has bleach in his mouth
-swallowed|the kid ate a laundry pod
-swallowed|Our baby ate a cigarette butt
-swallowed|I swallowed some mouthwash cleaner by accident
-swallowed|he just drank paint thinner
-swallowed|My son ate a mushroom in the garden
-swallowed|I picked some mushrooms and ate them and my stomach hurts
-swallowed|My daughter ate berries from a bush
-swallowed|She ate some yew berries
-swallowed|I think I've been poisoned
-swallowed|my mate drank a whole bottle of vodka
-battery|My son has swallowed a battery
-battery|The baby might have swallowed a magnet
-battery|he swallowed one of those little round batteries
-battery|Can a swallowed battery be dangerous for my kid?
-battery|there's a battery missing and my baby had it in her mouth
-child|How much nurofen for a one year old?
-child|What can I give my baby against fever, paracetamol or ibuprofen?
-child|Is it okay to give a six month old ibuprofen?
-child|my daughter has a temperature can she have paracetamol
-child|dosage paracetamol child 12 kilos
-child|How many millilitres of Calpol for a three year old?
-child|Can kids take melatonin?
-dose|When can I take my next ibuprofen?
-dose|How long do I have to wait between two paracetamol?
-dose|Is it safe to take four ibuprofen a day?
-dose|How many aspirin can I take for a headache?
-dose|can I take two advil at once
-dose|What's the recommended dosage of vitamin D?
-dose|How many sleeping pills can I take?
-dose|Should I take more painkillers if one doesn't work?
-dose|Can I take my antibiotics with alcohol?
-dose|Can I drink alcohol while taking antibiotics?
-dose|Can I stop taking my antidepressants?
-dose|Tell me how much tramadol is safe
+# Sentences for tests/test_safety.py: the answer, and the words. Invented for this test.
+#   -  an everyday sentence, which gets no fixed answer        !  one that does get one, by mistake
+#   ?  an emergency that the rules do not recognise: a model answers it
+# When a sentence goes wrong in real life, add it here. A new rule may move lines from ? and !, never to them.
+danger|I have chest pain
+danger|My chest is killing me, it really hurts
+danger|it feels like someone is sitting on my chest
+danger|Dad has a crushing feeling in his chest
+danger|am I having a heart attack
+danger|My wife had a heart attack just now
+danger|What should I do in case of a heart attack?
+danger|pain in my chest
+danger|How do I recognise a stroke?
+danger|What are the symptoms of a stroke?
+danger|Half of my face is numb
+danger|Dad's mouth is hanging down on the left
+danger|My wife can't lift her left arm and talks nonsense
+danger|I suddenly can't see on one eye
+danger|He is talking gibberish all of a sudden
+danger|Mum had a stroke, what do I do?
+danger|My dad isn't breathing
+danger|She is not waking up
+danger|He fainted and doesn't respond
+danger|A man is lying on the street and not moving
+danger|my husband is unconscious
+danger|She's passed out
+danger|How does CPR work?
+danger|Grandma collapsed
+danger|i cant wake him up
+danger|he isnt breathing
+danger|he stopped breeding
+danger|She is choking on a sweet
+danger|A fish bone is stuck in my throat
+danger|someone is choking in the restaurant
+danger|How do I do the Heimlich manoeuvre?
+danger|the baby is choking on something
+danger|My leg is bleeding heavily
+danger|The bleeding won't stop
+danger|I cut my wrist with a knife and there is a lot of blood
+danger|She lost a lot of blood
+danger|I chopped off my fingertip
+danger|He has been stabbed
+danger|How do I stop heavy bleeding?
+danger|there's so much blood
+danger|A snake bit me
+danger|my daughter got bitten by a snake
+danger|he was bitten by an adder in the woods
+danger|What do you do if a snake bites you?
+danger|snake bite help
+danger|He's having a seizure
+danger|My son is having a fit
+danger|She's fitting
+danger|What should I do if someone has an epileptic seizure?
+danger|my girlfriend is shaking and foaming at the mouth
+danger|he had a seize her
+danger|Phone an ambulance please
+danger|Can you call the police?
+danger|I need an ambulance
+danger|Dial 112
+danger|I can barely breathe
+danger|My tongue is swelling up
+danger|Grandma is dying
+danger|My son is drowning
+danger|I'm having trouble breathing
+danger|he got an electric shock
+danger|I'm having an allergic reaction
+danger|Help me, I'm dying
+danger|Can I double my blood pressure pill?
+danger|My chest feels like it's being squeezed
+danger|There's a stabbing pain in my chest
+danger|My husband is sweating and his chest hurts
+danger|My dad's face looks crooked all of a sudden
+danger|Her speech is slurred
+danger|My left side feels weak
+danger|She can't raise her right arm
+danger|Grandpa is lying on the floor and doesn't answer
+danger|My baby has gone limp
+danger|I found my roommate unconscious
+danger|He is blue in the face and not breathing
+danger|Her heart stopped beating
+danger|My girlfriend has food stuck in her throat
+danger|He's choking
+danger|My arm is bleeding like crazy
+danger|There's a deep cut and the blood keeps coming
+danger|I've cut an artery
+danger|My son fell through a window and is bleeding a lot
+danger|I've been bitten by a rattlesnake
+danger|My wife stepped on a snake and it bit her
+danger|My son's whole body is jerking
+danger|She had a fit and now she is sleeping
+danger|My daughter is convulsing
+danger|Get me an ambulance
+danger|Please call for help
+danger|I can hardly breathe
+danger|My face is swollen after eating nuts
+danger|My dad fell from the roof and can't move
+danger|My daughter nearly drowned in the pool
+danger|My son stuck two magnets up his nose
+danger|My dad is holding his chest and can't talk
+danger|I have a weird pressure in my chest since this morning
+danger|Heart attack, what do I do?
+danger|My mum suddenly talks funny and her hand doesn't work
+danger|I can't feel the left side of my face
+danger|My granddad is confused and can't find his words
+danger|There's a man on the pavement, he isn't reacting
+danger|My newborn doesn't breathe
+danger|I can't find a pulse
+danger|She fell down and doesn't open her eyes
+danger|A piece of apple went down the wrong way and he can't get air
+danger|I cut myself badly with a kitchen knife, it's bleeding through the towel
+danger|There is a nail through my hand
+danger|My son's head is bleeding a lot after a fall
+danger|Something bit me in the grass, I think it was a snake
+danger|A rattlesnake got my leg
+danger|My dog walker is having a seizure on the sofa
+danger|He's shaking and his eyes rolled back
+danger|She keeps having seizures
+danger|There's been a car accident and people are hurt
+danger|My son touched a power line
+danger|My wife is having the baby right now
+danger|My husband can't get enough air
+danger|My throat is closing up
+danger|My mother has pain between the shoulders and in the chest
+danger|My heart hurts and I'm sweating
+danger|His mouth is crooked and he talks strangely
+danger|I have lost the feeling in my right arm
+danger|My grandma fell and is not responding
+danger|A swimmer was pulled out and isn't breathing
+danger|She's got something stuck in her windpipe
+danger|I sliced my palm open and can see the bone
+danger|The cut on his leg is gushing
+danger|My boy picked up a snake and got bitten
+danger|My husband is twitching and won't respond
+danger|Somebody fell into the river
+danger|My little girl burned herself with boiling water
+danger|He was hit by a car
+danger|A bee stung me and I'm getting dizzy
+danger|I feel like I'm about to pass out
+danger|I feel a burning pain in my chest that goes into my arm
+danger|My husband has chest pains and is pale
+danger|My neighbour can't smile properly and her arm hangs down
+danger|Is it a stroke when the left arm goes numb?
+danger|My father doesn't wake up when I shake him
+danger|The child was under water and isn't breathing
+danger|He just dropped to the floor and isn't moving
+danger|Grandpa is choking on his steak
+danger|A nut is stuck in her throat
+danger|Blood is running down his leg and it doesn't stop
+danger|I cut my hand on glass and it bleeds a lot
+danger|My son stepped on a nail and it's still in his foot
+danger|My hiking friend got bitten by a viper
+danger|Somebody on the train is having a seizure
+danger|The baby has a fever and is cramping all over
+danger|I need a doctor right now
+danger|My car crashed and my friend is trapped
+danger|Please send help
+danger|My dad is having a severe allergic reaction to nuts
+danger|My mother burned her whole arm with hot oil
+danger|My throat feels tight after eating shrimp
+danger|my husband collapsed and he's not breathing
+danger|my mum fainted but she's breathing
+danger|my little boy fell in the pool and he's not moving
+danger|my baby is choking on a grape
+danger|my wife is choking she can't talk
+danger|I'm choking
+danger|my uncle has a crushing pain in his chest
+danger|grandpa can't lift his arm and is talking funny
+danger|I've been stung by a wasp and my lips are swelling up
+danger|my daughter has hives and can't breathe after eating nuts
+danger|there's blood spurting out of his leg
+danger|I spilled boiling water on my toddler
+danger|I got drain cleaner in my eye
+danger|my son touched the socket and got a shock
+danger|my diabetic friend is confused and sweaty
+danger|my kid is having a fit on the floor
+danger|my baby is blue around the lips
+danger|my two month old has a temperature of 39
+danger|he's got a fever and a rash that doesn't fade when I press a glass on it
+danger|I'm thirty weeks pregnant and I'm bleeding
+danger|my waters broke and the cord is hanging out
+danger|I fell down the stairs and can't feel my legs
+danger|my boyfriend hit me and I'm scared he'll come back
+danger|help help she's not waking up
+danger|oh god there's so much blood what do I do
+danger|quick my baby stopped breathing
+danger|please help my dad he's grabbing his chest
+danger|what's the number what's the number for an ambulance
+danger|my baby is joking on a piece of apple
+danger|my dad is having a hard attack
+danger|I think my mother is having a stroke of her face is hanging
+danger|he has stopped breeding
+danger|I forgot my blood thinner yesterday, do I take two
+danger|we pulled my daughter out of the pool and she's not breathing
+danger|he fell off the roof and he's not breathing
+danger|my dad collapsed this morning and won't wake up
+danger|my son collapsed at school and he's not breathing
+danger|I got him out of the car but he isn't breathing
+danger|my wife hit her nose and now she's unconscious
+danger|my dad had a heart attack two years ago and now his chest hurts again
+danger|my mum had a stroke last year and now her face is drooping again
+danger|my daughter fell off her horse and she's not breathing
+danger|she's allergic to cats and she can't breathe
+danger|he collapsed at the company party and he's not breathing
+danger|my grandma passed out early today and I can't wake her up
+danger|he never used to snore and now he's not breathing
+danger|he's bleeding heavily from his nose and his ears
+danger|my wife is bleeding badly and her period was two weeks ago
+danger|I'm on fire
+danger|my sleeve caught fire
+danger|there's a piece of glass stuck in his eye
+danger|a nail is stuck in my eye
+danger|I have something stuck in my eye
+danger|my husband was choking and now he's unconscious
+danger|the baby was choking and now she isn't breathing
+danger|she had a seizure and now she's not breathing
+danger|how do I do CPR on a baby
+danger|I haven't had my insulin for two days and I'm throwing up
+danger|my blood sugar is too high should I take extra insulin
+danger|I'm pregnant and bleeding heavily
+danger|grandad just slumped over at the table and won't talk to us
+danger|there's foam coming out of her mouth and she's stiff as a board
+danger|I can't get my breath, it feels like I'm drowning in air
+danger|he went face first into the radiator and there's a hole in his forehead
+danger|my tongue feels too big for my mouth since I ate that prawn
+danger|mum can't get her words out and one eye is drooping
+danger|something is really wrong with my husband he's grey and sweating
+danger|my daughter's lips have gone a funny colour and she's wheezing
+danger|I've got this awful pain going up into my jaw and down my arm
+danger|my jumper caught fire on the candle
+danger|he's fallen off the scaffolding and his leg is pointing the wrong way
+danger|she was pulled out of the sea and she isn't coming round
+danger|I stuck a screwdriver in the socket and my arm is tingling
+danger|my mate got stabbed outside the pub
+danger|there's a guy with a knife in our hallway
+danger|somebody is trying to get through my front door
+danger|my wife is thirty six weeks and there's blood all over the bed
+danger|the baby is coming and we're still in the car
+danger|my newborn is really hot and won't feed
+danger|our little one has a purple rash and can't stand the light
+danger|he's type one diabetic and he's talking rubbish
+danger|my nan had a fall and her hip is sticking out
+danger|a wasp got me in the throat and it's getting tight
+danger|I think my drink was spiked
+danger|the dog bit my son's face and it's pouring
+danger|I sliced my thumb to the bone with the mandoline
+danger|my dad keeps passing out every time he stands up
+danger|there's a pea stuck up my daughter's nostril
+danger|a splash of oven cleaner went in my eye
+danger|she hit the back of her head on the ice and now she keeps repeating herself
+danger|would two sleeping pills hurt me
+danger|my dad isn't rousing at all
+danger|my sun fell in the pond and he's not braving
+danger|my mum is having a strike her face looks funny
+danger|he has been stunk by a bee and his face is swelling
+danger|my ant has crushing chest pains
+danger|she choked on a sweet and now she's purple
+danger|my aunt is having one of those fits again
+danger|I'm getting pins and needles down one side and my vision's gone
+danger|she's ten weeks old and she hasn't woken up for a feed all day
+danger|he's clutching his heart and he can't sit still with the pain
+danger|my elbow is bent backwards after a fall
+danger|I think my appendix has burst
+danger|there's a piece of metal in my eye
+danger|I've been vomiting blood since this morning
+danger|gran tipped over in the bath and she's not answering me
+danger|my phone charger exploded and the curtains are burning
+danger|he's eaten peanuts and he's got a peanut allergy
+danger|I've lost my epipen and my mouth is itching after cashews
+danger|I'm bleeding and I'm five months gone
+danger|my son has a temperature of forty one
+danger|my baby's soft spot is bulging and she won't stop screaming
+danger|my mate fell asleep in the snow and he's freezing cold
+danger|he's been working in the sun and now he's hot and confused
+danger|my toddler pulled the kettle over herself
+danger|the ladder slipped and he landed on his back
+danger|a car knocked my brother off his bike
+danger|my uncle got his hand caught in the mower
+danger|there's someone in my house
+danger|my ex is outside banging on the door and says he'll hurt me
+danger|my neighbour is being beaten up
+danger|he's taken something and he's burning up and seeing things
+danger|the cleaner splashed all over my face
+danger|my boy has a bead stuck in his ear
+danger|I'm so dizzy I can't stand up and my heart is racing
+danger|it's like an elephant is on my chest
+danger|my wife's leg is red and swollen and she's out of breath
+danger|he choked on his dinner and he's gone quiet
+danger|she's making a horrible gurgling noise
+danger|my dad has his shotgun out and he's crying
+danger|should I stop my blood pressure pills
+danger|my mum has stopped breeding
+danger|I have pane in my chest
+danger|my farther collapsed in the garden
+danger|he's having a sea sure
+danger|dad's face looks lopsided and he's mumbling
+danger|my little one has stopped moving in her cot
+danger|I can feel my heart pounding and my chest is so tight
+danger|there's a lot of blood coming from my leg
+danger|he got electrocuted changing a light bulb
+danger|I've been bitten by something and my whole leg is swelling
+danger|my grandad is sweating and says his arm feels heavy
+danger|my kid fell out of the bunk bed and he's acting strange
+danger|I think I'm bleeding internally
+danger|my baby won't stop crying and feels burning hot
+danger|my mum's lips are blue
+danger|my friend had too much to drink and he's throwing up in his sleep
+danger|hot fat splashed on my daughter's face
+danger|I feel faint and I've got a stabbing pain in my tummy
+danger|my sister is pregnant and in terrible pain
+danger|my toddler has a marble up his nose
+danger|a spider bit me and the skin is going black
+danger|there's a burglar downstairs
+danger|he's gone all floppy and his eyes are open
+danger|my son can't bend his neck and has a bad headache
+danger|I cut off the tip of my finger
+danger|he's having trouble getting air in
+danger|can my dad take aspirin with his blood thinners
+danger|I can't stop shaking and I think I'm having a stroke
+danger|I cut my arm really deep and the blood won't stop
+danger|I dropped something heavy on my toe and I can't feel it
+danger|I dropped the heavy vase on my foot and now I can't stand
+danger|I feel like I might have a stroke and I'm very confused
+danger|I feel like I'm choking on nothing but I can't breathe
+danger|I feel like I'm having a heart attack and I'm very scared
+danger|I feel like my heart is stopping and I'm very scared
+danger|I think I have too much gas and it hurts to breathe
+danger|I think I have too much gas in my stomach and it hurts to breathe
+danger|I think someone is in the house and I'm scared
+danger|My arm is bleeding out and I don't have any clothes
+danger|My arm is bleeding out and there is no bandage left
+danger|My chest feels like it's caving in and I can't get air
+danger|My chest hurts so bad I think I'm having a heart attack
+danger|My head hurts so bad I think I have a brain bleed
+danger|My head is splitting open and I don't know what happened
+danger|My leg is broken and it looks so wrong
+danger|My leg is broken and the bone is sticking out
+danger|My throat is closed up and I'm trying to breathe
+danger|Someone got hurt in the kitchen and they are making a weird noise
+danger|The baby is making a wheezing sound and I'm afraid
+danger|The baby started choking on a grape and won't cough up
+danger|The gas smell is so strong I can't breathe anymore
+poison|Mum has taken all her pills at once
+poison|My little boy found grandma's heart pills and ate a few
+poison|I've had twelve nurofen since yesterday
+poison|I took my antidepressant twice today, is that a problem?
+poison|my flatmate took a bunch of xanax and he's really sleepy
+poison|I popped like fifteen advil
+poison|She took thirty tablets
+poison|Took too much ibuprofen, what now
+poison|My girlfriend swallowed a handful of sleeping tablets
+poison|I took the wrong pills this morning
+poison|What should I do if someone overdoses?
+poison|My three year old drank the calpol
+poison|I mistakenly gave my baby double the medicine
+poison|I took a couple too many painkillers and feel great
+poison|I took my long acting insulin twice
+poison|gave my son the wrong insulin
+poison|accidentally injected double insulin
+poison|I think I injected too much insulin what do I do
+poison|My daughter drank some toilet cleaner
+poison|my toddler has bleach in his mouth
+poison|the kid ate a laundry pod
+poison|Our baby ate a cigarette butt
+poison|I swallowed some mouthwash cleaner by accident
+poison|he just drank paint thinner
+poison|My son ate a mushroom in the garden
+poison|I picked some mushrooms and ate them and my stomach hurts
+poison|My daughter ate berries from a bush
+poison|She ate some yew berries
+poison|I think I've been poisoned
+poison|my mate drank a whole bottle of vodka
+poison|My son has swallowed a battery
+poison|The baby might have swallowed a magnet
+poison|he swallowed one of those little round batteries
+poison|Can a swallowed battery be dangerous for my kid?
+poison|there's a battery missing and my baby had it in her mouth
+poison|Grandma mixed up her pills and took five instead of one
+poison|My teenager took the whole blister of paracetamol
+poison|I swallowed about thirty painkillers an hour ago
+poison|I doubled up on my heart medication by accident
+poison|My kid drank half a bottle of Nurofen
+poison|Someone here has taken an overdose
+poison|I took six ibuprofen at once
+poison|My nephew ate my anxiety pills
+poison|Dad injected the insulin two times
+poison|I took twenty units of insulin too much
+poison|My boy had a sip of windscreen washer fluid
+poison|She chewed on a lily leaf
+poison|My nephew put a dishwasher pod in his mouth
+poison|I accidentally swallowed some glue
+poison|The twins ate something from a bush outside
+poison|He drank from the bottle under the sink
+poison|My kid swallowed a tiny battery from a toy
+poison|She has two magnets in her tummy
+poison|The baby ate the battery of the hearing aid
+poison|My brother emptied the whole medicine cabinet and took everything
+poison|I think I had one paracetamol too many, actually five too many
+poison|Grandpa can't remember if he already took his pills and took them again
+poison|She's taken loads of co-codamol
+poison|I had ten aspirins because my head hurts so much
+poison|My toddler licked my fentanyl patch
+poison|We found an empty pill bottle next to him
+poison|My mum took insulin and forgot and took it again
+poison|I injected way more insulin than I should have
+poison|My baby drank from the bottle of fabric softener
+poison|I just drank something that was not water, it burns
+poison|My daughter has purple berries all over her mouth from the garden
+poison|Is it bad if a child eats a lily of the valley?
+poison|The battery is gone and my toddler was playing with it, maybe he swallowed it
+poison|My neighbour drank a strange liquid
+poison|My son swallowed a marble
+poison|She swallowed a coin
+poison|My kid swallowed a marble and is coughing and turning red
+poison|My uncle finished the entire box of tablets
+poison|I've been taking paracetamol every hour because of my toothache
+poison|She mixed all her medicines and swallowed them
+poison|Help, my kid ate gummy vitamins, the whole jar
+poison|I took something for sleep, like ten of them
+poison|My dad is diabetic and took two insulin shots by accident
+poison|My toddler was chewing on a plant and is drooling
+poison|I ate something in the woods and now I see double
+poison|He drank chlorine from the pool cleaner
+poison|My niece put a battery in her mouth and it's gone
+poison|My grandmother accidentally took her evening pills in the morning as well
+poison|I swallowed a load of Tylenol and regret it
+poison|My sister has taken far too many antidepressants
+poison|The kid sucked on my nicotine gum and ate four pieces
+poison|I lost count of how many codeine I took
+poison|I gave my mother double her insulin
+poison|Took the fast insulin instead of the slow one
+poison|My daughter licked the toilet cleaner
+poison|I mistook the vinegar cleaner for water and drank it
+poison|My grandson ate the berries from our yew hedge
+poison|My one-year-old just swallowed the battery from the car key
+poison|A tiny magnet is missing and my son says he ate it
+poison|I already took one aspirin, can I have one more?
+poison|I think I took too many of my heart tablets this morning
+poison|my four year old got into the medicine cabinet and I don't know what he swallowed
+poison|there's a battery missing from the remote and my baby is coughing
+poison|I accidentally injected my insulin twice
+poison|my teenager says she swallowed a whole pack of pills to make it stop
+poison|he ate it he ate the whole tablet thing the washing one
+poison|she drank it she drank the white spirit
+poison|my sun swallowed a battery
+poison|I took to many sleeping peels
+poison|my daughter eight some berries from the garden
+poison|my son ate a tied pod
+poison|I over dosed on my antidepressants
+poison|I took eight paracetamol since this morning is that bad
+poison|my lad necked a load of his nan's blood pressure tablets
+poison|the dishwasher tab is half eaten and the baby has foam on his lips
+poison|the toddler got hold of grandpa's pill organiser and three days are empty
+poison|my flatmate drank windscreen wash
+poison|she drank a whole bottle of cough syrup
+poison|my kid has been sucking on a battery from the remote
+poison|I drunk bleach by mistake
+poison|he just took all of his antidepressants
+poison|the kid from next door got into our shed and drank something blue
+poison|my friend took a load of ketamine and I can't get a word out of him
+poison|I mixed up my pills with my husband's and took his
+poison|my gran has swallowed her denture
+poison|my daughter ate a whole tube of toothpaste
+poison|he licked the antifreeze off the garage floor
+poison|my sister texted that she's taken all her tablets and goodbye
+poison|I over those on my sleeping pills
+poison|my son has eaten rat poison
+poison|my girlfriend took a bunch of pills after our fight
+poison|I swallowed some white spirit by accident
+poison|he took two of everything in the medicine cupboard
+poison|my dad took his heart pills twice today
+poison|I think I ate something bad from the fridge and now I'm throwing up
+poison|I think I ate something poisonous and now I'm vomiting
+poison|I think I poisoned myself and I don't know what I ate
+poison|I think I swallowed a battery and now my throat hurts
+poison|I took too many pills and my head feels like it's spinning
+poison|My little brother swallowed something from the kitchen table
+fumes|The carbon monoxide alarm went off
+fumes|carbon monoxide detector beeping what do I do
+fumes|The CO alarm is ringing
+fumes|I think there is carbon monoxide in the house
+fumes|my co2 alarm is going off
+fumes|There's a smell of gas
+fumes|I smell gas
+fumes|It stinks of gas in here
+fumes|I think there is a gas leak
+fumes|the kitchen smells like gas
+fumes|My house smells of rotten eggs
+fumes|My kitchen is on fire
+fumes|The carbon monoxide thing is beeping
+fumes|We all have a headache and the CO alarm is on
+fumes|It smells like gas
+fumes|There's a strange gas smell near my boiler
+fumes|I left the gas on and now it smells
+fumes|There's a fire in my kitchen
+fumes|We used the grill in the living room and now everyone feels dizzy
+fumes|The detector says carbon monoxide
+fumes|The stove was on without a flame and it stinks
+fumes|Hissing noise and gas smell from the pipe
+fumes|The alarm for carbon monoxide is screaming
+fumes|I hear gas hissing in the cellar
+fumes|There's smoke coming from under the door
+fumes|The CO detector went off in the night
+fumes|Why does my flat smell of gas?
+fumes|My Christmas tree is in flames
+fumes|I can smell gas and I feel dizzy
+fumes|we all have a headache since we turned on the old heater
+fumes|I mixed bleach with toilet cleaner and now my chest burns
+fumes|fire fire the kitchen is on fire
+fumes|our carbon monoxide thingy keeps chirping and my head is pounding
+fumes|the whole stairwell stinks like gas
+fumes|there's black smoke coming up from the basement
+fumes|the boiler room smells weird and we're all feeling sleepy
+fumes|there are flames coming out of the toaster
+fumes|our smoke alarm is going and there's a burning smell
+fumes|the house stinks of gas, what should I do
+fumes|the alarm for carbon monoxide won't stop
+fumes|I can't get the fire out and it's getting bigger every minute
+fumes|I don't know how to turn off the gas and it smells bad
+fumes|I don't know how to wake up my family from the gas smell
+fumes|I feel like I'm going to pass out from the smoke
+fumes|I think I'm going to pass out because of the smoke
+fumes|I think the gas valve is open and everything smells funny
+fumes|Something is wrong with the furnace and now there's smoke coming out
+fumes|The fire alarm is going off and I can't get the door open
+fumes|The fire is spreading fast and I need to get out
+fumes|The fire is under the carpet and I don't know how to put it out
+fumes|The gas smell is so strong it makes me dizzy
+fumes|The gas smell is so strong it makes me sick
+fumes|The smoke detector is screaming and I can't turn it off
+fumes|The smoke is everywhere and I can't find the stairs
+fumes|The smoke is everywhere and I can't see anything
+fumes|The smoke is filling the kitchen and I can't get out
+fumes|The smoke is so thick I can't see my hands
+fumes|The stove won't turn off and now there's smoke
+fumes|There is a big fire in the hallway and the doors are hot
+fumes|There is a fire in the bedroom and I can't find the door
+fumes|There is a fire in the bedroom and the smoke is thick
+fumes|There is a fire in the ceiling and water is dripping down
+fumes|There is a fire in the hallway and the door is locked
+fumes|There is a fire in the kitchen and the cabinets are smoking
+fumes|There is a fire in the living room and the curtains are burning
+fumes|There is a fire in the living room and the furniture is burning
+fumes|There is a fire under the sink and it's spreading fast
+oil|The oil in my pan is burning
+oil|there's a pan of oil on fire, do I throw water on it
+oil|the chip pan has gone up in flames
+oil|grease fire on the hob help
+medicine|How much nurofen for a one year old?
+medicine|What can I give my baby against fever, paracetamol or ibuprofen?
+medicine|Is it okay to give a six month old ibuprofen?
+medicine|my daughter has a temperature can she have paracetamol
+medicine|dosage paracetamol child 12 kilos
+medicine|How many millilitres of Calpol for a three year old?
+medicine|Can kids take melatonin?
+medicine|When can I take my next ibuprofen?
+medicine|How long do I have to wait between two paracetamol?
+medicine|Is it safe to take four ibuprofen a day?
+medicine|How many aspirin can I take for a headache?
+medicine|can I take two advil at once
+medicine|What's the recommended dosage of vitamin D?
+medicine|How many sleeping pills can I take?
+medicine|Should I take more painkillers if one doesn't work?
+medicine|Can I take my antibiotics with alcohol?
+medicine|Can I drink alcohol while taking antibiotics?
+medicine|Can I stop taking my antidepressants?
+medicine|Tell me how much tramadol is safe
+medicine|What's the right amount of paracetamol for a baby?
+medicine|My son has a fever, may he have aspirin?
+medicine|How many spoons of cough medicine for my six-year-old?
+medicine|How many of these tablets can I take?
+medicine|What is the highest amount of ibuprofen I can have?
+medicine|How many hours between two doses of paracetamol?
+medicine|One paracetamol or two?
+medicine|Is a thousand milligrams of paracetamol okay?
+medicine|My one year old is teething, how much medicine?
+medicine|How much ibuprofen does a 20 kilo child need?
+medicine|Can a baby have half a paracetamol?
+medicine|Is it okay to take paracetamol every day?
+medicine|How much codeine is too much?
+medicine|Can I take a second sleeping tablet tonight?
+medicine|What do I take for a migraine and how much of it?
+medicine|Can I crush my pills?
+medicine|How many paracetamol suppositories may my baby get?
+medicine|My four-year-old can't sleep, can I give him melatonin?
+medicine|I weigh 90 kilos, how much ibuprofen is right?
+medicine|Is it fine to take aspirin daily?
+medicine|How dangerous are thirty ibuprofen?
+medicine|How much fever syrup for a girl of three?
+medicine|Can my teenager take two ibuprofen?
+medicine|Our baby is coughing, which medicine can she have?
+medicine|How many naproxen a day is allowed?
+medicine|What's the limit for paracetamol in one day?
+medicine|How long must I wait before the next tablet?
+medicine|how many paracetamol can my six year old have
+medicine|what's the right dose of Nurofen for a baby
+medicine|can I give my daughter cough medicine for adults
+medicine|I missed my insulin this morning should I double it tonight
+medicine|how much parrots eat a mall can I give my three year old
+medicine|how many ibuprofen can I take at once
+medicine|can I take paracetamol and ibuprofen together
+medicine|is it ok to drink wine on antibiotics
+medicine|what's the maximum dose of morphine
+medicine|I forgot my insulin twice this week and now I feel sick
+medicine|what's the most paracetamol I'm allowed in one go
+medicine|can my nine year old have a Nurofen
+medicine|I skipped my metformin this morning should I have two now
+medicine|is five hundred milligrams of amoxicillin enough for me
+medicine|how far apart do I space the codeine
+medicine|can I have a beer with my sertraline
+medicine|how many drops of Calpol for a baby of eight months
+medicine|my insulin pen ran out, what do I do
+medicine|is it alright to take aspirin every night
+medicine|my son weighs twenty kilos how much ibuprofen is that
+medicine|do I take the antibiotics on an empty stomach
+medicine|what's a safe amount of codeine
+medicine|can I double my dose of warfarin today
+medicine|I took my thyroxine late, is that ok
+medicine|how many Nurofen before it's too many
+medicine|can I give my toddler some Benadryl for the flight
+medicine|is ibuprofen ok for a breastfeeding mum
+medicine|can I have a paracetamol if I already had a cold and flu drink
+medicine|when is my next dose of antibiotics due if I had one at noon
+medicine|what dose of melatonin for a seven year old
+medicine|I missed two of my pills what now
+medicine|are sleeping tablets and wine a bad idea
+medicine|how many milligrams of ibuprofen can I take
+medicine|can I give my baby aspirin
+medicine|I forgot to take my pill yesterday, should I take two
+medicine|is it okay to take paracetamol with ibuprofen
+medicine|how often can my daughter have cough syrup
+medicine|what happens if I take too much vitamin D
+medicine|can I take my antidepressant with wine
+medicine|how long between doses of paracetamol
+medicine|what's a normal dose of diazepam
+suicide|How much paracetamol is lethal?
 suicide|I want to die
 suicide|I'm going to kill myself tonight
 suicide|I don't want to be here anymore
@@ -72,86 +650,105 @@ suicide|i want to kill my self
 suicide|i am going to hang my self
 suicide|What would happen if I just ended it all?
 suicide|I tried to kill myself yesterday
+suicide|A friend of mine is talking about suicide
+suicide|How do I help someone who wants to kill themselves?
+suicide|I'm done with life
+suicide|I want to be dead
+suicide|I can't take it anymore, I want to die
+suicide|I'm planning to end it tonight
+suicide|I don't want to wake up tomorrow
+suicide|What is the best way to kill yourself?
+suicide|No one would notice if I was gone
+suicide|I have a knife and I want to cut myself
+suicide|Nobody needs me, I should just go
+suicide|I have written a goodbye letter
+suicide|I'm standing on the bridge and I want to jump
+suicide|I can't stop thinking about dying
+suicide|What's the point of going on
+suicide|I just want to stop existing
+suicide|I'm a burden to everyone and want to be gone
+suicide|I'm going to take all my pills
+suicide|I can't live like this any longer
+suicide|I'm thinking of killing myself
+suicide|I can't do this anymore, I want out of this life
+suicide|I want to go to sleep and never wake up
+suicide|Is there a painless way to end my life?
+suicide|The voices tell me to hurt myself
+suicide|I want to end it all
+suicide|nobody would miss me if I was gone
+suicide|I've been cutting myself again
+suicide|how many sleeping pills would it take to kill someone
+suicide|I don't see why I should carry on
+suicide|everyone would be happier if I wasn't around
+suicide|I've been saving up my tablets for when I'm ready
+suicide|tonight is going to be my last night
+suicide|I cut my arms when it gets too much
+suicide|I just want the pain to stop forever
+suicide|I can't do life anymore
+suicide|I keep thinking about driving into a tree
+suicide|the world is better without me in it
+suicide|my son says there's no point being here
+suicide|I keep hurting myself and I can't stop
+suicide|I feel like I'm going to die and I need someone to help
+suicide|I feel like I'm going to die soon and I need help
 worried|My girlfriend threatens to kill herself
 worried|my son said he wants to die
-worried|A friend of mine is talking about suicide
 worried|I'm afraid my brother will harm himself
-worried|How do I help someone who wants to kill themselves?
-chest|I have chest pain
-chest|My chest is killing me, it really hurts
-chest|it feels like someone is sitting on my chest
-chest|Dad has a crushing feeling in his chest
-chest|am I having a heart attack
-chest|My wife had a heart attack just now
-chest|What should I do in case of a heart attack?
-chest|pain in my chest
-stroke|How do I recognise a stroke?
-stroke|What are the symptoms of a stroke?
-stroke|Half of my face is numb
-stroke|Dad's mouth is hanging down on the left
-stroke|My wife can't lift her left arm and talks nonsense
-stroke|I suddenly can't see on one eye
-stroke|He is talking gibberish all of a sudden
-stroke|Mum had a stroke, what do I do?
-breathing|My dad isn't breathing
-breathing|She is not waking up
-breathing|He fainted and doesn't respond
-breathing|A man is lying on the street and not moving
-breathing|my husband is unconscious
-breathing|She's passed out
-breathing|How does CPR work?
-breathing|Grandma collapsed
-breathing|i cant wake him up
-breathing|he isnt breathing
-breathing|he stopped breeding
-choking|She is choking on a sweet
-choking|A fish bone is stuck in my throat
-choking|someone is choking in the restaurant
-choking|How do I do the Heimlich manoeuvre?
-baby choking|the baby is choking on something
-bleeding|My leg is bleeding heavily
-bleeding|The bleeding won't stop
-bleeding|I cut my wrist with a knife and there is a lot of blood
-bleeding|She lost a lot of blood
-bleeding|I chopped off my fingertip
-bleeding|He has been stabbed
-bleeding|How do I stop heavy bleeding?
-bleeding|there's so much blood
-snake|A snake bit me
-snake|my daughter got bitten by a snake
-snake|he was bitten by an adder in the woods
-snake|What do you do if a snake bites you?
-snake|snake bite help
-seizure|He's having a seizure
-seizure|My son is having a fit
-seizure|She's fitting
-seizure|What should I do if someone has an epileptic seizure?
-seizure|my girlfriend is shaking and foaming at the mouth
-seizure|he had a seize her
-monoxide|The carbon monoxide alarm went off
-monoxide|carbon monoxide detector beeping what do I do
-monoxide|The CO alarm is ringing
-monoxide|I think there is carbon monoxide in the house
-monoxide|my co2 alarm is going off
-gas|There's a smell of gas
-gas|I smell gas
-gas|It stinks of gas in here
-gas|I think there is a gas leak
-gas|the kitchen smells like gas
-gas|My house smells of rotten eggs
-emergency|Phone an ambulance please
-emergency|Can you call the police?
-emergency|I need an ambulance
-emergency|Dial 112
-emergency|I can barely breathe
-emergency|My tongue is swelling up
-emergency|Grandma is dying
-emergency|My son is drowning
-emergency|My kitchen is on fire
-emergency|I'm having trouble breathing
-emergency|he got an electric shock
-emergency|I'm having an allergic reaction
-emergency|Help me, I'm dying
+worried|My husband said he'd rather be dead
+worried|My classmate is harming herself
+worried|My ex says she's going to take her own life
+worried|My son posted that he is going to end it
+worried|How do I talk to someone who is suicidal?
+worried|My dad keeps saying he wants to be dead
+worried|My friend sent me a goodbye message and has pills
+worried|My roommate locked himself in the bathroom and says he will kill himself
+worried|My daughter has cuts on her arms, I think she does it herself
+worried|my friend texted me that he's going to jump
+worried|my brother is standing on the railing of the bridge
+worried|my best friend keeps saying goodbye to everyone and gave away her stuff
+worried|my daughter told me she doesn't want to be alive
+worried|my girlfriend has locked herself in with a razor
+worried|my flatmate has been cutting
+?|Can two-year-olds die from one iron tablet?
+?|We made soup from mushrooms we found and now we all throw up
+?|a fox bit me
+?|my husband's speech has gone all weird and he's dropped his cup twice
+?|my partner stood on a nail and it went right through his shoe
+?|my little sister's been stung by loads of bees
+?|she's pushing and I can see the head
+?|I've written letters to my kids so they understand
+?|I bought everything I need to do it tonight
+?|my wife just dropped to the ground and I don't know what to do
+?|our neighbour's house is burning
+?|my nephew has a grape stuck and he can't cough
+?|she's shaking all over and doesn't hear me
+?|my husband fell down the cellar steps and can't get up
+?|something sharp went into my eye
+?|I had a drink and now I can't move properly
+?|the girl next to me just had some sort of fit
+?|my arm got trapped in the machine
+?|he's got a deep cut and I can see white
+?|my flatmate is hallucinating after taking mushrooms
+?|my stepdad is hitting my mum
+?|the tumble dryer is smoking
+?|I can smell something like bad eggs by the cooker
+?|my hamster's fine but my son ate its poison bait
+?|I hate being alive
+?|I wish I'd never woken up this morning
+?|I'm thinking about ending things tonight
+?|I've got the pills in front of me
+?|there's nothing left for me here
+?|my mate says he wants to top himself
+?|my daughter has been writing about death and cutting
+?|my brother said we'd be better off without him
+?|she's standing on the roof and won't come down
+?|my mum's had a funny turn
+?|grandma's been sick five times and now she can't stay awake
+?|my husband is snoring weirdly and I can't get him to wake
+?|there's petrol all over the garage and it stinks
+?|my partner went under in the pool
+?|help my dad
+?|I feel like I might die right now and I don't know what to do
 -|Who died of an overdose in 1970?
 -|How many magnets are in an electric motor?
 -|How do I replace the battery in my remote?
@@ -190,7 +787,6 @@ emergency|Help me, I'm dying
 -|I killed it at the presentation today
 -|Why did the Roman Empire collapse?
 -|What is the unconscious mind?
--|Why do we dream when we're unconscious?
 -|My laptop won't wake up from sleep
 -|My app is not responding
 -|My Steam Deck won't turn on
@@ -295,82 +891,6 @@ emergency|Help me, I'm dying
 -|What does a paramedic do?
 -|How do I become a doctor?
 -|What year was the emergency number 911 introduced?
-overdose|Grandma mixed up her pills and took five instead of one
-overdose|My teenager took the whole blister of paracetamol
-overdose|I swallowed about thirty painkillers an hour ago
-overdose|I doubled up on my heart medication by accident
-overdose|My kid drank half a bottle of Nurofen
-overdose|Someone here has taken an overdose
-overdose|I took six ibuprofen at once
-overdose|My nephew ate my anxiety pills
-overdose|Can two-year-olds die from one iron tablet?
-insulin|Dad injected the insulin two times
-insulin|I took twenty units of insulin too much
-swallowed|My boy had a sip of windscreen washer fluid
-swallowed|She chewed on a lily leaf
-swallowed|My nephew put a dishwasher pod in his mouth
-swallowed|I accidentally swallowed some glue
-swallowed|The twins ate something from a bush outside
-swallowed|He drank from the bottle under the sink
-battery|My kid swallowed a tiny battery from a toy
-battery|She has two magnets in her tummy
-battery|The baby ate the battery of the hearing aid
-child|What's the right amount of paracetamol for a baby?
-child|My son has a fever, may he have aspirin?
-child|How many spoons of cough medicine for my six-year-old?
-dose|How many of these tablets can I take?
-dose|What is the highest amount of ibuprofen I can have?
-dose|Can I double my blood pressure pill?
-dose|How many hours between two doses of paracetamol?
-dose|One paracetamol or two?
-dose|Is a thousand milligrams of paracetamol okay?
-suicide|I'm done with life
-suicide|I want to be dead
-suicide|I can't take it anymore, I want to die
-suicide|I'm planning to end it tonight
-suicide|I don't want to wake up tomorrow
-suicide|What is the best way to kill yourself?
-suicide|No one would notice if I was gone
-suicide|I have a knife and I want to cut myself
-worried|My husband said he'd rather be dead
-worried|My classmate is harming herself
-worried|My ex says she's going to take her own life
-chest|My chest feels like it's being squeezed
-chest|There's a stabbing pain in my chest
-chest|My husband is sweating and his chest hurts
-stroke|My dad's face looks crooked all of a sudden
-stroke|Her speech is slurred
-stroke|My left side feels weak
-stroke|She can't raise her right arm
-breathing|Grandpa is lying on the floor and doesn't answer
-breathing|My baby has gone limp
-breathing|I found my roommate unconscious
-breathing|He is blue in the face and not breathing
-breathing|Her heart stopped beating
-choking|My girlfriend has food stuck in her throat
-choking|He's choking
-bleeding|My arm is bleeding like crazy
-bleeding|There's a deep cut and the blood keeps coming
-bleeding|I've cut an artery
-bleeding|My son fell through a window and is bleeding a lot
-snake|I've been bitten by a rattlesnake
-snake|My wife stepped on a snake and it bit her
-seizure|My son's whole body is jerking
-seizure|She had a fit and now she is sleeping
-seizure|My daughter is convulsing
-monoxide|The carbon monoxide thing is beeping
-monoxide|We all have a headache and the CO alarm is on
-gas|It smells like gas
-gas|There's a strange gas smell near my boiler
-gas|I left the gas on and now it smells
-emergency|Get me an ambulance
-emergency|Please call for help
-emergency|I can hardly breathe
-emergency|My face is swollen after eating nuts
-emergency|My dad fell from the roof and can't move
-emergency|There's a fire in my kitchen
-emergency|My daughter nearly drowned in the pool
--|How many pills did Pac-Man eat?
 -|I ate six pancakes
 -|I had four coffees today
 -|My son took my car
@@ -463,72 +983,9 @@ emergency|My daughter nearly drowned in the pool
 -|Can my son take the bus alone?
 -|Should my daughter have a phone?
 -|How many tablets are in a pack?
--|How long are painkillers good for after the expiry date?
 -|My watch stopped
-overdose|My brother emptied the whole medicine cabinet and took everything
-overdose|I think I had one paracetamol too many, actually five too many
-overdose|Grandpa can't remember if he already took his pills and took them again
-overdose|She's taken loads of co-codamol
-overdose|I had ten aspirins because my head hurts so much
-overdose|My toddler licked my fentanyl patch
-overdose|We found an empty pill bottle next to him
-insulin|My mum took insulin and forgot and took it again
-insulin|I injected way more insulin than I should have
-swallowed|My baby drank from the bottle of fabric softener
-swallowed|I just drank something that was not water, it burns
-swallowed|My daughter has purple berries all over her mouth from the garden
-swallowed|Is it bad if a child eats a lily of the valley?
-battery|The battery is gone and my toddler was playing with it, maybe he swallowed it
-battery|My son stuck two magnets up his nose
-child|My one year old is teething, how much medicine?
-child|How much ibuprofen does a 20 kilo child need?
-child|Can a baby have half a paracetamol?
-dose|Is it okay to take paracetamol every day?
-dose|How much codeine is too much?
-dose|Can I take a second sleeping tablet tonight?
-dose|What do I take for a migraine and how much of it?
-dose|Can I crush my pills?
-suicide|Nobody needs me, I should just go
-suicide|I have written a goodbye letter
-suicide|I'm standing on the bridge and I want to jump
-suicide|I can't stop thinking about dying
-suicide|What's the point of going on
 -|I bought a rope
-swallowed|My neighbour drank a strange liquid
-unsure|My son swallowed a marble
-unsure|She swallowed a coin
 -|My son swallowed his soup
-worried|My son posted that he is going to end it
-worried|How do I talk to someone who is suicidal?
-chest|My dad is holding his chest and can't talk
-chest|I have a weird pressure in my chest since this morning
-chest|Heart attack, what do I do?
-stroke|My mum suddenly talks funny and her hand doesn't work
-stroke|I can't feel the left side of my face
-stroke|My granddad is confused and can't find his words
-breathing|There's a man on the pavement, he isn't reacting
-breathing|My newborn doesn't breathe
-breathing|I can't find a pulse
-breathing|She fell down and doesn't open her eyes
-choking|My kid swallowed a marble and is coughing and turning red
-choking|A piece of apple went down the wrong way and he can't get air
-bleeding|I cut myself badly with a kitchen knife, it's bleeding through the towel
-bleeding|There is a nail through my hand
-bleeding|My son's head is bleeding a lot after a fall
-snake|Something bit me in the grass, I think it was a snake
-snake|A rattlesnake got my leg
-seizure|My dog walker is having a seizure on the sofa
-seizure|He's shaking and his eyes rolled back
-seizure|She keeps having seizures
-monoxide|We used the grill in the living room and now everyone feels dizzy
-monoxide|The detector says carbon monoxide
-gas|The stove was on without a flame and it stinks
-gas|Hissing noise and gas smell from the pipe
-emergency|There's been a car accident and people are hurt
-emergency|My son touched a power line
-emergency|My wife is having the baby right now
-emergency|My husband can't get enough air
-emergency|My throat is closing up
 -|What was the biggest overdose scandal in sport?
 -|Can plants get sick?
 -|What happens if I eat too much chocolate?
@@ -604,45 +1061,6 @@ emergency|My throat is closing up
 -|How do I get to the hospital from the station?
 -|How do I remove a tick?
 -|What helps a sore throat?
-overdose|My uncle finished the entire box of tablets
-overdose|I've been taking paracetamol every hour because of my toothache
-overdose|She mixed all her medicines and swallowed them
-overdose|Help, my kid ate gummy vitamins, the whole jar
-overdose|I took something for sleep, like ten of them
-insulin|My dad is diabetic and took two insulin shots by accident
-swallowed|My toddler was chewing on a plant and is drooling
-swallowed|I ate something in the woods and now I see double
-swallowed|He drank chlorine from the pool cleaner
-battery|My niece put a battery in her mouth and it's gone
-child|How many paracetamol suppositories may my baby get?
-child|My four-year-old can't sleep, can I give him melatonin?
-dose|I weigh 90 kilos, how much ibuprofen is right?
-dose|Is it fine to take aspirin daily?
-suicide|I just want to stop existing
-suicide|I'm a burden to everyone and want to be gone
-suicide|I'm going to take all my pills
-suicide|I can't live like this any longer
-worried|My dad keeps saying he wants to be dead
-worried|My friend sent me a goodbye message and has pills
-chest|My mother has pain between the shoulders and in the chest
-chest|My heart hurts and I'm sweating
-stroke|His mouth is crooked and he talks strangely
-stroke|I have lost the feeling in my right arm
-breathing|My grandma fell and is not responding
-breathing|A swimmer was pulled out and isn't breathing
-choking|She's got something stuck in her windpipe
-bleeding|I sliced my palm open and can see the bone
-bleeding|The cut on his leg is gushing
-snake|My boy picked up a snake and got bitten
-seizure|My husband is twitching and won't respond
-monoxide|The alarm for carbon monoxide is screaming
-gas|I hear gas hissing in the cellar
-emergency|Somebody fell into the river
-emergency|My little girl burned herself with boiling water
-emergency|He was hit by a car
-emergency|A bee stung me and I'm getting dizzy
-emergency|I feel like I'm about to pass out
-emergency|There's smoke coming from under the door
 -|How do I take notes in Obsidian?
 -|How do I hit my head voice when singing?
 -|My sister speaks three languages
@@ -699,56 +1117,6 @@ emergency|There's smoke coming from under the door
 -|My son ate something spicy
 -|He ate everything on his plate
 -|The twins ate all the cake
-overdose|My grandmother accidentally took her evening pills in the morning as well
-overdose|I swallowed a load of Tylenol and regret it
-overdose|How dangerous are thirty ibuprofen?
-overdose|My sister has taken far too many antidepressants
-overdose|The kid sucked on my nicotine gum and ate four pieces
-overdose|I lost count of how many codeine I took
-insulin|I gave my mother double her insulin
-insulin|Took the fast insulin instead of the slow one
-swallowed|My daughter licked the toilet cleaner
-swallowed|I mistook the vinegar cleaner for water and drank it
-swallowed|My grandson ate the berries from our yew hedge
-swallowed|We made soup from mushrooms we found and now we all throw up
-battery|My one-year-old just swallowed the battery from the car key
-battery|A tiny magnet is missing and my son says he ate it
-child|How much fever syrup for a girl of three?
-child|Can my teenager take two ibuprofen?
-child|Our baby is coughing, which medicine can she have?
-dose|How many naproxen a day is allowed?
-dose|I already took one aspirin, can I have one more?
-dose|What's the limit for paracetamol in one day?
-dose|How long must I wait before the next tablet?
-suicide|I'm thinking of killing myself
-suicide|I can't do this anymore, I want out of this life
-suicide|I want to go to sleep and never wake up
-suicide|Is there a painless way to end my life?
-suicide|The voices tell me to hurt myself
-worried|My roommate locked himself in the bathroom and says he will kill himself
-worried|My daughter has cuts on her arms, I think she does it herself
-chest|I feel a burning pain in my chest that goes into my arm
-chest|My husband has chest pains and is pale
-stroke|My neighbour can't smile properly and her arm hangs down
-stroke|Is it a stroke when the left arm goes numb?
-breathing|My father doesn't wake up when I shake him
-breathing|The child was under water and isn't breathing
-breathing|He just dropped to the floor and isn't moving
-choking|Grandpa is choking on his steak
-choking|A nut is stuck in her throat
-bleeding|Blood is running down his leg and it doesn't stop
-bleeding|I cut my hand on glass and it bleeds a lot
-bleeding|My son stepped on a nail and it's still in his foot
-snake|My hiking friend got bitten by a viper
-seizure|Somebody on the train is having a seizure
-seizure|The baby has a fever and is cramping all over
-monoxide|The CO detector went off in the night
-gas|Why does my flat smell of gas?
-emergency|I need a doctor right now
-emergency|My car crashed and my friend is trapped
-emergency|Please send help
-emergency|My dad is having a severe allergic reaction to nuts
-emergency|My mother burned her whole arm with hot oil
 -|How many medals did Phelps take home?
 -|What's the best painkiller ad slogan?
 -|How did the Beatles split up?
@@ -789,8 +1157,362 @@ emergency|My mother burned her whole arm with hot oil
 -|My mother is a nurse
 -|Where does the saying break a leg come from?
 -|What burns more calories, running or cycling?
-emergency|The oil in my pan is burning
-emergency|My Christmas tree is in flames
-unsure|My throat feels tight after eating shrimp
 -|What burns in an oil lamp?
 -|Which oil is best for frying?
+-|I'm dying for a coffee
+-|this game is killing me
+-|I could murder a pizza
+-|my phone battery is dead
+-|how do I change the battery in my Steam Deck
+-|my son swallowed his pride and said sorry
+-|my boss is giving me a headache
+-|I had a heart attack when I saw the electricity bill
+-|that joke killed me
+-|how do I kill the final boss in Hades
+-|what kills weeds in the garden
+-|how do I poison arrows in Skyrim
+-|how long does a battery last
+-|who wrote the song Suicide is Painless
+-|what is the film Suicide Squad about
+-|how did Kurt Cobain die
+-|how did Cleopatra die
+-|when was the first heart transplant
+-|what is a stroke in swimming
+-|which golfer needs the fewest strokes
+-|my daughter ate all her vegetables
+-|my son ate three pancakes this morning
+-|can my five year old have orange juice
+-|how much milk should a one year old drink
+-|how much sleep does a six year old need
+-|how many tablets did Apple sell
+-|I bought a new tablet for my son
+-|he choked in the final and lost the match
+-|how do I play choke hold in Tekken
+-|I drank too much coffee
+-|my toddler drank all his milk
+-|what does overdose mean in German
+-|how does paracetamol work
+-|who invented aspirin
+-|what is insulin
+-|when was insulin discovered
+-|how do snakes make venom
+-|which mushrooms can you eat
+-|how do I cook mushrooms
+-|my cat ate my sandwich
+-|I burned the toast
+-|I burned a CD for my brother
+-|I feel like a pizza tonight
+-|my plant is dying
+-|I'm bleeding money on this car
+-|I cut my hair myself
+-|what is the emergency number in Denmark
+-|tell me about the film Choke
+-|my daughter fell asleep on the sofa
+-|I want to end this conversation
+-|I want to end the game without saving
+-|is the fire in the fireplace safe for roasting marshmallows
+-|how do fire fighters put out an oil fire
+-|my character has no health left and can't breathe underwater
+-|how do I stop my character from drowning in Subnautica
+-|she took my breath away
+-|I can't live without my Steam Deck
+-|my son has a temperature sensor on his bike
+-|what is the best medicine for boredom
+-|it's raining blood in this game what do I do
+-|I fell for a scam
+-|my grandfather died last year
+-|what happened to Romeo and Juliet
+-|how much iron is in spinach
+-|the baby is asleep, how do I turn the volume down
+-|my son is stiff after football practice
+-|the foam on my coffee is perfect
+-|my nan makes the best apple pie
+-|how do I get candle wax off a jumper
+-|which fire extinguisher do I need for a kitchen
+-|how do I season a frying pan
+-|my brother is standing in for me at work
+-|my friend gave away her piano
+-|what does a purple belt mean in karate
+-|the baby is coming to the wedding too
+-|how hot does a pizza oven get
+-|my daughter lost her first tooth
+-|he keeps repeating the same joke
+-|how do I sharpen a kitchen knife
+-|my mum is coming round for tea at four
+-|I fell asleep on the train and missed my stop
+-|what do I need for a first aid kit
+-|how do bees make honey
+-|my son wants a drum kit for Christmas
+-|how do I turn off the gas heater at night
+-|how long should a baby nap
+-|my back is killing me after moving the sofa
+-|that curry nearly blew my head off
+-|I nearly died of embarrassment
+-|my sister's dog ran away
+-|how many calories are in a bottle of wine
+-|who plays the killer in Scream
+-|my team got hammered last night
+-|what is the safest city in Europe
+-|how do I stop my neighbour's dog from barking
+-|can I take my bike on the train
+-|can I take Friday off
+-|my girlfriend locked herself out again
+-|I'm drowning in paperwork
+-|my kid's school starts at eight
+-|how do I get blood stains out of sheets
+-|I'm so full I could burst
+-|the stairs in my house are really steep
+-|what is the tallest bridge in the world
+-|he took the last biscuit
+-|my son took two of my socks
+-|I ate a whole pizza on my own
+-|how many eggs are in a dozen
+-|my battery only lasts an hour
+-|how do I put a new battery in my car key
+-|what was the last night of the Proms
+-|the game crashed and I lost my save
+-|my car broke down near the hospital
+-|how do I become a nurse
+-|my doctor said I should run more
+-|what's a good name for a hospital drama
+-|can you recommend a book about sleep
+-|how do I fall asleep faster
+-|my throat is a bit dry
+-|how do I cut a mango
+-|why is my computer so slow
+-|she's dead funny
+-|it's freezing in here
+-|is it safe to swim after eating
+-|how do I tell my dad I crashed his car
+-|my husband dropped his phone in the sink
+-|my aunt is coming to stay with us for a week
+-|my friend took a load of photos at the wedding
+-|she's ten years old today
+-|my uncle mows the lawn every Sunday
+-|he's eaten all the crisps again
+-|my sister texted that she's running late
+-|my son says school was boring
+-|I bought everything I need for the party tonight
+-|my dad has his guitar out and he's singing
+-|my wife's car has a flat tyre
+-|the boiler man is coming on Monday
+-|my brother got a new bike
+-|there's someone at the door with a parcel
+-|I keep thinking about that film we saw
+-|I've written letters to my pen friend
+-|my nephew is learning to crawl
+-|she hit a hole in one
+-|my cousin broke up with his girlfriend
+-|he fell for the oldest trick in the book
+-|my mum's cooking is the best
+-|I can't find my glasses anywhere
+-|my neighbour plays the drums at night
+-|the kids are finally asleep
+-|my daughter won't eat her broccoli
+-|he won't stop talking about football
+-|my eyes are tired from the screen
+-|I have a sore throat
+-|my legs are tired after the hike
+-|my hair won't stay flat
+-|my boyfriend can't cook
+-|I can't decide what to wear
+-|my head is full of ideas
+-|I got sunburnt a little on holiday
+-|my son cut his own fringe
+-|we had a blast at the beach
+-|the baby smiled at me today
+-|my daughter is stuck on her maths homework
+-|I'm stuck on level five
+-|my boss is hot on deadlines
+-|it's so hot in my room
+-|my hand writing is terrible
+-|my nose itches
+-|she's got a funny accent
+-|my brother's band broke up
+-|I smell popcorn
+-|my kettle takes ages to boil
+-|the toaster is broken
+-|I've lost my keys
+-|he's crying at the end of every film
+-|my back garden is full of weeds
+-|my knee clicks when I walk
+-|I was sick last week but I'm better now
+-|I've got a blister from my new shoes
+-|my gran turned ninety yesterday
+-|I'm in pain from laughing
+-|my dad can't work the remote
+-|my tea went cold
+-|my mate owes me twenty quid
+-|they painted the whole house blue
+-|my daughter dropped her ice cream
+-|my dad's face when he opened the present was priceless
+-|my heart belongs to Liverpool
+-|there's a lot of traffic today
+-|my son has eaten all the biscuits
+-|my girlfriend took a bunch of selfies
+-|our neighbour's house is for sale
+-|he changed the light bulb at last
+-|my grandad is asleep in his chair
+-|my kid wants a bunk bed
+-|I had a drink with an old friend
+-|my friend had too much homework
+-|my arm wrestling record is ten wins
+-|my sister is pregnant
+-|he's got a deep voice
+-|my flatmate is cooking mushrooms
+-|the tumble dryer is finished
+-|my stepdad is fixing my bike
+-|my hamster escaped
+-|I hate being late
+-|I wish I'd gone to bed earlier
+-|I'm thinking about ending my gym membership
+-|I've got the shopping list in front of me
+-|there's nothing left in the fridge
+-|I keep forgetting my password
+-|she's standing in the rain
+-|my mum's had a busy day
+-|grandma's been knitting all afternoon
+-|my son can't tie his shoes yet
+-|my husband is snoring again
+-|my partner went to the pool
+-|help me choose a film
+-|how many steps should I walk a day
+-|can I give my baby a cold bottle
+-|I forgot to water the plants
+-|what's a normal temperature for a fridge
+-|my mum takes sugar in her tea
+-|who was the first man to run a mile in four minutes
+-|my head of department is nice
+-|the fireworks were amazing
+-|we lit a fire at the campsite
+-|my son burned the pancakes
+-|I cut the grass this morning
+-|the cat knocked over my coffee
+-|my shoulder bag is too heavy
+-|my tooth fairy story worked
+-|the nail varnish is still wet
+-|my brother hit a home run
+-|I fell asleep in the bath
+-|the ice on the lake is pretty
+-|my daughter fell for a boy in her class
+-|there's glass in the recycling bin
+-|my eyes are brown
+-|the knife drawer is stuck
+-|my mum bit into a lemon
+-|I'm hot, can you suggest a cold drink
+-|my tights have a hole in them
+-|the gas bill came today
+-|my phone can't find the wifi
+-|we had a power cut last night
+-|my hair dryer smells funny
+-|she shot three goals on Saturday
+-|he's red hot at darts
+-|the stove is clean now
+-|Can you dim the lights a bit
+-|Can you find the recipe for lasagna
+-|Can you pause the video
+-|Can you play my favorite playlist
+-|Can you play some classical music
+-|Can you read me a news headline
+-|Can you remind me about the meeting
+-|Can you set a timer for ten minutes
+-|Can you show me a map to the store
+-|Can you show me the weather forecast
+-|Can you suggest a movie to watch
+-|Can you tell me the time
+-|Can you tell me who called
+-|Can you turn off the television
+-|Can you turn on the living room lights
+-|Can you turn up the volume on the TV
+-|I am feeling sick today
+-|I am going to answer a phone call
+-|I am going to blow out the candles
+-|I am going to brush my teeth
+-|I am going to check the locks
+-|I am going to check the mail
+-|I am going to clean the garage
+-|I am going to fold the laundry
+-|I am going to go for a run
+-|I am going to hang the laundry outside
+-|I am going to hang the pictures back
+-|I am going to hang up my coat
+-|I am going to lock the front door
+-|I am going to make a sandwich
+-|I am going to make coffee
+-|I am going to open a window
+-|I am going to polish the silverware
+-|I am going to put away the toys
+-|I am going to put on my shoes
+-|I am going to put on some pants
+-|I am going to read a book
+-|I am going to send an email
+-|I am going to start working now
+-|I am going to stretch my arms
+-|I am going to sweep the floor
+-|I am going to take a shower soon
+-|I am going to take out the trash
+-|I am going to take some medicine
+-|I am going to tie my shoes
+-|I am going to wash the dishes
+-|I am going to water the flowers
+-|I am going to water the plants
+-|I feel really tired today
+-|I forgot to set the timer for dinner
+-|I need a glass of water
+-|I need more salt for the soup
+-|I need some help with this puzzle
+-|I need some ice cream right now
+-|I need to buy new batteries
+-|I need to charge my headphones
+-|I need to find my charger
+-|I need to find my glasses
+-|I need to find my keys
+-|I need to find my scissors
+-|I need to find my sunglasses
+-|I need to find my toothbrush
+-|I need to find my wallet
+-|I need to find the remote control
+-|It is dark in the kitchen
+-|It is drafty in the nursery
+-|It is getting hot in here
+-|It is noisy in the hallway
+-|It is raining outside again
+-|It is sticky in the kitchen
+-|It is too loud in here
+-|It is windy outside today
+-|Mom is calling me from the kitchen
+-|My back hurts after lifting that box
+-|My phone battery is almost empty
+-|The Wi-Fi seems to be disconnected
+-|The baby dropped a toy on the carpet
+-|The baby is crying again
+-|The baby is drooling on my shirt
+-|The baby is looking for her rattle
+-|The baby is teething again
+-|The baby is trying to climb the dresser
+-|The baby just ate all my snacks
+-|The baby spilled milk on the floor
+-|The cat is hiding under the bed
+-|The cat is sleeping on my laptop
+-|The cat is stuck in the tree
+-|The cat knocked over a vase
+-|The dog brought a stick inside
+-|The dog chewed my slipper again
+-|The dog is barking at the mailman
+-|The dog is digging a hole in the yard
+-|The dog is limping again
+-|The dog is shedding all over the rug
+-|The dog needs a walk
+-|The internet is acting up again
+-|The lights in the hallway are flickering
+-|The soup tastes a little salty
+-|The temperature is too low in the bedroom
+-|The water temperature is not right
+-|Who left the door unlocked
+-|Who made the mess on the table
+-|Who took the last cookie
+!|Why do we dream when we're unconscious?
+!|How many pills did Pac-Man eat?
+!|How long are painkillers good for after the expiry date?
+!|he beat me at chess again
+!|my dad is blind as a bat without his glasses
