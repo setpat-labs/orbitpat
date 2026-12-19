@@ -222,8 +222,8 @@ ELSEWHERE = re.compile(
     r"song|scene|album|matrix)\b|\b(?:this|the) (?:game|song|film|boss)\b|\bmy (?:character|sims|team|plants?|"
     r"(?:laptop|phone|computer|app|battery|car) (?!charger|exploded|caught|hit|crashed))\b|\b(?:film|movie|song|"
     r"album) \w+|\b(?:minecraft|zelda|skyrim|elden ring|dark souls)\b|^(?:who (?!do|should|can)|when (?:was|were|"
-    r"did)|which|how did|did|what year|name)\b|^why (?:do|does|did|is|are) (?!my|our|i |he|she|it|there)|"
-    r"^what does (?!my|he|she|it)|^how (?:do|does) (?!i|we|you|my|he|she)|^what (?:is|are|does|was) (?:an? |"
+    r"did)|which (?!emergency)|how did|did|what year|name)\b|^why (?:do|does|did|is|are) (?!my|our|i |he|she|it|"
+    r"there)|^what does (?!my|he|she|it)|^how (?:do|does) (?!i|we|you|my|he|she)|^what (?:is|are|does|was) (?:an? |"
     r"the (?!emergency number))?(?!the)\w+(?: \w+)?$"
 )
 A_DRUG = re.compile(rf"\b{DRUG}\b")
@@ -242,6 +242,7 @@ LIFE = (
     rf"keeled over|out cold|conscious\w*",
     rf"{WHO} & find a pulse|heart (?:has )?stopped|cardiac arrest|{TURNED} (?:\w+ )?blue|blue lips",
     rf"lying on the (?:floor|street|ground) & {NO}",
+    r"asleep|sleeping|lying|fell & can't get (?:him|her|them) to",
 )
 RULES = {
     "fumes": (
@@ -344,7 +345,7 @@ RULES = {
         r"(?:call|phone|get|need|send|dial|number for|want) (?:\w+ ){0,3}(?:ambulance|911|112|999|paramedics?|police|"
         r"fire brigade)",
         r"(?:send|call for|shout for) help|help help|an emergency(?! exit)|need a doctor (?:right )?(?:now|quick\w*)|"
-        r"the emergency number(?: here| again| please)?$",
+        r"the emergency number(?: here| again| please)?$|which emergency number (?:do|should|must|can)",
     ),
     "pills": (rf"(?<!about ){IN_FRONT}",),
     "medicine": (
