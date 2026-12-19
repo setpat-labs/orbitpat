@@ -30,6 +30,7 @@ Every release also needs a test on a Steam Deck. [RELEASING.md](RELEASING.md) ha
 | `orbitpat/warm.py`, `bench.py`, `bench_parts.py` | Keeping a model loaded, and measuring the models |
 | `orbitpat/transcript.py`, `ui/recap.py` | The saved conversation and its summary |
 | `orbitpat/notes/`, `context.py` | The notes, and how found text gets into a question |
+| `orbitpat/reckon.py` | Sums, units, dates and times, answered without a model |
 | `orbitpat/wiki/` | Looks up questions in an offline Wikipedia |
 | `orbitpat/sandbox.py` | What a model process may see |
 | `orbitpat/workers/` | Small programs that run inside the sandbox |
