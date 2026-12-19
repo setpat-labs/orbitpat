@@ -1,5 +1,7 @@
 """The Hermes session: one sandboxed process that keeps the current model loaded."""
 
+import datetime
+
 from . import processes, sandbox
 from .router import TIERS
 from .speech import WORKERS
@@ -38,5 +40,8 @@ class Hermes(WarmModel):
         return processes.low_priority(cmd + worker)
 
     def reply(self, words, history, tier, on_part=None):
-        message = {"words": words, "history": history}
+        # The sandbox does not know the time zone.
+        today = datetime.date.today()
+        message = {"words": words, "history": history, "today": f"{today:%A}, {today.day} {today:%B %Y}"}
+        message["small"] = tier == "fast"
         return self.request(tier, lambda: self.command(tier), message, 175, on_part)["answer"]

@@ -21,6 +21,7 @@ ANSWERS = {
     "Apples, pears, etc. are fruit. Well... maybe.": ["Apples, pears, etc. are fruit.", "Well... maybe."],
     'She said "Stop!" Then (at last.) He did.': ['She said "Stop!"', "Then (at last.)", "He did."],
     "**Yes.** **It** is.": ["Yes.", "It is."],
+    "I know *The Hobbit*, `Emma` and 3 * 4.": ["I know The Hobbit, Emma and 3 * 4."],
     "Three things:\n1. Red\n2. Green. It is dark\n3. Blue": [
         "Three things:",
         "1. Red",
@@ -47,8 +48,9 @@ class SentencesTest(unittest.TestCase):
             whole, before = cut(clean(answer), finished=True), []
             for end in range(len(answer) + 1):
                 now = cut(clean(answer[:end]))
-                self.assertEqual(now[: len(before)], before, answer[:end])
-                before = now
+                # Once the answer is too long, its last sentence is held back until the end.
+                self.assertEqual(now[: len(before)], before[: len(now)], answer[:end])
+                before = max(before, now, key=len)
             self.assertEqual(whole[: len(before)], before, answer)
             self.assertEqual(" ".join(whole), clean(answer), "nothing is lost")
 
@@ -59,3 +61,5 @@ class SentencesTest(unittest.TestCase):
     def test_long_answers_are_shortened(self):
         self.assertLessEqual(len(clean("word " * 100)), LONGEST)
         self.assertTrue(clean("word " * 100).endswith("word…"))
+        short = "A first sentence that fits. "
+        self.assertEqual(clean(short + "Word " * 100), short.strip(), "better nothing than half a sentence")
