@@ -112,7 +112,7 @@ The installer offers a small Wikipedia. Add a larger one yourself if you have th
 | `./install.sh --only wiki-intros` | The introduction of every article in English Wikipedia | 14.4 GB |
 | `./install.sh --only wiki-full` | English Wikipedia without pictures. Also finds words deep inside an article | 52.7 GB |
 
-The guide shows [how to ask](guide.md#wikipedia). Chat, sums and questions about you are not looked up. The introduction of the article that fits, sometimes two, goes along with the question, cut to a few sentences.
+The guide shows [how to ask](guide.md#wikipedia). Chat, sums and questions about you are not looked up. The introduction of the article that fits, sometimes two, goes along with the question, cut to a few sentences. So do the rows of its fact box that answer the question, such as a height or a population. People of your own life, such as "my son Noah", are not looked up.
 
 Set `wikipedia = false` to switch it off, or use `--skip wiki-simple --skip libzim` to leave it out. With several files in `~/.local/share/orbitpat/wikipedia`, the largest is used. Any other Wikipedia `.zim` file from [Kiwix](https://library.kiwix.org) works there too. Kiwix removes old versions after a few months. If a download is no longer there, update Orbitpat or put a newer file in that folder.
 
