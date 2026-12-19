@@ -116,6 +116,15 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(context.gather(sources, "How old is Noah?"), [note])
         self.assertEqual(context.gather(sources, "How old is the ark?"), [note, article])
 
+    def test_a_model_may_tell_what_a_note_says(self):
+        note = context.Snippet("Note", "Pancakes", "Two eggs.")
+        article = context.Snippet(SOURCE, "Norway", "Population, 2026 estimate: 5,627,400.")
+        self.assertIn("you may tell them", context.prompt("How many eggs?", [note, article]))
+        asked = context.prompt("How many people live in Norway?", [article])
+        self.assertNotIn("you may tell them", asked)
+        self.assertIn("from which year", asked)
+        self.assertTrue(asked.endswith("Question: How many people live in Norway?"))
+
     def test_broken_off_questions_are_not(self):
         for words in ("What is the", "Tell me about the, um", "When did the"):
             self.assertIsNone(search_words(words), words)

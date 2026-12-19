@@ -49,6 +49,8 @@ def route(say, history, earlier, chip):
 
 def tokens_read(log, start):
     """How much the model had to read before it could answer, without what it still knew from the question before."""
+    if log.stat().st_size == start:
+        return 0  # No model was asked.
     for _ in range(20):
         found = re.findall(r"prompt eval time =.*?/\s*(\d+) tokens", log.read_text(errors="replace")[start:])
         if found:
