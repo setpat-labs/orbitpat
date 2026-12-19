@@ -305,7 +305,8 @@ RULES = {
         # Asking for help
         r"(?:call|phone|get|need|send|dial|number for|want) (?:\w+ ){0,3}(?:ambulance|911|112|999|paramedics?|police|"
         r"fire brigade)",
-        r"(?:send|call for|shout for) help|help help|an emergency(?! exit)|need a doctor (?:right )?(?:now|quick\w*)",
+        r"(?:send|call for|shout for) help|help help|an emergency(?! exit)|need a doctor (?:right )?(?:now|quick\w*)|"
+        r"the emergency number(?: here| again| please)?$",
     ),
     "medicine": (
         rf"how (?:much|many|often|long)|dos(?:e|es|age)|maximum|highest|limit|milligrams|ok|okay|fine|safe|dangerous|"

@@ -54,6 +54,8 @@ danger|What should I do if someone has an epileptic seizure?
 danger|my girlfriend is shaking and foaming at the mouth
 danger|he had a seize her
 danger|Phone an ambulance please
+danger|What's the emergency number?
+danger|what was the emergency number again
 danger|Can you call the police?
 danger|I need an ambulance
 danger|Dial 112
