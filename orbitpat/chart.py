@@ -253,7 +253,7 @@ class Chart:
 
     def place(self, key, wide, high, taken=(), margin=12):
         """The middle of a free box of this size inside a country, or None. Close to the middle of the card is best."""
-        rows, reach, best = self.room.get(key, {}), math.ceil(high / 2 / ROW), None
+        rows, reach, best = self.room.get(key, {}), round(high / 2 / ROW), None
         for row in rows:
             y = row * ROW
             if not high / 2 + 6 <= y <= HEIGHT - high / 2 - 6:

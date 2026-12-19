@@ -78,7 +78,7 @@ Changes: the Piper project trained a speech model on these recordings. Neither g
 | [GeoNames](https://www.geonames.org) `map-data` | Names and positions of towns | 2026-12-19 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | GeoNames | Cleared, credit required |
 | [Natural Earth](https://www.naturalearthdata.com) `map-data` | Outlines of countries and lakes | 5.1.1 | [Public domain](https://www.naturalearthdata.com/about/terms-of-use/) | Made with Natural Earth | Cleared |
 
-- **Changed by Orbitpat:** both are in one file, which [tools/map](tools/map) builds and this project hosts, because GeoNames replaces its files every day. It has fewer columns, rounded outlines, some more English names, and no country for places in disputed areas. The notes at its top say so too. GeoNames gives its data "as is", without any warranty.
+- **Changed by Orbitpat:** both are in one file, which [tools/map](tools/map) builds and this project hosts, because GeoNames replaces its files every day. It has fewer columns, rounded outlines, some more English names, and no country for places in disputed areas or at disputed borders. The notes at its top say so too. GeoNames gives its data "as is", without any warranty.
 - **Borders** show who controls the land today, not who has a right to it. That is how Natural Earth draws them. The areas that it lists as disputed belong to no country here.
 
 ## From your system

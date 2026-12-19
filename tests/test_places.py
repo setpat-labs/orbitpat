@@ -216,12 +216,18 @@ class BuildTest(unittest.TestCase):
         shapefile(self.folder, "ne_50m_admin_0_countries", lands)
         area = [(8, 4), (8, 6), (10, 6), (12, 6), (12, 4), (10, 4)]
         shapefile(self.folder, "ne_50m_admin_0_breakaway_disputed_areas", [({"BRK_NAME": "Crimea"}, [area])])
+        borders = [({"FEATURECLA": kind}, [[(10, a), (10, b)]]) for kind, a, b in
+                   (("Disputed (please verify)", 0, 4), ("International boundary (verify)", 6, 10))]  # fmt: skip
+        shapefile(self.folder, "ne_50m_admin_0_boundary_lines_land", borders)
         shapefile(self.folder, "ne_50m_lakes", [({"scalerank": "0"}, [[(1, 1), (1, 2), (2, 2)]])])
         (self.folder / "admin1CodesASCII.txt").write_text("WW.01\tNorth\tNorth\t1\nEE.02\tBigtown\tBigtown\t2\n")
         towns = [
             (1, "Bigtown", "", 5, 5, "WW", 900000), (2, "Midtown", "Center", 5, 9, "WW", 50000),
             (3, "Center", "", 5, 18, "EE", 20000), (4, "Smalltown", "Midtown", 5, 19, "EE", 16000),
-            (5, "Sunny", "", 1, 1, "EE", 16000), (2886242, "Köln", "", 2, 2, "WW", 70000),
+            (5, "Sunny", "", 1, 19, "EE", 16000), (2886242, "Köln", "", 2, 2, "WW", 70000),
+            (6, "Claimed", "", 2, 10.5, "WW", 30000), (7, "Rounded", "", 8, 10.05, "WW", 30000),
+            (8, "Nearby", "", 2, 9.5, "WW", 30000), (9, "Exclave", "", 8, 15, "WW", 30000),
+            (int(build.EAST_JERUSALEM), "Shared", "", 8, 3, "WW", 30000),
         ]  # fmt: skip
         lines = []
         for number, name, others, lat, lon, code, people in towns:
@@ -258,11 +264,21 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(set(west), bitten)
         self.assertIn((1200, 600), self.outline(shapes["areas"][0][1]))
         kinds = sorted(line[0] for line in shapes["lines"])
-        self.assertEqual(kinds, ["b", "b", "c", "c", "d", "d"], "border, coast and edge of the area, each only once")
+        self.assertEqual(kinds, ["b", "c", "c", "d", "d", "d"], "each only once, and the disputed border is dashed too")
 
     def test_a_town_in_a_disputed_area_has_no_country(self):
         self.assertEqual(self.atlas.find("Where is Midtown?").places[0].country, "")
         self.assertEqual(self.atlas.find("Where is Bigtown, Westland?").places[0].country, "Westland")
+
+    def test_the_words_never_name_another_country_than_the_map_shows(self):
+        for name, facts in (
+            ("Claimed", "Claimed is in a disputed area."),  # GeoNames and the map disagree, at a disputed border.
+            ("Shared", "Shared is in a disputed area."),
+            ("Nearby", "Nearby is in Westland, region North."),  # They agree, next to the same border.
+            ("Rounded", "Rounded is in Westland, region North."),  # Only the map is rough here.
+        ):
+            self.assertEqual(self.atlas.find(f"Where is {name}?").facts, facts)
+        self.assertIsNone(self.atlas.find("Where is Exclave?"), "far inside the other country")
 
     def test_doubtful_names(self):
         self.assertIsNone(self.atlas.find("Where is Sunny?"), "it is a word")
