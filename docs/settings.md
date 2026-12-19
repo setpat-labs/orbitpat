@@ -54,7 +54,7 @@ Copy [config.example.toml](../config.example.toml) to `~/.config/orbitpat/config
 ORBITPAT_VOICE=alba ORBITPAT_THREADS=6 ~/.local/bin/orbitpat
 ```
 
-The skin, **Push to talk** and **Remember facts about me** in **Settings** are saved in this file too.
+The skin, **Push to talk**, **Remember facts about me** and **Full screen** in **Settings** are saved in this file too. The other choices there last until you close the window.
 
 ## Models
 
@@ -79,15 +79,15 @@ The installer adds two builds of llama.cpp, one for the graphics chip and one fo
 
 Orbit turns your speech into text with Parakeet. It makes about half as many mistakes as Whisper base.en and is faster once it is loaded, but needs about 0.7 GB more memory. After a pause of five minutes it has to load again, which takes 2.6 seconds. [How well it hears](benchmarks.md#how-well-it-hears) has the test.
 
-Whisper is installed too, and Orbit hears with it when Parakeet is not there or cannot load. That needs no setting and gives no error. **Settings** shows which one hears:
+Whisper is installed too, and Orbit hears with it when Parakeet is not there or cannot load. That needs no setting and gives no error. The line **Hearing** in **Settings** shows which one hears:
 
-| Settings | Meaning |
+| Hearing | Meaning |
 |---|---|
-| Hears with: Parakeet | Nothing to do |
-| Hears with: Whisper base.en (run ./install.sh for Parakeet) | You updated Orbitpat, or left Parakeet out with `--skip parakeet`. Run `./install.sh` in the cloned folder. It downloads only what is missing |
-| Hears with: Whisper base.en (Parakeet did not work) | Parakeet failed three times and Whisper took over until the next start. Run `./install.sh` again, which checks every file |
-| Hears with: Whisper base.en (Parakeet needs 6 GB of memory) | The computer has less than 6 GB of memory in all, so Orbit keeps the smaller one. `recogniser = "parakeet"` uses Parakeet anyway |
-| Hears with: Whisper base.en | You chose it |
+| Parakeet | Nothing to do |
+| Whisper base.en (run ./install.sh for Parakeet) | You updated Orbitpat, or left Parakeet out with `--skip parakeet`. Run `./install.sh` in the cloned folder. It downloads only what is missing |
+| Whisper base.en (Parakeet did not work) | Parakeet failed three times and Whisper took over until the next start. Run `./install.sh` again, which checks every file |
+| Whisper base.en (Parakeet needs 6 GB of memory) | The computer has less than 6 GB of memory in all, so Orbit keeps the smaller one. `recogniser = "parakeet"` uses Parakeet anyway |
+| Whisper base.en | You chose it |
 
 To stay with Whisper, set `recogniser = "whisper"` in `config.toml`, above any `[models]` or `[labels]` table, or start with `ORBITPAT_RECOGNISER=whisper`. The limit of 6 GB is a calculation, not a measurement: the Everyday model is a file of 2.7 GB and Parakeet adds up to 1.5 GB.
 
