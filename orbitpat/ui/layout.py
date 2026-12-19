@@ -12,6 +12,7 @@ from ..scene import SMALL, Scene, W, label, measure, roundbox
 from ..skins import SKINS
 from .chat import Chat
 from .common import MIC_SECONDS, RESTING, STEP, TURN_SECONDS, Button, badge, badge_width
+from .page import Page
 from .remember import QUIET
 from .words import Moment, Words
 
@@ -29,6 +30,7 @@ LISTENING = Moment(
 STARTING = Moment("One moment", text="The microphone is starting.\nSpeak when you see “I’m listening”.")
 WORKING = Moment("One moment", text="I’m turning your words into text.")
 WRONG_WORD = "Wrong word? Say “No, I said …” and the right word."
+TITLES = {"settings": "Settings", "advanced": "Advanced settings", "clear": "Clear chat"}
 CLOSE_AFTER = 1  # Seconds that "Close" has to be on offer before it works.
 ROW = 686  # The middle of the row with the main button.
 FOOT = 760  # The middle of the bottom line.
@@ -40,6 +42,7 @@ class Layout:
         cv, skin = self.cv, SKINS[name]
         stops = ("left", "right", "undo_button", "menu_button", "chat")
         focus = next((key for key in stops if self.focus and getattr(self, key) is self.focus), "left")
+        focus = "page_view" if self.page else focus
         self.skin_name, self.size = name, (cv.winfo_width(), cv.winfo_height())
         if self.size[0] < 50:  # Not on screen yet.
             self.size = (cv.winfo_reqwidth(), cv.winfo_reqheight())
@@ -54,17 +57,24 @@ class Layout:
         self.mic_shown = self.hints_shown = self.beside_text = None
         for i in range(4):  # What the hints do. The last one is that of B.
             cv.tag_bind(f"hint{i}", "<ButtonPress-1>", lambda event, i=i: self.hint_actions[i]())
-        self.scene = Scene(cv, 640, 208, 0.76, 344, self.scene.phase if self.scene else 0.0)
-        label(cv, 40, 46, SCREEN_NAME.lower() + ".", 38, skin.accent, True)
+        phase = self.scene.phase if self.scene else 0.0
+        self.scene = Scene(cv, 1045, 215, 0.6, None, phase, 850) if self.page else Scene(cv, 640, 208, 0.76, 344, phase)
+        name = label(cv, 40, 46, SCREEN_NAME.lower() + ".", 38, skin.accent, True)
+        if self.page:
+            x = cv.box(name)[2] + 22
+            label(cv, x, 50, TITLES[self.page], 28, skin.text, True, room=540 - x)
         self.words_view = Words(cv)
         self.topline = label(cv, 640, FOOT, "", SMALL, skin.dim, anchor="center")
         self.left = Button(cv, self.action, self.keys["A"])
         self.right = Button(cv, self.secondary, self.keys["A"])
         self.undo_button = Button(cv, self.undo, self.keys["A"])
-        self.menu_button = Button(cv, self.open_menu, self.keys["A"])
+        self.menu_button = Button(cv, self.open_settings, self.keys["A"])
+        self.page_view = Page(cv, self.keys["A"], self.choose_row, self.act)
         self.chat = Chat(cv, 190, 84, 900, 552)
         if self.reading:
             self.chat.show(True)
+        if self.page:
+            self.page_view.draw(self.rows(), self.row)
         self.set_focus(getattr(self, focus))
 
     def on_size(self, event):
@@ -122,6 +132,8 @@ class Layout:
 
     def moment(self):
         """The words below Orbit. They follow from the state alone, so they can be asked for at any time."""
+        if self.checking:
+            return self.check_moment()
         (title, body), state, key = self.view, self.state, self.keys["A"]
         if state == "recording" and self.auto:
             if self.note:
@@ -136,8 +148,8 @@ class Layout:
             return self.exchange("One moment") if self.answered() and not self.note else STARTING
         if state == "review":
             return Moment(status="Is this what you said?", answer=f"“{self.words}”")
-        kept = f"I’ll remember: “{self.memory_text}”" if self.remembered and not self.checking else ""
-        if self.checking or state == "error":
+        kept = f"I’ll remember: “{self.memory_text}”" if self.remembered else ""
+        if state == "error":
             return Moment(title, text=body, help=kept)
         if state in ("thinking", "talking", "playing", "done") and self.turns:
             names = {"thinking": "Answering" if self.response else "Thinking", "talking": "Answering"}
@@ -145,7 +157,7 @@ class Layout:
             return self.exchange(names[state], kept if state == "done" and not self.auto else "")
         if self.remembered:
             facts = "It is in your notes, on this device. To hear everything,\nask “What do you know about me?”"
-            return Moment("I’ll remember this about you", f"“{self.memory_text}”", facts)
+            return Moment("I’ll remember this about you", quote=f"“{self.memory_text}”", text=facts)
         if title:
             return Moment(title, text=body)
         if self.mode != "hermes":
@@ -216,7 +228,7 @@ class Layout:
     def update_view(self):
         """Called many times a second. It only draws what has changed."""
         self.show_mic()
-        self.words_view.draw(Moment() if self.reading else self.moment())
+        self.words_view.draw(Moment() if self.reading or self.page else self.moment())
         self.say_beside()
         self.hints()
 
@@ -257,12 +269,14 @@ class Layout:
 
     def way_back(self):
         """What B and Escape do now: its name and its action."""
+        if self.page:
+            return "Back", self.leave_page
         if self.auto:
             return "Stop", self.stop_auto
         if self.reading:
             return "Back", self.stop_reading
         if self.checking:
-            return "Back", self.audio_check
+            return ("Skip" if self.step == 2 else "Skip the test") if self.first else "Back", self.leave_check
         if self.state == "review":
             return "Discard", self.clear
         return "Close", self.close
@@ -279,9 +293,13 @@ class Layout:
     def hints(self):
         """The bottom line: what the D-pad and B do. A finger or the pointer can press it too."""
         menu, found = self.menu_button.visible, []
-        if self.focus is self.chat:
+        if self.page:
+            found = [("ud", "Choose", lambda: self.choose_row((self.row + 1) % len(self.page_view.rows)))]
+            row = self.page_view.rows[self.row]
+            found += [("lr", "Change", self.page_view.action)] * bool(row.step and not row.off)
+        elif self.focus is self.chat:
             found = [("ud", "Scroll", lambda: None), ("l", "Back", self.stop_reading)]
-            found += [("r", "Settings", self.open_menu)] * menu
+            found += [("r", "Settings", self.open_settings)] * menu
         elif self.focus is self.menu_button:
             found = [("d", "Back", lambda: self.set_focus(self.left))]
         else:
@@ -289,12 +307,15 @@ class Layout:
                 found += [("d", "More", lambda: self.wheel(STEP))]
             if self.undo_button.visible and self.focus is not self.undo_button:
                 found += [("r", "Undo", self.undo)]
+            if self.checking and self.right.visible:
+                other = self.left if self.focus is self.right else self.right
+                found += [("lr", "Choose", lambda: self.set_focus(other))]
             if self.earlier():
                 found += [("u", "Earlier chat", self.read)]
             elif menu:
-                found += [("u", "Settings", self.open_menu)]
+                found += [("u", "Settings", self.open_settings)]
         text, action = self.way_back()
-        if action != self.close or (self.menu and self.menu.winfo_ismapped()):
+        if action != self.close:
             self.close_from = time.monotonic() + CLOSE_AFTER
         shown = [hint[:2] for hint in found] + [text, self.advice]
         if shown == self.hints_shown:
@@ -354,6 +375,13 @@ class Layout:
             cv.create_rectangle(*cv.at(left, top, left + 2 * a, top + 2 * a), fill=skin.text, outline="", tags=tags)
 
     def refresh(self):
+        if self.page:
+            for button in self.cv.buttons:
+                button.hide()
+            self.page_view.draw(self.rows(), self.row)
+            self.advise("")
+            self.update_view()
+            return
         hermes, state = self.mode == "hermes", self.state
         resting = state in RESTING and not self.auto
         if resting and not self.checking:
@@ -369,9 +397,7 @@ class Layout:
             self.dock((left, "Stop"), low=True)
             advice = NOT_SAVED if self.transcript.failed else ""
         elif self.checking:
-            self.dock(
-                (left, "Let go when done") if state == "recording" else (left, "Hold to test mic"), (right, "Play test")
-            )
+            self.dock(*zip((left, right), self.check_buttons(), strict=False))
         elif state in ("idle", "error"):
             again = (
                 "Try again" if state == "error" else "Go on talking" if self.view[0] and not undo else "Start talking"
@@ -393,7 +419,13 @@ class Layout:
                 advice = MUTED
         else:
             self.dock()
-        if self.speech and not self.auto and state in ("idle", "error", "review") and self.muted():
+        if (
+            self.speech
+            and not self.auto
+            and not self.checking
+            and state in ("idle", "error", "review")
+            and self.muted()
+        ):
             advice = MUTED
         if undo and state != "error" and not self.auto and not self.reading:
             self.offered = True
@@ -410,10 +442,6 @@ class Layout:
         if self.mode != "hermes":
             self.turns.clear()
         self.show("idle", "", "")
-
-    def toggle_fullscreen(self):
-        if not self.auto and self.state in RESTING:
-            self.root.attributes("-fullscreen", not self.root.attributes("-fullscreen"))
 
     # The earlier chat
 
@@ -435,7 +463,9 @@ class Layout:
 
     def wheel(self, distance):
         """The wheel and the page keys: the earlier chat if it is open, else the answer, else they open it."""
-        if self.reading:
+        if self.page:
+            self.move_row(0, 1 if distance > 0 else -1)
+        elif self.reading:
             self.chat.scroll(distance)
         elif self.words_view.scroll(distance):
             self.hints()

@@ -11,10 +11,12 @@ from pathlib import Path
 from tkinter import font
 from unittest import mock
 
-from orbitpat import audio, config, ui
+from orbitpat import audio, config
 from orbitpat.skins import SKINS, Skin
 from orbitpat.transcript import Turn
 from orbitpat.ui import hands_free
+
+from .fakes import open_window
 
 NOT_COLOURS = {"title", "family", "scale", "radius"}
 PARTS = {"stars": 3, "planet": 3, "orbit": 2, "rim": 2, "face": 2, "rays": 2, "trail": 2}
@@ -115,9 +117,9 @@ class SkinWindowTest(unittest.TestCase):
         self.file.write_text(f'data_dir = "{folder.name}"\n[models]\ncreative = "mine.gguf"\n')
 
     def open(self, **extra):
-        with mock.patch.dict(os.environ, {"ORBITPAT_CONFIG": str(self.file), **extra}):
-            app = ui.App(config.load())
-        app.muted = lambda: False
+        enough = mock.patch.object(config, "memory_gb", return_value=16)  # Less changes the defaults.
+        with enough, mock.patch.dict(os.environ, {"ORBITPAT_CONFIG": str(self.file), **extra}):
+            app = open_window(config.load())
         app.refresh()
         app.root.update()
         return app
@@ -188,10 +190,45 @@ class SkinWindowTest(unittest.TestCase):
                         self.check_drawing(app, skin)
                     app.set_mode("creative")
                     self.check_drawing(app, skin)
-                    app.audio_check()
-                    self.check_drawing(app, skin)
+                    self.check_test(app, skin)
+                    self.check_settings(app, skin)
                 finally:
                     app.close()
+
+    def check_test(self, app, skin):
+        """Every screen of the sound and microphone test."""
+        with mock.patch.object(app.speech_engine, "voice", return_value=b""):
+            for app.muted in (lambda: True, lambda: False):
+                app.audio_check(first=True)
+                self.check_drawing(app, skin)
+                app.end_check()
+        app.audio_check(first=True)
+        app.check_event("test_played", None)
+        self.check_drawing(app, skin)
+        app.check_event("fail", "test_voice")
+        self.check_drawing(app, skin)
+        app.check_microphone()
+        self.check_drawing(app, skin)
+        for state, view in (("recording", ("", "")), ("hearing", ("", "")), ("error", audio.mic_trouble(""))):
+            app.show(state, *view)
+            self.check_drawing(app, skin)
+        for words in ("What is the capital of China?", LONG):
+            app.check_heard(words)
+            self.check_drawing(app, skin)
+        app.first = False
+        app.leave_check()
+        app.leave_page()
+
+    def check_settings(self, app, skin):
+        """Every row of every page, also in the state where most of it cannot be changed."""
+        for mode in ("creative", "hermes"):
+            app.set_mode(mode)
+            for page in ("settings", "advanced", "clear"):
+                app.open_settings(page)
+                for row in range(len(app.rows())):
+                    app.choose_row(row)
+                    self.check_drawing(app, skin)
+            app.close_settings()
 
     def test_a_choice_applies_at_once_and_is_remembered(self):
         app = self.open()
@@ -214,27 +251,10 @@ class SkinWindowTest(unittest.TestCase):
     def test_a_failed_save_is_shown(self):
         app = self.open()
         self.addCleanup(app.close)
-        with mock.patch("orbitpat.ui.menus.save_skin", side_effect=PermissionError):
+        with mock.patch("orbitpat.ui.settings.save_skin", side_effect=PermissionError):
             app.select_skin("paper")
         self.assertEqual(app.skin_name, "paper")
         self.assertIn("could not be saved", app.cv.itemcget(app.topline, "text"))
-
-    def test_the_menu_opens_clear_of_the_pointer(self):
-        app = self.open()
-        self.addCleanup(app.close)
-        left, top, right, bottom = map(round, app.cv.at(*app.menu_button.frame))
-        # Where the pointer is when somebody opens the Menu. A line can make the Menu wide: "Hears with".
-        app.cv.event_generate("<Motion>", warp=True, x=(left + right) // 2, y=(top + bottom) // 2)
-        app.root.update()
-        app.open_menu()
-        app.root.update()
-        self.assertGreater(app.menu.winfo_reqwidth(), 300, "wide enough to reach the middle of a small screen")
-        menu = app.skin_menu
-        self.assertEqual(menu.index("end"), len(SKINS) - 1)
-        self.assertTrue(menu.entrycget(0, "accelerator"))
-        self.assertGreaterEqual(app.menu.winfo_rooty() - app.root.winfo_rooty(), bottom)
-        self.assertIsNone(app.menu.index("active"), "letting go of the button must not choose anything")
-        app.menu.unpost()
 
 
 if __name__ == "__main__":
