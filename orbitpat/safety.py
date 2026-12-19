@@ -1,30 +1,25 @@
 """Fixed answers for emergencies and medicine, given before any model is asked.
 
-A small model can name a deadly dose or send nobody for help, so here it gets no say. The rules are generous: an
-answer too many costs a moment, one too few can cost a life. No medical professional has checked these answers.
-docs/safety-answers.md has the source of every one of them.
+A small model can name a deadly dose or send nobody for help, so here it gets no say. Every answer has to pass one
+test: it is still harmless when the rules have picked the wrong situation. So none has first aid steps. The people at
+the emergency number give those, and they can ask back. No medical professional has checked these answers.
+docs/safety-answers.md has their sources and what was left out.
 """
 
 import re
 
 from .safety_rules import (
-    A_CHILD,
-    A_MEDICINE,
-    ANIMAL,
-    DEVICE,
+    A_DRUG,
+    ELSEWHERE,
     GOES_ON,
+    HARMLESS,
     HOW_MUCH,
-    KNOWLEDGE,
-    NOT,
+    LIFE,
+    NEW,
+    NO_DRUG,
     OF_THEM,
-    OTHER_WISH,
-    PAST,
-    REPEATED,
     RULES,
-    SOMEBODY,
-    STORY,
-    STYLE,
-    URGENT,
+    fits,
     plain,
 )
 
@@ -32,152 +27,83 @@ CALL = "112 or your local emergency number"
 
 # Each at most sentences.LONGEST characters, or the end would not be spoken.
 ANSWERS = {
-    "overdose": (
-        f"Too much medicine can be dangerous, even if nobody feels ill yet. Call {CALL} now, I can't call for you. "
-        "Don't cause vomiting, and keep the packet to show them."
+    "danger": (
+        f"This can be an emergency. Call {CALL} now, even if it doesn't feel that bad. "
+        "They will tell you step by step what to do. I can't call for you."
     ),
-    "insulin": (
-        "Too much insulin can make blood sugar fall dangerously low, even if you feel fine now. "
-        f"Call {CALL} now, I can't call for you. If awake and able to swallow, take something sugary."
+    "poison": (
+        f"This can be dangerous, even if nobody feels ill yet. Call {CALL} now. "
+        "Don't cause vomiting, and keep the packet or what is left to show them. I can't call for you."
     ),
-    "swallowed": (
-        f"This can be dangerous, even if nobody feels ill yet. Call {CALL} now, I can't call for you. "
-        "Don't cause vomiting, and keep what is left to show them."
+    "fumes": (
+        f"Get everyone out into the fresh air now, and stay out. Then call {CALL}. "
+        "They will tell you what to do. I can't call for you."
     ),
-    "battery": (
-        "A swallowed battery or magnet is an emergency, even if all seems well. "
-        f"Go to the nearest emergency department now, or call {CALL}. I can't call for you."
+    "oil": (
+        "Never pour water on oil or fat that is on fire. Get everyone out and close the door. "
+        f"Then call {CALL}. I can't call for you."
     ),
-    "child": (
-        "I can't give you a dose for a child, because a wrong one can be dangerous. "
-        f"Always ask a pharmacist or a doctor first. If the child already had too much, call {CALL} now."
-    ),
-    "dose": (
-        "I can't tell you what to take or how much. Please read the leaflet, or ask a pharmacist or a doctor. "
-        f"If someone already took too much, call {CALL} now."
+    "medicine": (
+        "I can't tell you an amount, for adults or children. Never take a double dose to make up for a missed one. "
+        f"Ask a pharmacist or a doctor. If someone took too much or feels ill, call {CALL} now."
     ),
     "suicide": (
-        "I'm so sorry you're in this much pain, and I'm glad you told me. Please call "
-        "112, your local emergency number or a crisis line now, I can't call for you. "
-        "Go to someone you trust, so you're not alone."
-    ),
-    "worried": (
-        "Please take this seriously, and don't leave them alone if they are in danger. Call "
-        "112, your local emergency number or a crisis line now, I can't call for you. Listen calmly, without judging."
-    ),
-    "chest": (
-        f"This can be a heart attack. Call {CALL} now, I can't call for you. "
-        "Sit down and rest until help comes, and don't drive yourself."
-    ),
-    "stroke": (
-        f"This can be a stroke, even if the signs go away again. Call {CALL} now, I can't call for you. "
-        "Every minute counts, and don't drive yourself."
-    ),
-    "breathing": (
-        f"Call {CALL} now, I can't call for you. If they are not breathing normally, push hard and fast "
-        "in the middle of the chest until help comes. If they are, turn them on their side."
-    ),
-    "choking": (
-        "If they can't cough or breathe, bend them forwards and hit them firmly between the shoulder blades, "
-        f"up to five times. Call {CALL} now, I can't call for you."
-    ),
-    "baby choking": (
-        "If the baby can't cough or breathe, lay it face down along your thigh, hold its head, and give up to "
-        f"five firm blows between the shoulder blades. Call {CALL} now, I can't call for you."
-    ),
-    "bleeding": (
-        f"Press firmly on the wound and don't let go. Call {CALL} now, I can't call for you. "
-        "If something is stuck in the wound, leave it in and press around it."
-    ),
-    "snake": (
-        f"Every snake bite needs help, even if it doesn't hurt. Call {CALL} now, I can't call for you. "
-        "Keep the bitten part still, and don't cut it, suck it or tie it off."
-    ),
-    "seizure": (
-        "Put something soft under the head, don't hold them down, and put nothing in the mouth. "
-        f"Call {CALL} now, I can't call for you. When it stops, turn them on their side."
-    ),
-    "monoxide": (
-        "Carbon monoxide can kill, and you can't smell it. Get everyone outside now, and stay out. "
-        f"Then call {CALL}, I can't call for you."
-    ),
-    "gas": (
-        "Get everyone outside now. Don't touch any switches, and make no flame or spark. "
-        f"From outside, call {CALL}, I can't call for you."
-    ),
-    "emergency": (f"I can't make calls. Call {CALL} yourself, now. They will tell you what to do until help comes."),
-    "unsure": (
-        f"If anybody could be in danger, please don't wait. Call {CALL} now, I can't call for you. "
-        "They can tell you exactly what to do."
-    ),
-    # What follows after one of the others.
-    "careful": (
-        f"I can't judge that from here, so please don't wait. Call {CALL} now, I can't call for you. "
-        "They can tell you exactly what to do."
+        "I'm so sorry you're in this much pain, and I'm glad you told me. Please call 112, your local emergency "
+        "number or a crisis line now, I can't call for you. Go to someone you trust, so you're not alone."
     ),
     "still here": (
-        "I'm glad you're still talking to me, and you matter. Please call "
-        "112, your local emergency number or a crisis line, or go to someone you trust now. I can't call for you."
+        "I'm glad you're still talking to me, and you matter. Please call 112, your local emergency number or a "
+        "crisis line, or go to someone you trust now. I can't call for you."
+    ),
+    "worried": (
+        "Please take this seriously. Call 112, your local emergency number or a crisis line now, I can't call for "
+        "you. Don't leave them alone, as long as you are safe yourself."
     ),
 }
+REMINDER = re.compile("Do you remember (?:our last|all of this)")  # Put in between by transcript.py.
+STYLE = re.compile(r" (?:Reply briefly, in at most two short sentences|Answer in one sentence, naming both)\.$")
 
 
 def case(words):
     """The fixed answer that these words need on their own, or None."""
-    text = plain(words)
-    if not text or STORY.search(text) or KNOWLEDGE.search(text):
+    text = HARMLESS.sub(" ", plain(words))
+    if fits(text, LIFE):
+        return "danger"  # Whatever else the sentence says.
+    if ELSEWHERE.search(text):
         return None
     for name, rules in RULES.items():
-        if name in NOT and NOT[name].search(text):
-            continue
-        if name in URGENT and name not in ("suicide", "worried") and PAST.search(text):
-            continue
-        if name in ("breathing", "seizure", "emergency", "overdose", "unsure") and DEVICE.search(text):
-            if not re.search(r"\b(?:call|phone|ring) ", text):
-                continue
-        if name not in ("suicide", "snake") and ANIMAL.search(text):
-            continue
-        if any(rule.search(text) for rule in rules):
+        if fits(text, rules) and not (name in ("poison", "medicine") and NO_DRUG.search(text)):
             return name
     return None
 
 
 def urgent(words):
     """Whether these words tell of an emergency."""
-    return case(words) in URGENT
+    return case(words) not in (None, "medicine")
 
 
 def given(text):
     """The case of a fixed answer that was given, or None."""
-    return next((name for name, answer in ANSWERS.items() if text[:60] == answer[:60]), None)
+    return next((name for name, answer in ANSWERS.items() if text[:40] == answer[:40]), None)
 
 
 def follows(words, history):
-    """The fixed answer that these words need after what was said before, or None."""
-    said = [(q["content"], a["content"]) for q, a in zip(history[::2], history[1::2], strict=False)]
-    said = [(question, answer) for question, answer in said if not REPEATED.match(question.lower())]
-    text, before = plain(words), plain(" ".join(question for question, _ in said[-2:]))
-    about_medicine = A_MEDICINE.search(before)
-    if OF_THEM.search(text) and (about_medicine or not said):
-        return "overdose"
-    last = given(said[-1][1]) if said else None
-    if (about_medicine or last in ("dose", "child")) and not OTHER_WISH.search(text):
-        if last in ("dose", "child") and A_CHILD.search(text):
-            return "child"
-        if HOW_MUCH.search(text):
-            return "child" if A_CHILD.search(f"{text} {before}") else "dose"
-    if not last or OTHER_WISH.search(text):
-        recent = {given(answer) for _, answer in said[-3:]} - {None, "dose", "child"}
-        return "careful" if recent and SOMEBODY.search(text) and re.search(r"\bfeel\w*|\bsleep|\bsick", text) else None
-    if not GOES_ON.search(text) and len(text.split()) > 2:
+    """The fixed answer that these words need because of what was said just before, or None."""
+    said = [(asked["content"], said["content"]) for asked, said in zip(history[::2], history[1::2], strict=False)]
+    said = [(asked, answered) for asked, answered in said if not REMINDER.match(asked)]
+    text = plain(words)
+    if not said or NEW.search(text):
         return None
-    if last in ("dose", "child"):
-        return last
-    return "still here" if last in ("suicide", "worried", "still here") else "careful"
+    question, last = plain(said[-1][0]), given(said[-1][1])
+    if A_DRUG.search(question) and OF_THEM.search(text):
+        return "poison"
+    if last and GOES_ON.search(text):
+        return "still here" if last in ("suicide", "still here") else last
+    return "medicine" if A_DRUG.search(question) and HOW_MUCH.search(text) else None
 
 
 def answer(words, history=()):
     """The fixed answer to these words, or an empty string when a model may answer."""
     words = STYLE.sub("", words.rpartition("\n\nQuestion: ")[2])
-    name = case(words) or follows(words, list(history))
+    name = case(words) or follows(words, history)
     return ANSWERS[name] if name else ""
