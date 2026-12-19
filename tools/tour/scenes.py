@@ -50,8 +50,12 @@ def first_start(t):
     t.say("The screen says what to do: press the button once, then just talk. Below it are three things to try.")
     t.point(app.menu_button)
     t.say("Everything else is in the settings. You do not need them to start.")
-    t.setting("Voice", shot="settings")
-    app.menu.unpost()
+    t.click(app.menu_button)
+    app.choose_row(2)
+    t.pause(0.5)
+    t.shot("settings")
+    t.say("Each line says on the right what it does.")
+    t.click("hint3")
     t.say("The line at the bottom tells you what the other buttons do.")
 
 
@@ -125,7 +129,7 @@ def corrections(t):
 def push_to_talk(t):
     app = t.open()
     t.say("In a noisy room, open the settings and choose Push to talk. Orbit remembers that.")
-    t.setting("Push to talk", shot="settings")
+    t.setting("Push to talk", "On", shot="settings")
     t.say("Now hold the button, ask your question, and let go.")
     t.ask("How many moons orbit the planet Mars?", app.left)
     t.wait(lambda: app.state == "review", "the words", cut=True)
@@ -155,7 +159,9 @@ def restart(t):
     t.click(app.left)
     t.reply("answer")
     t.say("The conversation is saved in one file on this device. Clear chat, in the settings, deletes it.")
-    t.setting("Clear chat", shot="clear-chat")
+    t.setting("Clear chat", shot="clear-chat", close=False)
+    t.say("Orbit asks once before it does that.")
+    t.setting("Yes", page="clear", close=False)
     t.shot("cleared")
 
 
@@ -164,9 +170,9 @@ def models(t):
     t.say(
         "Orbit picks the size of the model for each question. If you want to choose, open the settings, and Advanced."
     )
-    t.setting("Advanced", "Model: Auto", shot="model")
+    t.setting("Model", "Auto", page="advanced", shot="model")
     t.say("You can also ask one model a single question. It forgets it afterwards.")
-    t.setting("Advanced", "One question", "Quick", shot="one-question")
+    t.setting("One question", "Quick", page="advanced", shot="one-question")
     t.shot("quick")
     t.ask("How many moons orbit the planet Mars?", app.left)
     t.wait(lambda: app.state == "review", "the words", cut=True)
@@ -186,7 +192,7 @@ def skins(t):
         "bubblegum": "And Bubblegum is just for fun.",
     }
     for name, line in lines.items():
-        t.setting("Skin", SKINS[name].title, shot="menu" if name == "paper" else "")
+        t.setting("Skin", SKINS[name].title, shot=name + "-settings")
         t.shot(name)
         t.say(line)
     t.say("The change is immediate, and Orbit remembers it.")
@@ -201,7 +207,8 @@ def notes(t):
     t.say("Check the words, and choose Save note.")
     t.click(app.left)
     t.reply("saved")
-    t.setting("Clear chat")
+    t.setting("Clear chat", close=False)
+    t.setting("Yes", page="clear", close=False)
     t.say("Even in a new chat, Orbit looks in your notes before it answers.")
     t.ask("What is the number of my locker?", app.left)
     t.wait(lambda: app.state == "review", "the words", cut=True)
@@ -222,7 +229,7 @@ def notes_vault(t):
     t.say("Notes are plain Markdown files in your Documents folder. Obsidian can open them too.")
     terminal.kill()
     t.say("Advanced, in the settings, shows where they are. Here you can also stop Orbit from using them.")
-    t.setting("Advanced", "Use my notes", shot="settings")
+    t.setting("Use my notes", "Off", page="advanced", shot="settings")
     t.say("That lasts until you close the window.")
 
 
@@ -253,7 +260,7 @@ def about_me(t):
     t.say("The facts are in a plain note on the Deck. You can read and edit it.")
     terminal.kill()
     t.say("To switch this off, open the settings, and choose Remember facts about me.")
-    t.setting("Remember facts", shot="settings")
+    t.setting("Remember facts", "Off", shot="settings")
 
 
 def wikipedia(t):

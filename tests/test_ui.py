@@ -191,7 +191,7 @@ class WindowTest(unittest.TestCase):
         self.ask("My dog is called Biscuit.")
         saved = self.data / "conversation.json"
         self.assertIn("Biscuit", saved.read_text())
-        self.choose("Clear chat")
+        self.clear_chat()
         self.assertFalse(saved.exists())
         self.reopen()
         self.assertEqual((self.shown(), self.app.history), ([], ()))
@@ -641,7 +641,7 @@ class WindowTest(unittest.TestCase):
 
     def test_a_correction_keeps_a_fact_from_a_turn_before_clear_chat(self):
         lines = self.learn_paris()
-        self.choose("Clear chat")
+        self.clear_chat()
         self.mishear_paris(lines)
 
     def test_a_correction_keeps_a_fact_from_a_turn_that_was_summed_up(self):
@@ -802,22 +802,23 @@ class WindowTest(unittest.TestCase):
         self.assertEqual((self.sounds(), self.shown()[-1]), ([], "Beijing. It is in the north."))
         self.assertIsNone(model.poll(), "the model stays loaded")
 
-    def test_the_menu_says_which_recogniser_hears(self):
-        self.assertEqual(
-            self.choose("Hears with: Whisper base.en (run ./install.sh for Parakeet)"),
-            "disabled",
-            "it tells, it is no button",
-        )
+    def test_the_settings_say_which_recogniser_hears(self):
+        def told():
+            row = self.choose("Hearing")
+            self.assertFalse(row.step or row.press, "it tells, it is no button")
+            return row.value, row.help[2:]
+
+        self.assertEqual(told(), ("Whisper base.en", ("(run ./install.sh for Parakeet)",)))
         self.reopen_with(dataclasses.replace(self.app.config, recogniser="whisper"))
-        self.choose("Hears with: Whisper base.en")
+        self.assertEqual(told(), ("Whisper base.en", ()))
         self.reopen_with(dataclasses.replace(self.app.config, recogniser="parakeet"))
         self.app.speech_engine.misses = 3
-        self.choose("Hears with: Whisper base.en (Parakeet did not work)")
+        self.assertEqual(told(), ("Whisper base.en", ("(Parakeet did not work)",)))
         for name in config.PARAKEET_FILES:
             (self.data / "parakeet").mkdir(exist_ok=True)
             (self.data / "parakeet" / name).write_text("model")
         self.app.speech_engine.misses = 0
-        self.choose("Hears with: Parakeet")
+        self.assertEqual(told(), ("Parakeet", ()))
 
     def test_push_to_talk_is_a_saved_choice_and_the_other_tabs_keep_it(self):
         app = self.app
@@ -828,9 +829,9 @@ class WindowTest(unittest.TestCase):
         self.assertFalse(app.auto)
         app.set_mode("hermes")
         self.assertEqual(self.button(), "Start talking")
-        self.choose("Text only", "voice_menu")
+        self.choose("Voice", "Text only")
         self.assertEqual(self.button(), "Hold to talk", "a conversation is spoken")
-        self.choose("Joe", "voice_menu")
+        self.choose("Voice", "Joe")
         file = self.data / "config.toml"
         self.reopen_with(Config(data_dir=self.data, vault=self.data / "vault", file=file))
         app = self.app
@@ -850,7 +851,7 @@ class WindowTest(unittest.TestCase):
         self.assertNotIn("creative", self.app.slots)
         self.app.root.withdraw()
         self.open(Config(data_dir=self.data, models={"creative": "mine.gguf"}))
-        self.choose("Creative", "once_menu")
+        self.choose("One question", "Creative", "advanced")
         self.ask("Tell me a story.")
         self.assertTrue(self.app.response.startswith("creative 0.6"))
 
@@ -1038,7 +1039,7 @@ class WindowTest(unittest.TestCase):
         self.assertFalse(app.waiting, "ask once promises no memory")
         app.set_mode("hermes")
         app.notes.switch(False)
-        self.assertEqual(self.choose("Remember facts"), "disabled")
+        self.assertTrue(self.choose("Remember facts").off)
         self.learn("My name is Ana.")
         self.assertFalse(app.waiting)
 
@@ -1080,17 +1081,12 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(len(lines), 2)
         self.assertIn("peanuts", lines[0])
 
-    def test_notes_are_in_the_advanced_menu(self):
+    def test_notes_are_in_the_advanced_settings(self):
         app = self.app
         for on in (True, False):
-            app.open_menu()
-            menu = app.policy_menu
-            last = menu.index("end")
-            self.assertEqual(bool(menu.entrycget(last - 1, "accelerator")), on)
-            self.assertIn("vault", menu.entrycget(last, "label"))
-            app.menu.unpost()
-            menu.invoke(last - 1)
+            self.assertEqual(self.choose("Use my notes", page="advanced").value, "On" if on else "Off")
             self.assertEqual(app.notes.on, not on)
+        self.assertIn("vault", self.choose("Notes folder", page="advanced").value)
 
     def test_name_is_on_screen(self):
         self.assertTrue(self.app.root.title().startswith(SCREEN_NAME))
@@ -1586,34 +1582,42 @@ class WindowTest(unittest.TestCase):
         self.wait_for(lambda: len(calls) > 1, "the release")
         self.assertEqual(calls, ["down", "up"])
 
-    def test_enter_opens_a_menu_every_time(self):
-        app = self.app
-        for _ in range(2):
-            app.root.focus_force()
-            app.root.update()
-            app.set_focus(app.menu_button)
-            app.root.event_generate("<Return>")
-            app.root.update()
-            self.assertTrue(app.menu.winfo_ismapped())
-            app.menu.destroy()
-            app.menu = None
+    def press_keys(self, *names):
+        for name in names:
+            self.app.root.event_generate(f"<{name}>")
+        self.app.root.update()
 
-    def choose(self, name, menu="menu"):
-        """Opens the menu and chooses an entry, also from one of its submenus."""
+    def choose(self, title, value="", page="settings"):
+        """Goes through the settings with the D-pad: to a row, and on to a value or with A. Returns the row."""
         app = self.app
         app.menu_button.action()
-        app.root.update()
-        self.assertGreaterEqual(app.menu.yposition(1) - app.menu.yposition(0), 44, "high enough for a finger")
-        app.menu.unpost()
-        entries = getattr(app, menu)
-        for i in range(entries.index("end") + 1):
-            if entries.type(i) != "separator" and entries.entrycget(i, "label").startswith(name):
-                state = entries.entrycget(i, "state")
-                entries.invoke(i)
-                return state
-        self.fail(f"{name} is not in the menu")
+        self.assertEqual((app.page, app.row), ("settings", 0))
+        if page == "advanced":
+            self.press_keys(*["Down"] * (len(app.rows()) - 1))
+            self.press("Return")
+        self.assertEqual(app.page, page)
+        while not app.rows()[app.row].title.startswith(title):
+            before = app.row
+            self.press_keys("Down")
+            self.assertNotEqual(app.row, before, f"{title} is not on the page")
+        row, tries = app.rows()[app.row], 9
+        if value:
+            while not app.rows()[app.row].value.startswith(value) and tries:
+                self.press_keys("Right")
+                tries -= 1
+            self.assertTrue(tries, f"{title} has no {value}")
+        else:
+            self.press("Return")
+        while app.page and page != "clear" and app.page != "clear":
+            self.press("Escape")
+        return row
 
-    def test_the_menu_has_everything_else(self):
+    def clear_chat(self):
+        self.choose("Clear chat")
+        self.press_keys("Down")
+        self.press("Return")
+
+    def test_the_settings_have_everything_else(self):
         app = self.app
         self.choose("Test sound")
         self.assertTrue(app.checking)
@@ -1622,26 +1626,149 @@ class WindowTest(unittest.TestCase):
         app.sample_start = lambda: setattr(app, "example", True)
         self.choose("Hear an example")
         self.assertTrue(app.example)
-        self.ask("What is the capital of China?")
-        self.choose("Clear chat")
-        self.assertFalse(app.turns or app.history)
-        self.choose("Model: Deep", "policy_menu")
+        self.choose("Model", "Deep", "advanced")
         self.assertEqual(app.policy, "deep")
-        self.choose("Quick", "once_menu")
+        self.choose("One question", "Quick", "advanced")
         self.assertEqual(app.mode, "quick")
         self.assertIn("ask one question", self.seen())
-        self.assertEqual(self.choose("Model: Auto", "policy_menu"), "disabled", "only a conversation has a choice")
-        self.choose("Off", "once_menu")
+        self.assertTrue(self.choose("Model", page="advanced").off, "only a conversation has a choice")
+        self.assertEqual(app.policy, "deep")
+        self.choose("One question", "Off", "advanced")
         self.assertEqual(app.mode, "hermes")
-        self.choose("Joe", "voice_menu")
+        self.choose("Voice", "Joe")
         self.assertTrue(app.speech)
-        self.choose("Text only", "voice_menu")
+        self.choose("Voice", "Text only")
         self.assertFalse(app.speech)
-        self.choose("Paper", "skin_menu")
+        self.assertTrue(self.choose("Push to talk").off, "text only has no other way")
+        self.assertFalse(app.push_to_talk)
+        self.choose("Skin", "Paper")
         self.assertEqual(app.skin_name, "paper")
-        app.toggle_fullscreen = lambda: setattr(app, "filled", True)
-        self.choose("Full screen")
-        self.assertTrue(app.filled)
+
+    def test_clear_chat_asks_once(self):
+        app = self.app
+        self.ask("What is the capital of China?")
+        self.choose("Clear chat")
+        self.assertEqual((app.page, app.row), ("clear", 0), "the first choice is the safe one")
+        self.press("Return")
+        self.assertEqual((app.page, app.rows()[app.row].title), ("settings", "Clear chat"))
+        self.assertTrue(app.turns and app.history)
+        self.press("Return")
+        self.press("Escape")
+        self.assertTrue(app.turns, "B does not delete it")
+        self.press("Return")
+        self.press_keys("Down")
+        self.press("Return")
+        self.assertEqual((app.page, app.turns, list(app.history), app.state), ("", [], [], "idle"))
+
+    def test_the_dpad_moves_through_the_settings(self):
+        app = self.app
+        self.ask("What is Mars?")
+        app.speech, app.response = True, ""
+        self.press_keys("Up", "Right")
+        self.press("Return")
+        self.assertIn("orbit. Settings", self.seen())
+        self.assertIn("Mic off", self.seen(), "the sign for the microphone stays")
+        self.assertNotIn("Mars", self.seen())
+        self.assertFalse(any(button.visible for button in app.cv.buttons))
+        self.press_keys("Up")
+        self.assertEqual(app.row, 0)
+        self.press_keys("Left")
+        self.assertFalse(app.speech, "left from the first voice leads to the last choice")
+        self.press_keys("Right")
+        self.assertTrue(app.speech)
+        for page, last in (("settings", 9), ("advanced", 3)):
+            self.assertEqual((app.page, len(app.rows())), (page, last + 1))
+            for number in range(last + 1):
+                row = app.rows()[number]
+                self.assertEqual(app.row, number)
+                self.assertIn(row.help[0], self.seen(), "what it does")
+                self.assertEqual("Choose Change Back Esc" in self.seen(), bool(row.step), row.title)
+                texts = [
+                    app.cv.itemcget(item, "text")
+                    for item in app.cv.find_withtag(f"row{number}")
+                    if app.cv.type(item) == "text"
+                ]
+                self.assertEqual("Enter" in texts, bool(row.step or row.press), row.title)
+                if number < last:
+                    self.press_keys("Down")
+            self.press_keys("Down")
+            self.assertEqual(app.row, last)
+            if page == "settings":
+                self.press("Return")
+        self.press("Escape")
+        self.assertEqual((app.page, app.row), ("settings", 9))
+        self.press("Escape")
+        self.assertEqual((app.page, app.focus), ("", app.left))
+        self.assertIn("Mars", self.seen(), "the conversation is where it was")
+
+    def test_the_settings_work_with_the_pointer(self):
+        app = self.app
+        app.open_settings()
+        app.root.update()
+
+        def click(tag, part=0.5):
+            left, top, right, bottom = app.cv.bbox(tag)
+            self.assertGreaterEqual(min(right - left, bottom - top), 44, "large enough for a finger")
+            x, y = round(left + (right - left) * part), (top + bottom) // 2
+            app.cv.event_generate("<Motion>", x=x, y=y)
+            app.cv.event_generate("<ButtonPress-1>", x=x, y=y)
+            app.cv.event_generate("<ButtonRelease-1>", x=x, y=y)
+            app.root.update()
+
+        click("row1")
+        self.assertEqual((app.row, app.skin_name), (1, "night"))
+        click("back1")
+        self.assertEqual(app.skin_name, "orbit")
+        click("row3", 0.2)
+        self.assertFalse(app.learning())
+        app.wheel(70)
+        self.assertEqual(app.row, 4)
+        click("row9")
+        self.assertEqual(app.page, "advanced")
+        click("hint3")
+        click("hint3")
+        self.assertEqual(app.page, "")
+
+    def test_full_screen_is_the_start_and_a_saved_choice(self):
+        app, file = self.app, self.data / "config.toml"
+        self.assertTrue(app.fullscreen)
+        self.reopen_with(Config(data_dir=self.data, vault=self.data / "vault", file=file))
+        with mock.patch.object(self.app.root, "attributes") as ask:
+            self.choose("Full screen")
+        ask.assert_called_once_with("-fullscreen", False)
+        self.assertEqual(file.read_text(), "fullscreen = false\n")
+        with mock.patch.object(ui.app.tk.Tk, "attributes") as ask:
+            self.reopen_with(dataclasses.replace(self.app.config, fullscreen=False))
+        ask.assert_called_once_with("-fullscreen", False)
+
+    def test_no_settings_while_orbit_is_busy(self):
+        app = self.app
+        for state in ("recording", "hearing", "thinking", "talking", "playing"):
+            app.show(state, "", "")
+            app.open_settings()
+            self.assertEqual(app.page, "", state)
+        app.show("idle", "", "")
+        app.auto = True
+        app.open_settings()
+        self.assertEqual(app.page, "")
+        app.auto = False
+
+    def test_a_new_voice_says_the_answer_again(self):
+        app, spoken = self.app, []
+        app.voices = ["joe", "alba"]
+        self.ask("What is Mars?")
+        app.speak = spoken.append
+        self.choose("Voice", "Text only")
+        self.assertEqual(spoken, [])
+        self.choose("Voice", "Alba")
+        self.assertEqual(spoken, ["Changing voice"])
+        self.choose("Voice", "Alba")
+        self.assertEqual(len(spoken), 1, "nothing has changed")
+        app.open_settings()
+        app.select_voice("joe")
+        app.open_settings("clear", 1)
+        self.press("Return")
+        self.assertEqual((len(spoken), app.turns), (1, []), "what was chosen last is what happens")
 
     def test_buttons_are_large_enough_to_touch(self):
         app = self.app

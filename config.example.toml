@@ -20,6 +20,9 @@
 # the button for each question instead, which is better in a noisy room. Settings changes this too.
 # push_to_talk = false                   # ORBITPAT_PUSH_TO_TALK: true or false
 
+# Opens in full screen. Settings changes this too.
+# fullscreen = true                      # ORBITPAT_FULLSCREEN: true or false
+
 # Looks up facts in the offline Wikipedia, if one is installed.
 # wikipedia = true                       # ORBITPAT_WIKIPEDIA: true or false
 

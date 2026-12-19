@@ -74,6 +74,8 @@ It ends by itself, with the microphone off, when another window comes to the fro
 
 In a noisy room, Orbit cannot tell where your sentence ends. Open **Settings** and switch on **Push to talk**. Orbit remembers this choice.
 
+![The settings: a list of choices on the left, and on the right what the chosen one does](guide/settings.png)
+
 1. Hold **Hold to talk**, ask your question, and let go. You have 12 seconds.
 2. Read what Orbit heard. Choose **Ask Orbit** to send it, or **Discard**.
 3. To go on, hold **Hold to reply**.
@@ -86,7 +88,11 @@ In a noisy room, Orbit cannot tell where your sentence ends. Open **Settings** a
 
 This works in Desktop Mode. The button with the ring and the letter **A** is the one that A presses: once to start or stop a conversation, or hold it to talk with push to talk. The D-pad moves the ring. Up leads to **Earlier chat**, and right from there to **Settings**. The line at the bottom says what the D-pad and **B** do at the moment. B goes back, ends the conversation, or closes the window when there is nothing else to leave.
 
-On a keyboard these are the arrow keys, Enter or Space, and Escape. The screen shows their names when Orbitpat finds no gamepad.
+On a keyboard these are the arrow keys, Enter or Space, and Escape. The screen shows their names when Orbitpat finds no gamepad. A finger or a mouse can press everything too.
+
+In **Settings**, up and down choose a line, and left and right change it. The right side says what it does.
+
+Orbit opens in full screen. To use it in a window, switch off **Full screen** in **Settings**.
 
 ## Go on later
 
@@ -94,7 +100,7 @@ Close Orbit whenever you like. The next time, the last messages are back, and yo
 
 - Orbit knows at least the last four exchanges word for word. Older ones become a short summary, with a sentence for each. The Quick model writes it after five seconds in which nothing happens, and stops when you go on, so you never wait for it. A summary can miss something or get it wrong, and the oldest parts are dropped in time.
 - [One question, one answer](#choose-a-model) saves nothing. You can use it and come back to your conversation.
-- **Clear chat**, in **Settings**, deletes the conversation and starts again. Notes and logs are separate files, and stay.
+- **Clear chat**, in **Settings**, deletes the conversation and starts again. Orbit asks once before it does. Notes and logs are separate files, and stay.
 
 The conversation and its summary are in one file on the Deck, and nothing is sent anywhere. The file is plain JSON. Only your user account can read it, but it is not encrypted. To delete it without opening Orbit:
 
@@ -111,6 +117,8 @@ rm ~/.local/share/orbitpat/conversation.json
 | Deep | Comparisons and problems with several steps. The slowest |
 
 You never need to: **Auto** picks a size for each question. To choose yourself, open **Settings** and then **Advanced**.
+
+![The advanced settings: Model, One question, one answer, Use my notes, and the notes folder](guide/advanced.png)
 
 - **Model** sets the size for your conversations.
 - **One question, one answer** asks Quick, Everyday or Deep a single question and forgets it. Nothing is remembered or saved. It lasts until you switch it off or close Orbit.

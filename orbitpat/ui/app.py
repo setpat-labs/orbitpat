@@ -23,16 +23,16 @@ from .common import MAX_QUESTION
 from .hands_free import HandsFree
 from .keys import Keys, names
 from .layout import Layout
-from .menus import Menus
 from .recap import Recap
 from .remember import Remember
 from .reply import Reply
+from .settings import Settings
 from .talk import Talk
 
 ICONS = Path(__file__).resolve().parent.parent / "icons"
 
 
-class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Remember):
+class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Remember):
     def __init__(self, config):
         self.config = config
         self.speech_engine = Speech(config)
@@ -99,7 +99,9 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
         self.fixed = None  # The turn that a spoken correction has put right.
         self.taken = None  # The turn it replaced, and whether that was saved, until the new one has its answer.
         self.listener = None  # The thread that waits for the microphone.
-        self.menu = self.voice_menu = self.skin_menu = self.policy_menu = self.once_menu = None
+        self.page, self.row = "", 0  # The page of settings that is open, and the row with the focus.
+        self.voice_before = None  # What it was when the settings were opened.
+        self.fullscreen = config.fullscreen
 
         self.timers = {}
         self.set_up_memory()
@@ -109,10 +111,10 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
         self.root.iconphoto(True, *self.icons)
         self.root.geometry("1184x680+42+26")
         self.root.minsize(960, 600)
+        self.root.attributes("-fullscreen", self.fullscreen)
         self.cv = Stage(self.root, width=1184, height=680)
         self.cv.true = true_size(self.root)
         self.cv.pack(fill="both", expand=True)
-        self.spacer = tk.PhotoImage(master=self.root, width=14, height=48)  # for the menus
         self.keys, self.advice, self.scene, self.focus = names(), "", None, None
         self._paint(config.skin)
         self._bind()

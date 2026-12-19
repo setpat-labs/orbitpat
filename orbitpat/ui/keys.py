@@ -52,6 +52,9 @@ class Keys:
 
     def move(self, dx, dy):
         """Along the buttons, down to the rest of a long answer, and up to the earlier chat and Settings."""
+        if self.page:
+            self.move_row(dx, dy)
+            return
         row = [button for button in (self.left, self.right, self.undo_button) if button.visible]
         menu = self.menu_button if self.menu_button.visible else None
         if self.focus is self.chat:
