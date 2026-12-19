@@ -43,6 +43,13 @@ KNOWN = {
     "What weekday was the 3rd of May 1999?": "3 May 1999 was a Monday.",
     "What time is it?": "It is 14:05.",
     "How long is it from 10:30 at night until 6:15 in the morning?": "That is 7 hours and 45 minutes.",
+    "How long is it from 9 to 5?": "That is 8 hours.",
+    "How many hours are there between 9 and 5?": "That is 8 hours.",
+    "How long is it from 9 in the morning to 5?": "That is 8 hours.",
+    "How long is it from 10 until 6 in the morning?": "That is 8 hours.",
+    "How many hours from 12 to 1?": "That is 1 hour.",
+    "How long is it from 8:15 to 10:45?": "That is 2 hours and 30 minutes.",
+    "How long is it from 11 in the morning to 1 at night?": "That is 14 hours.",
     "How many hours are there between 22:00 and 6:00?": "That is 8 hours.",
     "How long is it from 9 a.m. to 5 p.m.?": "That is 8 hours.",
     "How long is it from 9 in the morning to 17:30?": "That is 8 hours and 30 minutes.",
@@ -57,9 +64,7 @@ OTHER = (
     "How many days until February 30th?", "How many days has it been since June?", "When is Christmas?",
     "What is 99 to the power of 99?", "How many grams are in a cup?", "What is one?", "Hello", "", "?",
     # They can be read in two ways.
-    "How long is it from 9 to 5?", "How many hours are there between 9 and 5?", "How long is it from 8 to 4?",
-    "How long is it from 9 in the morning to 5?", "How long is it from 10 until 6 in the morning?",
-    "How many hours from 12 to 1?", "How long is it from 8:15 to 10:45?", "How many days until next Friday?",
+    "How many days until next Friday?", "How long is it from 9 to 9?",
     "The jacket is 80 dollars with 20 percent off, what do I pay?",
     # They go on about something, or ask something else.
     "What day?", "What date?", "And the date?", "What day was it?", "Which day?",
@@ -96,11 +101,13 @@ class ReckonTest(unittest.TestCase):
     def test_nothing_is_searched_for_a_sum(self):
         self.assertEqual(context.gather([lambda words: self.fail("searched")], "What is 2 plus 2?"), [])
 
-    def test_the_old_wrong_sum_never_comes_back(self):
+    def test_hours_without_morning_or_evening(self):
         """Working hours were said to be 20 hours long."""
         for first in range(1, 13):
-            for last in range(1, 13):
-                self.assertIsNone(answer(f"How long is it from {first} to {last}?", NOW))
+            for last in {*range(1, 13)} - {first}:
+                hours = (last - first) % 12
+                sentence = f"That is {hours} hour{'s' * (hours > 1)}."
+                self.assertEqual(answer(f"How long is it from {first} to {last}?", NOW), sentence)
 
 
 if __name__ == "__main__":

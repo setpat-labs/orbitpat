@@ -413,9 +413,12 @@ def a_time(s, now):
     long = rf"how (?:long|many hours)(?: is it| are there| is| are)? (?:from|between) {CLOCK} "
     long += rf"(?:until|till|to|and) {CLOCK}"
     long = re.fullmatch(long, s)
-    if long and clear(long.groups()[:5], long.groups()[5:]):
-        first, last = minutes_of(long.groups()[:5]), minutes_of(long.groups()[5:])
-        hours, minutes = divmod((last - first) % 1440, 60)
+    if long:
+        clocks = long.groups()[:5], long.groups()[5:]
+        first, last = map(minutes_of, clocks)
+        # From morning to evening, or from evening to morning: "from 9 to 5" is 8 hours either way, and never 20.
+        length = (last - first) % (1440 if clear(*clocks) else 720)
+        hours, minutes = divmod(length, 60)
         parts = [count(hours, "hour")] * bool(hours) + [count(minutes, "minute")] * bool(minutes)
         return f"That is {' and '.join(parts)}." if parts else None
     return None

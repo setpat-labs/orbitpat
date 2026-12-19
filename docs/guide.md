@@ -98,7 +98,7 @@ rm ~/.local/share/orbitpat/conversation.json
 
 ## Sums, dates and emergencies
 
-Orbit works out clear sums, units, tips, dates and times by itself, on the **Hermes** tab and at once: "What is 18 percent of 250?", "How many kilometres is 26 miles?", "How many days until Christmas?", "How long is it from 9 in the morning to 5 in the afternoon?". When a question can be read in two ways, such as "from 9 to 5", a model answers it.
+Orbit works out clear sums, units, tips, dates and times by itself, on the **Hermes** tab and at once: "What is 18 percent of 250?", "How many kilometres is 26 miles?", "How many days until Christmas?", "How long is it from 9 to 5?". When a question can be read in two ways, such as "How many days until next Friday?", a model answers it.
 
 In an emergency, and when you ask how much medicine to take, Orbit gives a [fixed answer](safety-answers.md) and tells you to call for help. It cannot call anybody. It does not recognise every emergency, so do not wait for it.
 
