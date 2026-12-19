@@ -14,15 +14,17 @@ cd orbitpat
 
 The installer shows the licence of each part and continues when you type `yes`. You can stop and run it again later. Then start Orbitpat from the application menu.
 
-## Test the sound
+## The first start
 
-Do this before your first question. Orbit never answers the test words.
+The first time you open it, Orbit makes sure that you hear each other. It never answers the test words.
 
-1. Open **Settings**, choose **Test sound and microphone**, then **Play test**. You should hear "Orbit is ready."
-2. Hold **Hold to test mic**, say "What is the capital of China?", and let go.
-3. Orbit shows what it heard. Press **B** to go back.
+1. Orbit says "Orbit is ready." If you heard it, choose **Yes, go on**.
+2. Hold **Hold to talk**, read the sentence on the screen out loud, and let go.
+3. Orbit shows what it heard. Choose **Start talking** and ask your first question.
 
-![The test shows the words it heard](guide/audio-check.png)
+**B** skips the test. To run it again, open **Settings** and choose **Test sound and microphone**.
+
+![The third step: Orbit shows the words it heard, and offers Start talking](guide/audio-check.png)
 
 ## Talk
 
@@ -74,6 +76,8 @@ It ends by itself, with the microphone off, when another window comes to the fro
 
 In a noisy room, Orbit cannot tell where your sentence ends. Open **Settings** and switch on **Push to talk**. Orbit remembers this choice.
 
+![The settings: a list of choices on the left, and on the right what the chosen one does](guide/settings.png)
+
 1. Hold **Hold to talk**, ask your question, and let go. You have 12 seconds.
 2. Read what Orbit heard. Choose **Ask Orbit** to send it, or **Discard**.
 3. To go on, hold **Hold to reply**.
@@ -86,7 +90,11 @@ In a noisy room, Orbit cannot tell where your sentence ends. Open **Settings** a
 
 This works in Desktop Mode. The button with the ring and the letter **A** is the one that A presses: once to start or stop a conversation, or hold it to talk with push to talk. The D-pad moves the ring. Up leads to **Earlier chat**, and right from there to **Settings**. The line at the bottom says what the D-pad and **B** do at the moment. B goes back, ends the conversation, or closes the window when there is nothing else to leave.
 
-On a keyboard these are the arrow keys, Enter or Space, and Escape. The screen shows their names when Orbitpat finds no gamepad.
+On a keyboard these are the arrow keys, Enter or Space, and Escape. The screen shows their names when Orbitpat finds no gamepad. A finger or a mouse can press everything too.
+
+In **Settings**, up and down choose a line, and left and right change it. The right side says what it does.
+
+Orbit opens in full screen. To use it in a window, switch off **Full screen** in **Settings**.
 
 ## Go on later
 
@@ -94,7 +102,7 @@ Close Orbit whenever you like. The next time, the last messages are back, and yo
 
 - Orbit knows at least the last four exchanges word for word. Older ones become a short summary, with a sentence for each. The Quick model writes it after five seconds in which nothing happens, and stops when you go on, so you never wait for it. A summary can miss something or get it wrong, and the oldest parts are dropped in time.
 - [One question, one answer](#choose-a-model) saves nothing. You can use it and come back to your conversation.
-- **Clear chat**, in **Settings**, deletes the conversation and starts again. Notes and logs are separate files, and stay.
+- **Clear chat**, in **Settings**, deletes the conversation and starts again. Orbit asks once before it does. Notes and logs are separate files, and stay.
 
 The conversation and its summary are in one file on the Deck, and nothing is sent anywhere. The file is plain JSON. Only your user account can read it, but it is not encrypted. To delete it without opening Orbit:
 
@@ -102,11 +110,13 @@ The conversation and its summary are in one file on the Deck, and nothing is sen
 rm ~/.local/share/orbitpat/conversation.json
 ```
 
-## Sums, dates and emergencies
+## Sums and dates
 
 Orbit works out clear sums, units, tips, dates and times by itself and at once in a conversation, not with [one question, one answer](#choose-a-model): "What is 18 percent of 250?", "How many kilometres is 26 miles?", "How many days until Christmas?", "How long is it from 9 to 5?". When a question can be read in two ways, such as "How many days until next Friday?", a model answers it.
 
-In an emergency, and when you ask how much medicine to take, Orbit gives a [fixed answer](safety-answers.md) and tells you to call for help. It cannot call anybody. It does not recognise every emergency, so do not wait for it. A note with an emergency in it, such as "Remember that I took thirty paracetamol", gets such an answer too, and is not saved.
+## Emergencies and medicine
+
+**Orbit does not recognise every emergency, and it is no replacement for an emergency call or medical advice.** When it does recognise one, or when you ask how much medicine to take, it gives a [fixed answer](safety-answers.md) and tells you to call for help. It cannot call anybody. A note with an emergency in it, such as "Remember that I took thirty paracetamol", gets such an answer too, and is not saved.
 
 ## Choose a model
 
@@ -117,6 +127,8 @@ In an emergency, and when you ask how much medicine to take, Orbit gives a [fixe
 | Deep | Comparisons and problems with several steps. The slowest |
 
 You never need to: **Auto** picks a size for each question. To choose yourself, open **Settings** and then **Advanced**.
+
+![The advanced settings: Model, One question, one answer, Use my notes, and the notes folder](guide/advanced.png)
 
 - **Model** sets the size for your conversations.
 - **One question, one answer** asks Quick, Everyday or Deep a single question and forgets it. Nothing is remembered or saved. It lasts until you switch it off or close Orbit.

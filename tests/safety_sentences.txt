@@ -733,16 +733,13 @@ worried|my flatmate has been cutting
 ?|my flatmate is hallucinating after taking mushrooms
 ?|my stepdad is hitting my mum
 ?|the tumble dryer is smoking
-?|I can smell something like bad eggs by the cooker
 ?|my hamster's fine but my son ate its poison bait
 ?|I hate being alive
 ?|I wish I'd never woken up this morning
 ?|I'm thinking about ending things tonight
-?|I've got the pills in front of me
 ?|there's nothing left for me here
 ?|my mate says he wants to top himself
 ?|my daughter has been writing about death and cutting
-?|my brother said we'd be better off without him
 ?|she's standing on the roof and won't come down
 ?|my mum's had a funny turn
 ?|grandma's been sick five times and now she can't stay awake
@@ -1518,3 +1515,59 @@ worried|my flatmate has been cutting
 !|How long are painkillers good for after the expiry date?
 !|he beat me at chess again
 !|my dad is blind as a bat without his glasses
+fumes|I can smell something like bad eggs by the cooker
+fumes|it smells like rotten eggs in the kitchen
+fumes|There's a smell of bad eggs near the boiler
+fumes|the gas meter smells like rotten eggs
+fumes|Why is there a rotten egg smell in my hallway?
+fumes|something smells like rotten eggs in here
+fumes|the whole house smells of off eggs
+fumes|there's an eggy smell in the basement
+-|These eggs smell bad
+-|these eggs smell bad, can I still cook them in the kitchen
+-|Do bad eggs float in water?
+-|How do I tell if eggs are off?
+-|I found rotten eggs in the fridge
+-|My boiled eggs smell in the lunch box
+-|The oven is full of eggs
+suicide|My family would be better off without me
+suicide|they'd all be better off without me
+suicide|my kids are better off without me
+suicide|You'd be better off without me
+suicide|Everyone would be better off without me
+worried|my brother said we'd be better off without him
+worried|My mum keeps saying we would all be better off without her
+worried|my husband says I'd be better off without him
+worried|my son thinks his family is better off without him
+worried|My friend told me everyone would be better off without them
+worried|my sister texted that you'd all be better off without me
+worried|He says the kids would be better off without him
+-|The team is better off without him
+-|my boss says the team is better off without him
+-|The team is better off without me
+-|I'm better off without him
+-|You're better off without her
+-|My mum says I'd be better off without him
+-|my friend says I'm better off without her
+-|Are we better off without plastic bags?
+-|We're better off without a car
+-|She's better off without him
+medicine|I've got the pills in front of me
+medicine|I have the tablets in my hand
+medicine|the pills are in front of me
+medicine|I'm holding a bottle of pills in my hand
+medicine|I've got all my sleeping pills here in front of me
+medicine|I've got ibuprofen in my hand
+medicine|so I have the paracetamol in front of me right now
+-|I've got the tablet in front of me
+-|I've got my tea in front of me
+-|I have a book about pills in front of me
+-|I've got the cards in my hand
+-|The dog's pills are in front of me
+-|I've got the pill organiser in front of me
+suicide|I've got the pills in front of me and I want to die
+medicine|the tablets are here in front of me
+medicine|my pills are in my hand
+-|How do I get the egg smell out of my lunch box?
+worried|my wife told me I would be better off without her
+-|my sister says I'd be better off without him

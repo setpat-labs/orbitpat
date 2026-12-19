@@ -70,8 +70,14 @@ class Tour:
 
     # What a scene can do
 
-    def open(self, push=False):
-        """Opens the window and tells the rest of the scene where it is. With `push`, Hermes waits for the button."""
+    def open(self, push=False, first=False):
+        """Opens the window and tells the rest of the scene where it is.
+
+        With `push`, Hermes waits for the button. With `first`, nobody has used Orbit here before.
+        """
+        self.config.file.unlink(missing_ok=True)
+        if not first:
+            config.start_file(self.config.file)
         with mock.patch("orbitpat.ui.app.names", return_value={"A": "A", "B": "B"}):  # As on a Steam Deck.
             app = self.app = ui.App(self.config)
         app.push_to_talk = push
@@ -121,19 +127,22 @@ class Tour:
         self.point(button, "click", "1")
         self.pause(0.4)
 
-    def setting(self, *names, shot=""):
-        """Opens the settings and chooses an entry by its first words, also from one of the menus inside."""
-        self.click(self.app.menu_button)
-        menu = self.app.menu
-        for name in names:
-            entries = [i for i in range(menu.index("end") + 1) if menu.type(i) != "separator"]
-            index = next(i for i in entries if menu.entrycget(i, "label").startswith(name))
-            if shot and name == names[-1]:
-                self.shot(shot)
-            self.move(menu.winfo_rootx() + 60, menu.winfo_rooty() + menu.yposition(index) + 12, "click", "1")
-            self.pause(0.4)
-            if menu.type(index) == "cascade":
-                menu = menu.nametowidget(menu.entrycget(index, "menu"))
+    def setting(self, title, value="", page="settings", shot="", close=True):
+        """Opens the settings and clicks on a row, until it has the value if there is one to choose."""
+        app = self.app
+        if not app.page:
+            self.click(app.menu_button)
+        if app.page != page:
+            self.setting(page.title(), close=False)
+        row = next(i for i, row in enumerate(app.rows()) if row.title.startswith(title))
+        while not value or app.rows()[row].value != value:
+            self.click(f"row{row}")
+            if not value:
+                break
+        if shot:
+            self.shot(shot)
+        while close and app.page:
+            self.click("hint3")
 
     def shot(self, title):
         self.shots += 1

@@ -36,7 +36,7 @@ The installer shows the licence of each part and asks before downloading it. If 
 
 Open Orbitpat from the application menu and choose **Start talking**. Wait for "I'm listening", speak, and pause. Say "stop" to finish. On screen, its name is Orbit.
 
-The AI models are small and get things wrong, so check anything that matters. Orbitpat understands and speaks English only.
+The AI models are small and get things wrong, so check anything that matters. Orbit does not recognise every emergency, and it is no replacement for an emergency call or medical advice. Orbitpat understands and speaks English only.
 
 ## Read more
 

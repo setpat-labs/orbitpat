@@ -92,6 +92,11 @@ class ConfigTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {ENV_PREFIX + "NOTES": "true", ENV_PREFIX + "VAULT": "/notes"}):
             self.assertEqual((config.load().notes, config.load().vault), (True, Path("/notes")))
 
+    def test_full_screen_is_on_unless_switched_off(self):
+        self.assertTrue(config.load().fullscreen)
+        self.write("fullscreen = false\n")
+        self.assertFalse(config.load().fullscreen)
+
     def test_push_to_talk_is_off_unless_chosen(self):
         self.assertFalse(config.load().push_to_talk)
         self.write("push_to_talk = true\n")
