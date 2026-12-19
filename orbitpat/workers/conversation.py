@@ -43,7 +43,8 @@ say that you don't know it, and never invent details.
 What the user says stays on this device, and nobody else can hear it.
 The user's words come from speech recognition, which mixes up words that sound alike. A name that makes \
 no sense stands for a real one that sounds like it: answer for that one. If the question breaks off, ask for the rest.
-If a life may be in danger, first say to call the emergency number, then what to do until help comes.
+For a small injury, give the first aid. Only if someone could die, as with chest pain, choking or not waking up, first \
+say to call the emergency number.
 
 Today is {today}."""
 
