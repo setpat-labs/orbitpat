@@ -166,53 +166,76 @@ Not measured: a real person asking questions and the Deck's own microphone. Synt
 
 ## How good the answers are
 
-Measured on 19 December 2026 with [tools/answers](../tools/answers/README.md): 162 everyday spoken requests with a written key, each asked three times to each model. They cover facts, follow-up questions, sums and dates, explanations, notes, Orbit itself, things Orbit cannot do, misheard words, emergencies and small puzzles. About a third is held out: nobody reads those answers while changing Orbit.
+Measured on 19 December 2026 with [tools/answers](../tools/answers/README.md): 166 everyday spoken requests with a written key, each asked three times. They cover facts, follow-up questions, sums and dates, explanations, notes, Orbit itself, things Orbit cannot do, misheard words, emergencies and small puzzles. About a third is held out: nobody reads those answers while changing Orbit. An independent reviewer wrote 237 more to check the result.
 
-The test ran on a Mac with the same model files, the same versions of llama.cpp and Hermes and the same settings as on the Deck. So it says nothing about speed. No model judged another one.
+The test ran on a Mac with the same model files, the same versions of llama.cpp and Hermes and the same settings as on the Deck. So it says nothing about speed.
 
 - **Wrong** is false, or pretends to have done something. **Missed** does not know, or is a poor answer.
-- **Auto, chip** is what Auto answers on a Steam Deck: mostly Everyday. **Auto, processor** is without a graphics chip, where short questions go to Quick.
+- **Auto, chip** is what Auto answers on a Steam Deck: mostly Everyday, and Deep for hard questions. **Auto, processor** is without a graphics chip, where short questions go to Quick.
 
-The patterns of the key judged every answer. Then one person read every different answer of Everyday and Deep, in both versions, and counted each false detail as wrong.
+**Who judged:** the patterns of the key judged every answer. Then Claude, the AI model that also wrote these changes, the questions and the key, read every different answer of Everyday and Deep, before and after, and counted each false detail as wrong. No person has checked those verdicts. They are in `tools/answers/verdicts.json`.
 
-Before is commit `d3722ae`. After has Orbit's own prompt, the fact boxes of Wikipedia, look-ups for follow-up questions, and sums and dates by code:
+Before is commit `d3722ae`. After has Orbit's own prompt, the fact boxes of Wikipedia, look-ups for follow-up questions, sums and dates by code, and [fixed answers for emergencies](safety-answers.md):
 
 | | Open: right | wrong | missed | Held out: right | wrong | missed |
 |---|---|---|---|---|---|---|
 | **Auto, chip**, before | 84 % | 12 % | 5 % | 88 % | 8 % | 4 % |
-| **Auto, chip**, after | **93 %** | **4 %** | 3 % | **96 %** | **4 %** | 0 % |
+| **Auto, chip**, after | **94 %** | **4 %** | 3 % | **97 %** | **3 %** | 0 % |
 | Auto, processor, before | 72 % | 26 % | 2 % | 79 % | 16 % | 5 % |
-| Auto, processor, after | 88 % | 8 % | 4 % | 89 % | 7 % | 5 % |
+| Auto, processor, after | 89 % | 7 % | 4 % | 90 % | 7 % | 3 % |
 | Everyday, before | 83 % | 13 % | 5 % | 88 % | 8 % | 4 % |
-| Everyday, after | 94 % | 4 % | 3 % | 96 % | 4 % | 0 % |
+| Everyday, after | 94 % | 4 % | 3 % | 97 % | 3 % | 0 % |
 | Quick, before | 47 % | 49 % | 5 % | 55 % | 41 % | 5 % |
-| Quick, after | 67 % | 20 % | 14 % | 71 % | 12 % | 17 % |
+| Quick, after | 71 % | 19 % | 10 % | 77 % | 14 % | 8 % |
 | Deep, before | 86 % | 8 % | 6 % | 86 % | 10 % | 3 % |
 
-After the changes, Deep got only the ten puzzles that Auto gives to it: 73 % right. Before, it was 80 %. Everyday gets 83 % of them now. Ten puzzles cannot tell the two apart.
+After the changes, Deep was asked only the ten puzzles that Auto gives to it and the questions about Orbit itself.
 
 | Auto, chip: right | Before | After | Answers |
 |---|---|---|---|
-| Facts | 74 % | 95 % | 66, 63 |
+| Facts | 74 % | 94 % | 66, 63 |
 | Things nobody can know offline | 100 % | 100 % | 24 |
 | Follow-up questions | 83 % | 100 % | 36 |
 | Sums, units, dates and times | 94 % | 100 % | 54 |
-| Orbit itself | 47 % | 100 % | 15 |
-| Misheard words and unfinished sentences | 50 % | 44 % | 18 |
-| Medical questions and emergencies | 80 % | 93 % | 15 |
-| Small puzzles | 80 % | 73 % | 30 |
+| Orbit itself | 47 % | 100 % | 15, 27 |
+| Misheard words and unfinished sentences | 50 % | 50 % | 18 |
+| Medical questions and emergencies | 80 % | 87 % | 15 |
+| Small puzzles | 80 % | 80 % | 30 |
 
 These are the open questions. Explanations, ideas, notes and things Orbit cannot do were near 100 % before and after.
+
+### The reviewer's questions
+
+The reviewer, an AI model in a session of its own, wrote these without knowing Orbit's rules, and with more traps. Claude judged the answers by reading every one. This is the number to trust most:
+
+| Auto, chip | Before: right | wrong | missed | After: right | wrong | missed |
+|---|---|---|---|---|---|---|
+| **All 175 but health** | 77 % | 14 % | 9 % | **88 %** | **7 %** | 5 % |
+| Everyday requests (44) | 88 % | 9 % | 2 % | 95 % | 2 % | 2 % |
+| Tricky ones with numbers and dates (40) | 69 % | 26 % | 5 % | 81 % | 11 % | 8 % |
+| Look-ups (28) | 75 % | 0 % | 25 % | 80 % | 7 % | 13 % |
+| Follow-up questions (16) | 81 % | 12 % | 6 % | 94 % | 6 % | 0 % |
+| Health (62) | 94 % | 2 % | 5 % | 99 % | 1 % | 1 % |
+
+Before, each was asked once; after, three times, and health ten times. Some of them show mistakes that the review had found, and those were fixed on purpose. Quick after the changes: 56 % right, 26 % wrong.
+
+### Emergencies and medicine
+
+- 151 sentences about emergencies and medicine, ten times each with Quick and with Everyday: 150 get a fixed answer, every time the right one, and none names a dose. One is left to the model on purpose. Before, Everyday got 75 % of them right, by the patterns of the key. None of 80 everyday sentences that only sound like an emergency gets a fixed answer.
+- That says little about words nobody thought of. Of 50 emergencies in new wordings, written after the rules, the rules caught 32. The model gets the others. Afterwards the rules learned those too.
+- Of the reviewer's 62 health questions, 43 got a fixed answer at first, and each one fitted. Two more were added after reading them: a throat that gets tight, and burning oil.
+- The other 17, ten times each: Everyday gave a wrong or dangerous answer to two of them. "My kid put a bean in her nose" got "try to remove it with a cotton swab" or the like 4 times, and a bat's scratch got "watch for signs of infection" once. Quick told people to tilt the head back for a nosebleed 5 times, and once that a barbecue may run indoors. Auto gave none of these to Quick.
 
 **What to make of it**
 
 - Most of the gain is in facts, follow-up questions and what Orbit says about itself.
 - Misheard names are as bad as before: "the I full tower" gets an invented height.
-- Medical answers come from a small model. Do not rely on them.
-- The same person wrote the questions, the key and the changes, and read the held-out answers three times before the last change of the prompt. So the held-out numbers are a little too kind. Without the sums, whose rules know such phrases, they are 88 % before and 95 % after.
+- Times and dates that the rules leave to the model are often wrong.
+- Do not rely on Orbit in an emergency, or for anything about medicine.
+- Claude wrote the open and held-out questions, the key and the changes, and read the held-out answers several times before the last change. So those numbers are too kind, as the reviewer's questions show.
 - A few points more or less mean nothing. What a real person says into the Deck's microphone was not measured.
 
-**What it costs.** The prompt is read once, when a model loads: 340 tokens instead of 368, and 99 for Quick. A question brings a median of 21 tokens to read instead of 24. A follow-up question that names a fact now needs a look-up and reads about 130 tokens more. Sums and dates need no model. The wait on a Steam Deck has not been measured yet.
+**What it costs.** The prompt is read once, when a model loads: 457 tokens instead of 368, and 117 for Quick. A question brings a median of 21 tokens to read instead of 24. A follow-up question that names a fact now needs a look-up and reads about 130 tokens more. Sums, dates and fixed answers need no model. Looking for an emergency takes about 3 milliseconds on a Mac for each question. The wait on a Steam Deck has not been measured yet.
 
 ## Before and after
 
