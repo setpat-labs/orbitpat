@@ -15,4 +15,4 @@ exec docker run --rm --init --privileged --platform linux/amd64 \
   --volume "$here:/tour:ro" --volume "$out:/out" --workdir /home/deck/orbitpat \
   ${TOUR_NARRATION:+--volume "$(cd "$TOUR_NARRATION" && pwd):/narration:ro"} \
   --env PYTHONPATH=/home/deck/orbitpat --env PYTHONDONTWRITEBYTECODE=1 --env PULSE_RUNTIME_PATH=/tmp/pulse \
-  orbitpat-tour xvfb-run -a -s "-screen 0 1280x800x24 -noreset" python3 /tour/tour.py /out "$@"
+  orbitpat-tour xvfb-run -a -s "-screen 0 1280x900x24 -noreset" python3 /tour/tour.py /out "$@"

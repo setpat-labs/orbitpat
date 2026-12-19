@@ -4,7 +4,7 @@ A voice assistant for Linux handhelds and PCs, made for Steam Deck. You talk to 
 
 Everything runs on your own device. Once installed, it works without internet, and nothing you say leaves the device. It is free and open source.
 
-![The Orbit window after a sample question to Hermes: a smiling planet on the left, and on the right a panel with the question, the reply “You called it Apollo” and the Next sample button](docs/screenshot.png)
+![The Orbit window: a smiling planet, below it “Press A once, then just talk” with three example questions, and the button Start talking](docs/screenshot.png)
 
 ## What it does
 
@@ -34,7 +34,7 @@ The installer shows the licence of each part and asks before downloading it. If 
 
 ## Use
 
-Open Orbitpat from the application menu and choose **Start conversation**. Wait for "Listening", speak, and pause. Say "stop" to finish. On screen, its name is Orbit.
+Open Orbitpat from the application menu and choose **Start talking**. Wait for "I'm listening", speak, and pause. Say "stop" to finish. On screen, its name is Orbit.
 
 The AI models are small and get things wrong, so check anything that matters. Orbitpat understands and speaks English only.
 

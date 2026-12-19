@@ -6,13 +6,15 @@ import tempfile
 import tomllib
 import unittest
 from dataclasses import fields, replace
+from itertools import combinations
 from pathlib import Path
 from tkinter import font
 from unittest import mock
 
-from orbitpat import config, ui
+from orbitpat import audio, config, ui
 from orbitpat.skins import SKINS, Skin
 from orbitpat.transcript import Turn
+from orbitpat.ui import hands_free
 
 NOT_COLOURS = {"title", "family", "scale", "radius"}
 PARTS = {"stars": 3, "planet": 3, "orbit": 2, "rim": 2, "face": 2, "rays": 2, "trail": 2}
@@ -30,7 +32,7 @@ def contrast(a, b):
     return (high + 0.05) / (low + 0.05)
 
 
-TEXTS = ("badge", "status", "hint", "topline")
+LONG = "The sky is blue because the air scatters blue light much more than it scatters red light. " * 6
 
 
 class SkinTest(unittest.TestCase):
@@ -121,38 +123,44 @@ class SkinWindowTest(unittest.TestCase):
         return app
 
     def check_drawing(self, app, skin):
-        cv, box = app.cv, app.cv.bbox
+        """Every text is inside the window, on its button, and clear of the others."""
+        cv = app.cv
+        cv.update_idletasks()
+        app.update_view()
         self.assertEqual(cv.cget("bg"), skin.bg)
         self.assertEqual(font.Font(font=skin.font(16)).actual("family"), skin.family)
+        boxes = {}
+        for item in cv.find_all():
+            if cv.type(item) == "text" and cv.itemcget(item, "text") and cv.itemcget(item, "state") != "hidden":
+                boxes[cv.itemcget(item, "text")] = cv.box(item)
+        words = app.words_view
+        if cv.itemcget(words.window, "state") != "hidden":
+            boxes["the answer"] = cv.box(words.window)
+            for item in words.view.find_withtag("answer"):
+                left, _, right, _ = words.view.bbox(item)
+                self.assertTrue(0 <= left and right <= 1000 * cv.k, "the answer must fit")
         for button in cv.buttons:
-            if cv.itemcget(button.box, "state") == "hidden":
-                continue
-            title, frame = box(button.title), box(button.box)
-            margins = (title[0] - frame[0], frame[2] - title[2])
-            self.assertGreaterEqual(min(margins), 6, cv.itemcget(button.title, "text"))
-        places = {name: box(getattr(app, name)) for name in TEXTS if cv.itemcget(getattr(app, name), "text")}
-        for name, place in places.items():
-            self.assertTrue(0 <= place[0] and place[2] <= 1154, name)
-        if "topline" in places:
-            self.assertLess(places["topline"][3], app.left.frame[1], "the advice must stay above the buttons")
-            self.assertGreater(places["topline"][1], app.chat.frame[3] - 4, "and below the conversation")
-        view = app.chat.view
-        self.assertEqual(view.cget("bg"), skin.surface)
-        for item in view.find_all():
-            left, _, right, _ = view.bbox(item)
-            self.assertTrue(-4 <= left and right <= app.chat.w + 4, "the words must fit in the panel")
-        if cv.itemcget(app.route_button.box, "state") != "hidden":
-            self.assertLess(places["badge"][2] + 6, box(app.route_button.box)[0])
-        wordmark = next(
-            item for item in cv.find_all() if cv.type(item) == "text" and cv.itemcget(item, "text") == "orbit."
-        )
-        self.assertLess(box(wordmark)[2] + 6, box(app.tabs["hermes"].box)[0])
+            if button.visible:
+                left, top, right, bottom = button.frame
+                title = cv.box(f"{button.tag}&&title")
+                self.assertTrue(left + 6 < title[0] and title[2] < right - 6, button.text)
+                boxes[f"[{button.text}]"] = (
+                    (left - 8, top - 8, right + 8, bottom + 8) if button.focused else button.frame
+                )
+                boxes.pop(button.text, None)
+        boxes.pop("A", None), boxes.pop("Enter", None)  # They are on a button.
+        for name, (left, top, right, bottom) in boxes.items():
+            self.assertTrue(0 <= left and right <= 1280 and 0 <= top and bottom <= 800, name)
+        for (one, a), (other, b) in combinations(boxes.items(), 2):
+            slack = 0.08 * min(a[3] - a[1], b[3] - b[1])  # The empty space above and below the letters.
+            apart = a[2] <= b[0] or b[2] <= a[0] or a[3] - slack <= b[1] + slack or b[3] - slack <= a[1] + slack
+            self.assertTrue(apart, f"{one!r} {a} and {other!r} {b}")
 
     def test_the_window_starts_in_every_skin(self):
         self.check_every_skin()
 
-    def test_every_skin_fits_with_a_larger_font_dpi(self):
-        # The Steam Deck desktop draws text a third larger than asked. Go a little beyond that.
+    def test_every_skin_fits_with_larger_text(self):
+        # In case the size of a font cannot be measured, see scene.true_size().
         larger = {name: replace(skin, scale=skin.scale * 1.5) for name, skin in SKINS.items()}
         with mock.patch.dict(SKINS, larger):
             self.check_every_skin()
@@ -163,15 +171,22 @@ class SkinWindowTest(unittest.TestCase):
                 app = self.open(ORBITPAT_SKIN=name)
                 try:
                     self.check_drawing(app, skin)
-                    for state in ("recording", "thinking", "playing", "review", "done"):
-                        app.words = "word " * 50
-                        app.turns = [Turn(app.words, "Hermes", True, app.words, "Note “" + app.words + "”")]
-                        app.show(state, "Title", "word " * 50)
-                        app.scene.tick(state, [0.9] * 60, app.scene.last_tick, 0.5)
+                    for words, answer in (("Why?", "It is red."), (LONG, LONG)):
+                        app.words, app.remembered, app.memory_text = words, ["x"], answer[:100]
+                        app.turns = [Turn(words, "Hermes  •  Deep", True, answer, f"Note “{LONG}”")]
+                        for state in ("recording", "thinking", "playing", "review", "done", "error", "idle"):
+                            for app.auto in (False, True):
+                                app.talked, app.fixed = app.auto, app.turns[0]
+                                app.turns[0].sample = state == "thinking"
+                                app.show(state, "", "word " * 20)
+                                app.scene.tick(state, [0.9] * 60, app.scene.last_tick, 0.5)
+                                self.check_drawing(app, skin)
+                        app.auto = False
+                    app.turns, app.remembered = [], []
+                    for title, text in (hands_free.SILENT[:2], hands_free.BROKEN[:2], audio.mic_trouble("")):
+                        app.show("error", title, text)
                         self.check_drawing(app, skin)
                     app.set_mode("creative")
-                    self.check_drawing(app, skin)
-                    app.toggle_auto()
                     self.check_drawing(app, skin)
                     app.audio_check()
                     self.check_drawing(app, skin)
@@ -183,7 +198,7 @@ class SkinWindowTest(unittest.TestCase):
         self.addCleanup(app.close)
         app.words = "What is the capital of China?"
         app.show("review", "You asked", app.words)
-        fixed = "!bars&&!glow"  # The rest is drawn anew in every frame.
+        fixed = "!bars&&!glow"  # These are drawn anew in every frame.
         items = len(app.cv.find_withtag(fixed))
         for name in (*SKINS, "terminal"):
             app.select_skin(name)
@@ -207,7 +222,7 @@ class SkinWindowTest(unittest.TestCase):
     def test_the_menu_opens_clear_of_the_pointer(self):
         app = self.open()
         self.addCleanup(app.close)
-        left, top, right, bottom = app.menu_button.frame
+        left, top, right, bottom = map(round, app.cv.at(*app.menu_button.frame))
         # Where the pointer is when somebody opens the Menu. A line can make the Menu wide: "Hears with".
         app.cv.event_generate("<Motion>", warp=True, x=(left + right) // 2, y=(top + bottom) // 2)
         app.root.update()
@@ -217,7 +232,7 @@ class SkinWindowTest(unittest.TestCase):
         menu = app.skin_menu
         self.assertEqual(menu.index("end"), len(SKINS) - 1)
         self.assertTrue(menu.entrycget(0, "accelerator"))
-        self.assertGreaterEqual(app.menu.winfo_rooty() - app.root.winfo_rooty(), app.menu_button.frame[3])
+        self.assertGreaterEqual(app.menu.winfo_rooty() - app.root.winfo_rooty(), bottom)
         self.assertIsNone(app.menu.index("active"), "letting go of the button must not choose anything")
         app.menu.unpost()
 
