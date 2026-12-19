@@ -36,6 +36,7 @@ class Settings:
     def reset_chat(self):
         if self.state not in RESTING or self.auto or self.checking:
             return
+        self.not_new()  # The chat was the other sign of it.
         try:
             self.transcript.clear()
         except OSError as error:
@@ -59,7 +60,7 @@ class Settings:
 
     # The pages
 
-    def open_settings(self, name="settings", row=0):
+    def open_settings(self, name="settings", row=0, title=""):
         """Everything that is not needed for a conversation, on a page of its own."""
         if self.auto or self.checking or self.state not in RESTING:
             return
@@ -67,7 +68,8 @@ class Settings:
             self.stop_reading()
         if not self.page:
             self.voice_before = self.voice_name if self.speech else None
-        self.page, self.row = name, row
+        self.page = name
+        self.row = next(i for i, found in enumerate(self.rows()) if found.title == title) if title else row
         self.repaint()
 
     def close_settings(self):
@@ -84,9 +86,7 @@ class Settings:
         if not inner:
             self.close_settings()
             return
-        self.page = "settings"
-        self.row = next(i for i, row in enumerate(self.rows()) if row.title == inner)
-        self.repaint()
+        self.open_settings(title=inner)
 
     def then(self, action):
         """Closes the page first, and does it on the main screen."""

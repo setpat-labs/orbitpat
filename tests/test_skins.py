@@ -190,12 +190,34 @@ class SkinWindowTest(unittest.TestCase):
                         self.check_drawing(app, skin)
                     app.set_mode("creative")
                     self.check_drawing(app, skin)
-                    app.audio_check()
-                    self.check_drawing(app, skin)
-                    app.audio_check()
+                    self.check_test(app, skin)
                     self.check_settings(app, skin)
                 finally:
                     app.close()
+
+    def check_test(self, app, skin):
+        """Every screen of the sound and microphone test."""
+        with mock.patch.object(app.speech_engine, "voice", return_value=b""):
+            for app.muted in (lambda: True, lambda: False):
+                app.audio_check(first=True)
+                self.check_drawing(app, skin)
+                app.end_check()
+        app.audio_check(first=True)
+        app.check_event("test_played", None)
+        self.check_drawing(app, skin)
+        app.check_event("fail", "test_voice")
+        self.check_drawing(app, skin)
+        app.check_microphone()
+        self.check_drawing(app, skin)
+        for state, view in (("recording", ("", "")), ("hearing", ("", "")), ("error", audio.mic_trouble(""))):
+            app.show(state, *view)
+            self.check_drawing(app, skin)
+        for words in ("What is the capital of China?", LONG):
+            app.check_heard(words)
+            self.check_drawing(app, skin)
+        app.first = False
+        app.leave_check()
+        app.leave_page()
 
     def check_settings(self, app, skin):
         """Every row of every page, also in the state where most of it cannot be changed."""
