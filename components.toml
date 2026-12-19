@@ -474,6 +474,6 @@ decision = "maintainer, 2026-12-19"
 
 [[component.file]]
 url = "https://github.com/setpat-labs/orbitpat/releases/download/map-data-1/orbitpat-map-1.txt"
-sha256 = "a69af3a422dbc384d05541c2b93c3873cacb6d7c7c1fedcc810b90413cebe551"
-size = 2519000
+sha256 = "712a8e7b0c589d975c8711a9e993a0ece18c7ab0d03e50d45ad145e8f369ba79"
+size = 2519026
 path = "map/world.txt"

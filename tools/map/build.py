@@ -28,6 +28,10 @@ SOURCES = {
         f"{NATURAL_EARTH}/cultural",
         "916aa95a9ce65bb1d551cf5fe1f689d96032a3498b053487bbd4a805650f8f4d",
     ),
+    "ne_50m_admin_0_boundary_lines_land.zip": (
+        f"{NATURAL_EARTH}/cultural",
+        "02f369ae10578c4ce33fc4a08f8cdd69ea11eb39b44d7923e88eb7199aaff8ea",
+    ),
     "ne_50m_lakes.zip": (
         f"{NATURAL_EARTH}/physical",
         "f28d42c286d96b57a17aac2cbeb432f8c65532c20063495711fbc64e24666df3",
@@ -41,7 +45,7 @@ NOTES = """\
 # Names and positions of places: GeoNames, https://www.geonames.org, as of 2026-12-19,
 # licensed under CC BY 4.0, https://creativecommons.org/licenses/by/4.0/.
 # Changed by Orbitpat: fewer columns, some more English names, some names marked as doubtful, and no country for
-# places in disputed areas. Provided "as is", without warranty or any representation of accuracy.
+# places in disputed areas or at disputed borders. Provided "as is", without warranty or any representation of accuracy.
 #
 # Shapes: made with Natural Earth, https://www.naturalearthdata.com, version 5.1.1, public domain.
 # Changed by Orbitpat: rounded to 0.01 degrees, and disputed areas cut out of the countries.
@@ -80,6 +84,8 @@ ARTICLE = re.compile(
 )
 NO_ARTICLE = {"Christmas Island", "Norfolk Island"}
 PARTS_OF_EARTH = {"Seven seas (open ocean)": "", "Antarctica": "", "Caribbean": "the Caribbean"}
+EAST_JERUSALEM = "7303419"  # Like Jerusalem itself, which the rules find, it gets no country.
+WRONG = 10  # Hundredths of a degree, about 11 km. Further than this inside another country is no rounding any more.
 EDGE = 18000  # 180 degrees, in hundredths.
 PARTS = ("PPLX", "PPLQ", "PPLH", "PPLW")  # Parts of a town, and places that nobody lives in any more.
 
@@ -212,11 +218,12 @@ def loops(shape):
             yield ring
 
 
-def arcs(shapes, countries):
+def arcs(shapes, countries, unsettled):
     """Cuts the rings where three shapes meet, so that every line is stored once. The first shapes are countries.
 
     Returns the lines as [kind, x, y, dx, dy, ...] and the rings of each shape as numbers of lines. ~n is line n
-    backwards. The kinds: "c" coast, "b" border, "d" edge of a disputed area, "x" where the map itself ends.
+    backwards. The kinds: "c" coast, "b" border, "d" disputed border or edge of a disputed area, "x" where the map
+    itself ends.
     """
     owners, near = defaultdict(set), defaultdict(set)
     for number, shape in enumerate(shapes):
@@ -229,7 +236,7 @@ def arcs(shapes, countries):
         mine = owners[min(a, b), max(a, b)]
         if abs(a[0]) == abs(b[0]) == EDGE or a[1] == b[1] == -EDGE // 2:
             return "x"
-        return "c" if len(mine) == 1 else "d" if max(mine) >= countries else "b"
+        return "c" if len(mine) == 1 else "d" if max(mine) >= countries or either(a, b) in unsettled else "b"
 
     lines, numbers, result = [], {}, []
     for shape in shapes:
@@ -254,7 +261,21 @@ def arcs(shapes, countries):
     return lines, result
 
 
-def build_shapes(folder):
+def either(a, b):
+    """An edge, whichever way it runs."""
+    return min(a, b), max(a, b)
+
+
+def disputed_borders(folder):
+    """The edges of all borders that Natural Earth does not call international: disputed, or a line of control."""
+    found = set()
+    for row, lines in shapefile(folder / "ne_50m_admin_0_boundary_lines_land.zip"):
+        if not row["FEATURECLA"].startswith("International"):
+            found |= {either(p, q) for line in lines for p, q in zip(line, line[1:], strict=False)}
+    return found
+
+
+def build_shapes(folder, unsettled):
     """Countries without the disputed areas, and these as shapes of their own."""
     disputed = []
     for row, rings in shapefile(folder / "ne_50m_admin_0_breakaway_disputed_areas.zip"):
@@ -274,7 +295,7 @@ def build_shapes(folder):
         known = COUNTRIES.get(code, row["NAME_EN"]).split("|") if row["TYPE"] != "Dependency" else [row["NAME_EN"]]
         countries.append((code, known, PARTS_OF_EARTH.get(row["SUBREGION"], row["SUBREGION"]), shape))
     countries.sort(key=lambda c: (c[0], -len(c[3]), c[1]))
-    lines, rings = arcs([*(c[3] for c in countries), *(shape for _, shape in disputed)], len(countries))
+    lines, rings = arcs([*(c[3] for c in countries), *(shape for _, shape in disputed)], len(countries), unsettled)
     lakes = [
         [v for point in ring for v in point]
         for row, outline in shapefile(folder / "ne_50m_lakes.zip")
@@ -317,11 +338,25 @@ def is_disputed(x, y, areas, countries):
     return False
 
 
-def build_places(folder, countries, disputed, doubtful):
+def contradiction(x, y, code, countries, unsettled):
+    """Whether a place lies in another country than its own on this map: "" if not, or only because the map is rough,
+    "disputed" at a border that is, and "wrong" if it is far from its own country."""
+    own = [shape for *_, owner, shape in countries if owner == code]
+    others = [s for a, b, c, d, owner, s in countries if owner != code and a <= x <= c and b <= y <= d]
+    other = next((shape for shape in others if inside(shape, x, y)), None)
+    if not own or not other or any(inside(shape, x, y) for shape in own):
+        return ""
+    border = [edge for edge in other for shape in own if edge[::-1] in shape]
+    if border and either(*min(border, key=lambda edge: (far([edge], x, y), edge))) in unsettled:
+        return "disputed"
+    return "wrong" if min(far(shape, x, y) for shape in own) > WRONG**2 else ""
+
+
+def build_places(folder, countries, disputed, unsettled, doubtful):
     regions, famous = {}, defaultdict(set)
     for line in (folder / "admin1CodesASCII.txt").read_text("utf-8").splitlines():
         code, name, *_ = line.split("\t")
-        regions[code] = name
+        regions[code] = "" if name == "Jerusalem" else name  # "In Israel, region Jerusalem" would not be neutral.
     with zipfile.ZipFile(folder / "cities15000.zip") as archive:
         table = [line.split("\t") for line in archive.read("cities15000.txt").decode().splitlines()]
     table = [f for f in table if f[7] not in PARTS or int(f[14]) >= 100000 and f[7] == "PPLX"]
@@ -336,12 +371,17 @@ def build_places(folder, countries, disputed, doubtful):
         english[str(number)].append(name)
     areas = [(*box(shape), shape) for _, shape in disputed]
     lands = [(*box(shape), shape) for _, shape in countries]
+    owned = [(*box(shape), code, shape) for code, shape in countries]
     found, spellings = [], defaultdict(int)
     for f in table:
         number, name, ascii_name, others = f[:4]
         lat, lon, code, region, people = float(f[4]), float(f[5]), f[8], f"{f[8]}.{f[10]}", int(f[14])
-        # Nicosia lies on the edge of one. A capital belongs to its country.
+        against = contradiction(lon * 100, lat * 100, code, owned, unsettled)
+        if against == "wrong":
+            continue  # Ceuta, Melilla and Kafia Kingi: the map would show another country than the words.
+        # Nicosia lies on the edge of an area. A capital belongs to its country.
         nowhere = f[7] != "PPLC" and is_disputed(lon * 100, lat * 100, areas, lands)
+        nowhere = nowhere or against == "disputed" or number == EAST_JERUSALEM
         keys = {fold(name): name, fold(ascii_name): name} | {fold(known): known for known in english[number]}
         for key, shown in keys.items():
             largest[key] = max(largest.get(key, (0, "")), (people, region))
@@ -360,11 +400,12 @@ def build_places(folder, countries, disputed, doubtful):
 
 
 def build(folder, doubtful):
-    shapes, countries, disputed = build_shapes(folder)
+    unsettled = disputed_borders(folder)
+    shapes, countries, disputed = build_shapes(folder, unsettled)
     for country in shapes["countries"]:
         name = country[1][0]
         country[1] = ["the " if ARTICLE.search(name) and name not in NO_ARTICLE else "", *country[1]]
-    places = build_places(folder, countries, disputed, doubtful)
+    places = build_places(folder, countries, disputed, unsettled, doubtful)
     lines = [json.dumps(shapes, ensure_ascii=False, separators=(",", ":"))]
     return NOTES + "\n".join([*lines, *("\t".join(map(str, place)) for place in places), "end"]) + "\n"
 

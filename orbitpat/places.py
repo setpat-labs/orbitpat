@@ -231,7 +231,8 @@ class Atlas:
         miles = question["unit"] and question["unit"].lower() == "miles"
         number = rounded(kilometres / MILE if miles else kilometres)
         one, two = (p.name if clear(all_, FAMOUS) else p.full_name for p, all_ in ((first, a), (second, b)))
-        answer = f"{one} is about {number} {'miles' if miles else 'kilometres'} from {two} in a straight line."
+        unit = ("mile" if miles else "kilometre") + "s" * (number != "1")
+        answer = f"{one} is about {number} {unit} from {two} in a straight line."
         return Found((first, second), answer=f"{answer} Any real route is longer.", kilometres=kilometres)
 
     @staticmethod
