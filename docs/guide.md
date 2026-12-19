@@ -106,7 +106,7 @@ rm ~/.local/share/orbitpat/conversation.json
 
 Orbit works out clear sums, units, tips, dates and times by itself and at once in a conversation, not with [one question, one answer](#choose-a-model): "What is 18 percent of 250?", "How many kilometres is 26 miles?", "How many days until Christmas?", "How long is it from 9 to 5?". When a question can be read in two ways, such as "How many days until next Friday?", a model answers it.
 
-In an emergency, and when you ask how much medicine to take, Orbit gives a [fixed answer](safety-answers.md) and tells you to call for help. It cannot call anybody. It does not recognise every emergency, so do not wait for it.
+In an emergency, and when you ask how much medicine to take, Orbit gives a [fixed answer](safety-answers.md) and tells you to call for help. It cannot call anybody. It does not recognise every emergency, so do not wait for it. A note with an emergency in it, such as "Remember that I took thirty paracetamol", gets such an answer too, and is not saved.
 
 ## Choose a model
 
