@@ -40,12 +40,19 @@ class Words:
         self.view = Stage(cv, bg=cv.skin.bg, yscrollincrement=1).like(cv)
         self.window = cv.create_window(0, 0, window=self.view, anchor="nw", state="hidden")
         self.room = self.height = 0
+        self.last, self.moved = ("", ""), False  # The answer it showed, and whether the reader has scrolled in it.
 
     def draw(self, moment):
         """Draws it if anything has changed. If it needs more room than there is, everything gets smaller."""
         if moment == self.moment:
             return
         self.moment, self.zoom = moment, 1.0
+        if moment.answer:
+            heard, answer = self.last
+            if moment.heard != heard or not moment.answer.startswith(answer):
+                self.moved = False
+                self.view.yview_moveto(0)
+            self.last = moment.heard, moment.answer
         while True:
             self.cv.delete("words")
             end = self._exchange(moment) if moment.heard or moment.answer else self._title(moment)
@@ -82,6 +89,10 @@ class Words:
                 y = max(y, self._lines(end, words, 24, skin.text, width=328, x=x))
             for x in (MIDDLE - 190, MIDDLE + 190):
                 self.cv.line(x, top + 2, x, y, fill=skin.line, tags="words")
+        if moment.help:
+            high = self._high(BASE * self.zoom) * 1.6 + 8
+            self._help(LIMIT - high, high, moment.help, boxed=True)
+            y += high + 8
         return y
 
     def _exchange(self, moment):
@@ -176,14 +187,22 @@ class Words:
         return self.scrolls() and self.view.canvasy(0) < (self.height - self.room) * self.cv.k - 2
 
     def scroll(self, distance):
-        """Returns whether there was anything more to see in that direction."""
+        """For the reader. Returns whether there was anything more to see in that direction."""
         before = self.view.canvasy(0)
+        self._scroll(distance)
+        moved = self.view.canvasy(0) != before
+        self.moved |= moved
+        return moved
+
+    def _scroll(self, distance):
         if self.scrolls():
             self.view.yview_scroll(round(distance * self.cv.k), "units")
-        return self.view.canvasy(0) != before
 
     def follow(self, part):
-        """Keeps the line that is being spoken in the middle. `part` is how much has been said, from 0 to 1."""
-        if self.scrolls():
+        """Keeps the line that is being spoken in the middle. `part` is how much has been said, from 0 to 1.
+
+        Not once the reader has scrolled. The next answer is followed again.
+        """
+        if self.scrolls() and not self.moved:
             place = max(0, min(part * self.height - self.room / 2, self.height - self.room))
-            self.scroll(place - self.view.canvasy(0) / self.cv.k)
+            self._scroll(place - self.view.canvasy(0) / self.cv.k)

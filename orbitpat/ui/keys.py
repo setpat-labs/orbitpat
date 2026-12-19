@@ -27,6 +27,9 @@ class Keys:
         for key in ACTIVATE:
             root.bind(key, lambda event: self.key_down())
             root.bind(key.replace("<", "<KeyRelease-"), lambda event: self.key_up())
+        self.back_held, self.back_timer = False, None
+        root.bind("<Escape>", lambda event: self.back_down())
+        root.bind("<KeyRelease-Escape>", lambda event: self.back_up())
         for key, way in (("Left", (-1, 0)), ("Right", (1, 0)), ("Up", (0, -1)), ("Down", (0, 1))):
             root.bind(f"<{key}>", lambda event, way=way: self.move(*way))
 
@@ -49,6 +52,22 @@ class Keys:
 
         if not self.key_timer:
             self.key_timer = self.root.after(REPEAT_MS, let_go)
+
+    def back_down(self):
+        """One step for each press, however long B is held."""
+        if self.back_timer:
+            self.root.after_cancel(self.back_timer)
+            self.back_timer = None
+        if not self.back_held:
+            self.back_held = True
+            self.step_back()
+
+    def back_up(self):
+        def let_go():
+            self.back_timer, self.back_held = None, False
+
+        if not self.back_timer:
+            self.back_timer = self.root.after(REPEAT_MS, let_go)
 
     def move(self, dx, dy):
         """Along the buttons, down to the rest of a long answer, and up to the earlier chat and Settings."""
