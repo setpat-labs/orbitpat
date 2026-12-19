@@ -7,13 +7,26 @@ LONGEST = 250  # Characters of an answer that are shown and spoken.
 OPENING = "\"'“‘([*"
 BEFORE_NAMES = {"mr", "mrs", "ms", "dr", "prof", "st", "mt", "vs", "gen", "col", "capt", "sgt", "lt"}
 MONTHS = {"jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"}
+# Models like to say that they noted something. They cannot: notes.note_in() saves, and only after "Remember that".
+CLAIM = re.compile(
+    r"\bI(?:['’]ve| have|(?P<later>['’]ll| will)) (?:\w+ly |now |just |also )?"
+    r"(?:noted\b|made? a note\b|keep .*\bin mind\b|(?:written|write) (?:that|it|this) down\b|"
+    r"(?:remembered|saved?|stored?|recorded|note) (?:that|it|this|your?)\b|"
+    r"add(?:ed)? .*\bto (?:your|the|my) (?:notes|list|memory)\b|"
+    r"remember (?:your|where)\b|remember (?:that|it|this)(?:[.,!]|$| (?:for|you|your|he|she|it|the)\b|"
+    r" (?:\w+ ){1,2}(?:is|are|has|have|needs?|likes?)\b))|"
+    r"\bI (?:won['’]t|will not) forget\b|^(?:okay, |ok, )?noted\b",
+    re.IGNORECASE,
+)
+OFFER = re.compile(r"\b(?:if|when|once|start\w*|begin\w*|say)\b", re.IGNORECASE)
+HOW_TO_SAVE = 'If I should save that, start with "Remember that".'
 BEFORE_NUMBERS = MONTHS | {"no", "nos", "fig", "approx", "vol", "ca"}  # "No." alone is a whole answer.
 
 
 def clean(text):
     """An answer as it is shown: on one line, without marks for bold or italics, and not too long."""
     text = re.sub(r"(?<![\w*])\*(?=\w)|(?<=[\w.!?])\*(?![\w*])", "", text.replace("**", "")).replace("`", "")
-    text = " ".join(text.split())
+    text = honest(" ".join(text.split()))
     if len(text) > LONGEST:
         kept = 0
         for sentence in cut(text):
@@ -23,6 +36,17 @@ def clean(text):
         if kept:
             return text[: kept - 1]  # Whole sentences. Half a one is of no use to a listener.
     return textwrap.shorten(text, width=LONGEST, placeholder="…")
+
+
+def honest(text):
+    """The answer without a claim that something was noted. One sentence says how to do that instead."""
+    said = cut(text, finished=True)
+    for i, sentence in enumerate(said):
+        claim = CLAIM.search(sentence)
+        # "I will save it if you start with ..." is true.
+        if claim and not (claim["later"] and OFFER.search(sentence)):
+            said[i] = HOW_TO_SAVE
+    return " ".join(part for i, part in enumerate(said) if part != HOW_TO_SAVE or HOW_TO_SAVE not in said[:i])
 
 
 def ends(word, following):

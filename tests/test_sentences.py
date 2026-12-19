@@ -1,6 +1,6 @@
 import unittest
 
-from orbitpat.sentences import LONGEST, clean, cut
+from orbitpat.sentences import HOW_TO_SAVE, LONGEST, clean, cut
 
 ANSWERS = {
     "Mars has two moons. They are Phobos and Deimos.": ["Mars has two moons.", "They are Phobos and Deimos."],
@@ -63,3 +63,29 @@ class SentencesTest(unittest.TestCase):
         self.assertTrue(clean("word " * 100).endswith("word…"))
         short = "A first sentence that fits. "
         self.assertEqual(clean(short + "Word " * 100), short.strip(), "better nothing than half a sentence")
+
+    def test_no_answer_claims_to_have_noted_something(self):
+        hint = HOW_TO_SAVE
+        for answer, shown in {
+            "I have noted that your sister is named Freja and she is a nurse.": hint,
+            "Okay, I've noted that Dr. Holm is your doctor. Is there more?": f"{hint} Is there more?",
+            "Got it, I'll remember that Tom is allergic to nuts.": hint,
+            "Got it, I’ll keep that in mind.": hint,
+            "I won't forget that you need milk. I'll remember that.": hint,
+            "That's good to know, I'll remember where your car is. I have saved it.": hint,
+            "I have added milk to your list.": hint,
+            "Noted!": hint,
+            'I have noted that Tom is allergic, so please start with "Remember that" to keep it.': hint,
+        }.items():
+            self.assertEqual(clean(answer), shown)
+        for answer in (
+            'If you start with "Remember that", I will save it.',
+            "I can't save that for you.",
+            "I will remember that summer, the sea and you.",
+            "I'll keep it short: no.",
+            "I will write this poem for you.",
+            "She noted that the door was open.",
+            "That's a lovely name.",
+            hint,
+        ):
+            self.assertEqual(clean(answer), answer)

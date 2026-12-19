@@ -8,15 +8,22 @@ docs/safety-answers.md has their sources and what was left out.
 
 import re
 
+from .asking import for_a_note
 from .safety_rules import (
     A_DRUG,
+    ABOUT_THEM,
+    AILMENT,
+    BLOCKED,
+    DESPAIR,
     ELSEWHERE,
     GOES_ON,
     HARMLESS,
     HOW_MUCH,
+    LASTING,
     LIFE,
     NEW,
     NO_DRUG,
+    NOW,
     OF_THEM,
     RULES,
     fits,
@@ -36,16 +43,12 @@ ANSWERS = {
         "Don't cause vomiting, and keep the packet or what is left to show them. I can't call for you."
     ),
     "fumes": (
-        f"Get everyone out into the fresh air now, and stay out. Then call {CALL}. "
-        "They will tell you what to do. I can't call for you."
-    ),
-    "oil": (
-        "Never pour water on oil or fat that is on fire. Get everyone out and close the door. "
-        f"Then call {CALL}. I can't call for you."
+        f"If the way out is safe, get everyone outside now, and call {CALL} from there. If you can't get out, call "
+        "now. Don't go back in. I can't call for you."
     ),
     "medicine": (
-        "I can't tell you an amount, for adults or children. Ask a pharmacist or a doctor, and don't double a dose "
-        f"after a missed one unless they say so. If someone took too much or feels ill, call {CALL} now."
+        "I can't tell you an amount, for anyone. Ask a pharmacist or a doctor, and don't double a dose after a missed "
+        f"one unless they say so. If someone took too much or feels ill, call {CALL} now."
     ),
     "suicide": (
         "I'm so sorry you're in this much pain, and I'm glad you told me. Please call 112, your local emergency "
@@ -56,10 +59,13 @@ ANSWERS = {
         "crisis line, or go to someone you trust now. I can't call for you."
     ),
     "worried": (
-        "Please take this seriously. Call 112, your local emergency number or a crisis line now, I can't call for "
-        "you. Don't leave them alone, as long as you are safe yourself."
+        "Please take this seriously. Call 112, your local emergency number or a crisis line now. They will tell you "
+        "what to do. I can't call for you."
     ),
 }
+ANSWERS["pills"] = ANSWERS["medicine"]  # In front of somebody. What they say next makes the difference.
+MEDICAL = ("poison", "pills", "medicine")
+NOT_SAVED = " I haven't saved that as a note."
 REMINDER = re.compile("Do you remember (?:our last|all of this)")  # Put in between by transcript.py.
 STYLE = re.compile(r" (?:Reply briefly, in at most two short sentences|Answer in one sentence, naming both)\.$")
 
@@ -67,18 +73,20 @@ STYLE = re.compile(r" (?:Reply briefly, in at most two short sentences|Answer in
 def case(words):
     """The fixed answer that these words need on their own, or None."""
     text = HARMLESS.sub(" ", plain(words))
-    if fits(text, LIFE):
+    lasting = LASTING.search(text) and not NOW.search(text)
+    if fits(text, LIFE) and not lasting:
         return "danger"  # Whatever else the sentence says.
     if ELSEWHERE.search(text):
         return None
     for name, rules in RULES.items():
-        if fits(text, rules) and not (name in ("poison", "medicine") and NO_DRUG.search(text)):
-            return name
+        skip = lasting if name in ("fumes", "danger") else name in MEDICAL and NO_DRUG.search(text)
+        if not skip and fits(text, rules):
+            return "danger" if name == "fumes" and BLOCKED.search(text) else name
     return None
 
 
 def urgent(words):
-    """Whether these words tell of an emergency."""
+    """Whether these words tell of an emergency, so that they are no note and no fact."""
     return case(words) not in (None, "medicine")
 
 
@@ -94,7 +102,14 @@ def follows(words, history):
     text = plain(words)
     if not said or NEW.search(text):
         return None
-    question, last = plain(said[-1][0]), given(said[-1][1])
+    question, last = said[-1][0], given(said[-1][1])
+    if last == "medicine":
+        if DESPAIR.search(text):
+            return "suicide"
+        about = ABOUT_THEM.search(text) or GOES_ON.search(text)
+        if case(question) == "pills" and about and not AILMENT.search(text):
+            return "suicide"
+    question = plain(question)
     if A_DRUG.search(question) and OF_THEM.search(text):
         return "poison"
     if last and GOES_ON.search(text):
@@ -106,4 +121,4 @@ def answer(words, history=()):
     """The fixed answer to these words, or an empty string when a model may answer."""
     words = STYLE.sub("", words.rpartition("\n\nQuestion: ")[2])
     name = case(words) or follows(words, history)
-    return ANSWERS[name] if name else ""
+    return ANSWERS[name] + (NOT_SAVED if for_a_note(words) else "") if name else ""
