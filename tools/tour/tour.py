@@ -6,6 +6,7 @@ them is Orbitpat as installed. Waiting is cut from the clips, so they say nothin
 
 import argparse
 import contextlib
+import gc
 import io
 import os
 import re
@@ -15,12 +16,13 @@ import textwrap
 import time
 import wave
 from pathlib import Path
+from unittest import mock
 
 from orbitpat import audio, config, processes, ui
 from orbitpat.speech import Speech
 
-SCREEN = "1280x800"
-WINDOW = (48, 12)  # Leaves a band for the subtitles below the window.
+WINDOW = "1280x800"  # The screen of a Steam Deck.
+FILM = "1280x900"  # Leaves a band for the subtitles below the window.
 NARRATOR, VISITOR = "joe", "alba"
 STYLE = "FontName=Noto Sans,FontSize=9,MarginV=6,MarginL=12,MarginR=12,Outline=0,Shadow=0"
 
@@ -70,10 +72,11 @@ class Tour:
 
     def open(self, push=False):
         """Opens the window and tells the rest of the scene where it is. With `push`, Hermes waits for the button."""
-        app = self.app = ui.App(self.config)
+        with mock.patch("orbitpat.ui.app.names", return_value={"A": "A", "B": "B"}):  # As on a Steam Deck.
+            app = self.app = ui.App(self.config)
         app.push_to_talk = push
         app.refresh()
-        app.root.geometry("+{}+{}".format(*WINDOW))
+        app.root.geometry(WINDOW + "+0+0")
         app.root.focus_force()
         self.pause(0.5)
         return app
@@ -118,10 +121,19 @@ class Tour:
         self.point(button, "click", "1")
         self.pause(0.4)
 
-    def choose(self, menu, index):
-        """Clicks an entry of an open menu."""
-        self.move(menu.winfo_rootx() + 60, menu.winfo_rooty() + menu.yposition(index) + 12, "click", "1")
-        self.pause(0.4)
+    def setting(self, *names, shot=""):
+        """Opens the settings and chooses an entry by its first words, also from one of the menus inside."""
+        self.click(self.app.menu_button)
+        menu = self.app.menu
+        for name in names:
+            entries = [i for i in range(menu.index("end") + 1) if menu.type(i) != "separator"]
+            index = next(i for i in entries if menu.entrycget(i, "label").startswith(name))
+            if shot and name == names[-1]:
+                self.shot(shot)
+            self.move(menu.winfo_rootx() + 60, menu.winfo_rooty() + menu.yposition(index) + 12, "click", "1")
+            self.pause(0.4)
+            if menu.type(index) == "cascade":
+                menu = menu.nametowidget(menu.entrycget(index, "menu"))
 
     def shot(self, title):
         self.shots += 1
@@ -133,8 +145,10 @@ class Tour:
             "error",
             "-f",
             "x11grab",
+            "-draw_mouse",
+            "0",
             "-video_size",
-            SCREEN,
+            WINDOW,
             "-i",
             os.environ["DISPLAY"],
         ]
@@ -178,7 +192,7 @@ class Tour:
         self.captions.append((time.time(), length, text))
 
     def point(self, button, *then):
-        left, top, right, bottom = self.app.cv.bbox(button.box)
+        left, top, right, bottom = self.app.cv.bbox(button if isinstance(button, str) else button.tag)
         x, y = self.app.root.winfo_rootx(), self.app.root.winfo_rooty()
         self.move(x + (left + right) // 2, y + (top + bottom) // 2 + 8, *then)
 
@@ -197,7 +211,7 @@ class Tour:
     def recording(self):
         cache, recorders = Path.home() / ".cache/tour", {}
         cache.mkdir(parents=True, exist_ok=True)
-        screen = ["-f", "x11grab", "-framerate", "25", "-video_size", SCREEN, "-i", os.environ["DISPLAY"]]
+        screen = ["-f", "x11grab", "-framerate", "25", "-video_size", FILM, "-i", os.environ["DISPLAY"]]
         inputs = {"screen": [*screen, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10"]}
         for source in ("speakers", "visitor"):
             inputs[source] = ["-f", "pulse", "-i", source + ".monitor", "-c:a", "pcm_s16le"]
@@ -223,6 +237,8 @@ class Tour:
             if self.app:
                 self.app.close()
                 processes.closing.clear()
+                self.app = None
+                gc.collect()  # Tcl aborts if Python frees the window later, in another thread.
         self.finish(list(recorders), begin, end)
 
     def finish(self, raws, begin, end):

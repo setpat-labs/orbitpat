@@ -2,7 +2,7 @@
 
 import textwrap
 
-from ..scene import BASE, corners, fit, label, roundbox
+from ..scene import BASE, label, measure, roundbox
 
 RESTING = ("idle", "review", "done", "error")
 MIC_SECONDS = 12
@@ -23,60 +23,65 @@ def credits(snippets):
     return ", ".join(f"{source} {', '.join(names)}" for source, names in reversed(titles.items()))
 
 
+def badge(cv, x, y, key, ink, paper, **options):
+    """The name of a key from x on: in a circle if it is a letter, else on a key cap. Returns its width."""
+    width = 36 if len(key) == 1 else measure(cv, key, 20, True) + 20
+    roundbox(cv, x, y - 18, width, 36, 18 if len(key) == 1 else 8, paper, **options)
+    label(cv, x + width / 2, y, key, 20, ink, True, "center", **options)
+    return width
+
+
+def badge_width(cv, key):
+    return 36 if len(key) == 1 else measure(cv, key, 20, True) + 20
+
+
 class Button:
-    """A tab is a button that is part of a row: flat, and raised when it is chosen."""
+    """The one with the focus has a thick ring and carries the name of the key that presses it."""
 
-    def __init__(self, cv, x, y, w, h, text, action, primary=False, help="", tab=False, size=BASE):
-        self.cv, self.action, self.help, self.tab = cv, action, help, tab
-        self.visible, self.focused, self.disabled = True, False, False
-        self.box = roundbox(cv, x, y, w, h, cv.skin.radius, "", width=2)
-        self.title = label(cv, 0, 0, text, size, None, True, "center", room=w - 20)
-        self.place(x, y, w, h)
-        self.set(text, primary)
+    def __init__(self, cv, action, key="A"):
+        self.cv, self.action, self.key, self.tag = cv, action, key, f"button{len(cv.buttons)}"
+        self.visible = self.primary = self.focused = False
+        self.text, self.frame = "", (0, 0, 0, 0)
         cv.buttons.append(self)
-        for item in (self.box, self.title):
-            cv.tag_bind(item, "<ButtonPress-1>", lambda event: action())
-            cv.tag_bind(item, "<Enter>", lambda event: self._hover("hand2", self.help))
-            cv.tag_bind(item, "<Leave>", lambda event: self._hover("", ""))
+        cv.tag_bind(self.tag, "<ButtonPress-1>", lambda event: self.action())
+        cv.tag_bind(self.tag, "<Enter>", lambda event: cv.config(cursor="hand2"))
+        cv.tag_bind(self.tag, "<Leave>", lambda event: cv.config(cursor=""))
 
-    def _hover(self, cursor, text):
-        self.cv.config(cursor=cursor)
-        self.cv.tip(text)
+    def width(self, text, size=BASE):
+        """The room it needs, with and without the focus."""
+        return measure(self.cv, text, size, True) + badge_width(self.cv, self.key) + 72
 
-    def place(self, x, y, w, h):
-        self.frame = (x, y, x + w, y + h)
-        self.cv.coords(self.box, *corners(x, y, w, h, self.cv.skin.radius))
-        self.cv.coords(self.title, x + w / 2, y + h / 2)
-        size, bold, _ = self.cv.rooms[self.title]
-        self.cv.rooms[self.title] = (size, bold, w - 20)
+    def place(self, x, y, w, h, text, primary=False):
+        change = (self.visible, self.frame, self.text, self.primary) != (True, (x, y, x + w, y + h), text, primary)
+        self.visible, self.frame, self.text, self.primary = True, (x, y, x + w, y + h), text, primary
+        if change:
+            self._draw()
 
-    def set(self, text, primary=False, disabled=False):
-        self.primary, self.disabled = primary, disabled
-        self.cv.itemconfig(self.title, text=text)
-        fit(self.cv, self.title)
-        self._colour()
-
-    def _colour(self):
-        skin = self.cv.skin
-        if self.tab:
-            fill, edge = (skin.raised, skin.edge) if self.primary else (skin.surface, "")
-            ink = skin.accent if self.primary else skin.off_text if self.disabled else skin.text
-        elif self.disabled:
-            fill, ink, edge = skin.off, skin.off_text, skin.edge and skin.off_text
-        elif self.primary:
-            fill, ink, edge = skin.accent, skin.primary_text, skin.edge
-        else:
-            fill, ink, edge = skin.button, skin.button_text, skin.edge
-        if self.focused:
-            edge = skin.text if self.primary and not self.tab else skin.accent
-        self.cv.itemconfig(self.box, fill=fill, outline=edge, width=4 if self.focused else 2)
-        self.cv.itemconfig(self.title, fill=ink)
+    def hide(self):
+        self.visible = False
+        self.cv.delete(self.tag)
 
     def focus(self, on):
-        self.focused = on
-        self._colour()
+        if self.focused != on:
+            self.focused = on
+            self._draw()
 
-    def show(self, visible):
-        self.visible = visible
-        for item in (self.box, self.title):
-            self.cv.itemconfigure(item, state="normal" if visible else "hidden")
+    def _draw(self):
+        cv, skin = self.cv, self.cv.skin
+        cv.delete(self.tag)
+        if not self.visible:
+            return
+        left, top, right, bottom = self.frame
+        x, y, w, h, tag = left, top, right - left, bottom - top, dict(tags=self.tag)
+        fill, ink = (skin.accent, skin.primary_text) if self.primary else (skin.button, skin.button_text)
+        if self.focused:
+            roundbox(cv, x - 9, y - 9, w + 18, h + 18, skin.radius and skin.radius + 8, skin.text, **tag)
+            roundbox(cv, x - 4, y - 4, w + 8, h + 8, skin.radius and skin.radius + 3, skin.bg, **tag)
+        roundbox(cv, x, y, w, h, skin.radius, fill, outline=skin.edge or fill, width=2, **tag)
+        size, sign = BASE if h > 60 else 24, badge_width(cv, self.key) + 14 if self.focused else 0
+        while size > 6 and measure(cv, self.text, size, True) + sign > w - 20:
+            size -= 1
+        start = (left + right - measure(cv, self.text, size, True) - sign) / 2
+        if sign:
+            badge(cv, start, y + h / 2, self.key, *((fill, ink) if self.primary else (skin.bg, skin.text)), **tag)
+        label(cv, start + sign, y + h / 2, self.text, size, ink, True, tags=(self.tag, "title"))

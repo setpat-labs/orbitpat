@@ -50,16 +50,15 @@ body:
     validations:
       required: true
   - type: dropdown
-    id: tab
+    id: mode
     attributes:
-      label: Which tab were you using?
+      label: How were you using it?
       multiple: true
       options:
-        - Hermes
-        - Quick
-        - Everyday
-        - Deep
-        - Creative
+        - A conversation
+        - Push to talk
+        - One question, one answer (Quick, Everyday, Deep or Creative)
+        - Settings, or the sound and microphone test
         - None, or it happens in all of them
     validations:
       required: true

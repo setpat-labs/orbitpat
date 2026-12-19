@@ -17,6 +17,8 @@ from .common import MIC_SECONDS, credits
 
 class Talk:
     def action(self):
+        if self.reading:
+            self.stop_reading()
         if self.auto:
             self.stop_auto()
             return
@@ -42,18 +44,18 @@ class Talk:
         self.source = "check" if self.checking else "mic"
         device, message = self.mic_status()
         if message:
-            self.show("error", "Check the microphone", message)
+            self.show("error", *audio.mic_trouble(message))
             return
         self.mic_level = 0.0
         try:
             recorder = processes.start([*audio.CAPTURE, "--device=" + device], stdout=sp.PIPE)
         except OSError:
-            self.show("error", "No microphone available", "Check your input device in Audio Settings.")
+            self.show("error", *audio.mic_trouble(""))
             return
         self.mic, self.started = recorder, time.monotonic()
         deadline = self.started + MIC_SECONDS
         self.speech_engine.get_ready()
-        self.show("recording", "I’m listening.", "")
+        self.show("recording", "Push to talk", "")
         self.work("pcm", lambda: self._collect(recorder, deadline))
 
     def _collect(self, recorder, deadline):
@@ -67,6 +69,7 @@ class Talk:
                 if not chunk:
                     break
                 raw.extend(chunk)
+                self.mic_open = recorder
                 pcm = array.array("h", chunk[: len(chunk) // 2 * 2])
                 if pcm:
                     rms = (sum(x * x for x in pcm) / len(pcm)) ** 0.5
@@ -102,7 +105,7 @@ class Talk:
     def sample_start(self):
         self.clear()
         self.source = "sample"
-        self.show("hearing", "Listening to a sample", "")
+        self.show("hearing", "One moment", "I’m preparing an example.")
         hear = self.speech_engine.hear
         if self.mode == "hermes":
             index = 1 if self.second_sample() else 0
@@ -148,7 +151,7 @@ class Talk:
             if self.source != "sample":
                 style = "Reply briefly, in at most two short sentences."
             processes.note(f"asking {self.config.label(slot)}")
-            self.show("thinking", "On it.", words)
+            self.show("thinking", "", words)
             temperature = 0.6 if slot == "creative" else 0.0
             self.look_up(
                 self.once_sources, words, lambda q, part: self.ask_model(slot, f"{q} {style}", temperature, part)
@@ -164,7 +167,7 @@ class Talk:
         turn.speaker += "  •  " + self.tier_names(tier)[0]
         recent = self.transcript.messages(words)
         processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
-        self.show("thinking", "Hermes is thinking", words)
+        self.show("thinking", "", words)
         self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part))
 
     def look_up(self, sources, words, ask):
@@ -178,6 +181,10 @@ class Talk:
             return ask(question, lambda text: self.events.put((turn, "part", text)))
 
         self.work("answer", answer)
+
+    def loading(self):
+        """Whether the model is being loaded for this question. That takes much longer than answering."""
+        return self.hermes.loading if self.mode == "hermes" else self.asker.loading
 
     def _has_model(self, tier):
         return self.config.model_path(TIERS[tier]).is_file()
@@ -201,4 +208,5 @@ class Talk:
     def reply_ready(self):
         self.show("done", self.speaker_name(), self.response)
         if self.auto:
+            self.talked = True
             self.listen_soon()

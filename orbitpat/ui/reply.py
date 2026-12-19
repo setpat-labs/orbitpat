@@ -50,6 +50,7 @@ class Reply:
         if finished:
             self.writing, self.draft = False, ""
         self.chat.draw(self.conversation())
+        self.update_view()
 
     def show_draft(self):
         """Once for everything that arrived since the last time."""
@@ -75,6 +76,12 @@ class Reply:
         self.levels += audio.envelope(wav)
         self.player.add(wav)
 
+    def spoken_part(self):
+        """How much of the answer has been said by now, from 0 to 1."""
+        ready = sum(map(len, self.said[: len(self.clips)])) / max(1, len(self.response))
+        played = (time.monotonic() - self.voice_start) * audio.FRAMES / max(1, len(self.levels))
+        return min(1, ready) * min(1, played)
+
     def voiced(self):
         """Every sentence is a clip now."""
         if self.sentences is None:
@@ -98,7 +105,7 @@ class Reply:
 
     def text_only(self):
         self.reply_ready()
-        self.advise("Speech unavailable. You can still read the reply.")
+        self.advise("My voice did not work. You can still read the answer.")
 
     def silence(self):
         if self.sentences:
