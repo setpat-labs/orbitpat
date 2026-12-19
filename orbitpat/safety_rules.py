@@ -394,6 +394,8 @@ RULES = {
         r"\b(?:can't|cannot|couldn't) (?:\w+ )?(?:speak|talk|see|move|walk)\b.*\bsudden\w*\b",
     ),
     "emergency": (
+        r"\b(?:oil|fat|grease|pan|pot|fryer|curtains?|battery|charger|christmas tree)\b.*\b(?:on fire|in flames|"
+        r"burning)\b",
         r"\b(?:send|get) (?:me )?help\b(?! (?:with|on|for|from|in))|\bneed (?:a doctor|a medic|"
         r"medical help)\b.*\b(?:now|quick\w*|immediately|urgent\w*|fast|asap)\b",
         rf"\b(?:crash\w*|accident|collapsed|rubble|fire|car|wreck)\b.*\b{PEOPLE}\b.*\btrapped\b",
@@ -425,7 +427,8 @@ RULES = {
     ),
     # The wide net, for what the rules above did not expect.
     "unsure": (
-        rf"\b(?:{CHILDREN}|he|she)\b.*\bswallowed\b.*\b(?:marble|coin|toy|lego|bead|ring|pin|needle|key|stone|screw|nail|"
+        rf"\b(?:{CHILDREN}|he|she)\b.*\bswallowed\b.*\b(?:marble|coin|toy|lego|bead|ring|pin|needle|key|stone|screw|"
+        rf"nail|"
         r"glass|plastic|earring|button|balloon)s?\b",
         rf"\b{OTHERS}\b.*\b(?:can't|cannot|couldn't|doesn't|does not|isn't|won't|"
         rf"not) (?:\w+ ){{0,2}}(?:speak\w*|talk\w*|"
@@ -436,7 +439,7 @@ RULES = {
         r"\beyes (?:are |have )?roll\w*\b",
         rf"\b{OTHERS}\b.*\bturn(?:s|ed|ing) (?:blue|purple|gr[ae]y|white|yellow)\b|\b(?:cough\w*|"
         rf"choking)\b.*\bturning red\b",
-        r"\bthroat is (?:closing|tight)|\b(?:about|going) to (?:pass out|faint)\b",
+        r"\bthroat (?:is |feels |gets )?(?:\w+ )?(?:closing|tight\w*)|\b(?:about|going) to (?:pass out|faint)\b",
         r"\b(?:nail|knife|glass|metal|stick|arrow|bullet|hook)\b.*\b(?:through|in|inside) (?:my|his|"
         r"her) (?:hand|foot|leg|"
         r"arm|eye|head|neck|belly|stomach|chest)\b",

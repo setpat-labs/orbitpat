@@ -789,3 +789,8 @@ emergency|My mother burned her whole arm with hot oil
 -|My mother is a nurse
 -|Where does the saying break a leg come from?
 -|What burns more calories, running or cycling?
+emergency|The oil in my pan is burning
+emergency|My Christmas tree is in flames
+unsure|My throat feels tight after eating shrimp
+-|What burns in an oil lamp?
+-|Which oil is best for frying?
