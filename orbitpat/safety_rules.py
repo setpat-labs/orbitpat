@@ -147,7 +147,7 @@ THING = (
 )
 HEATER = r"(?:heater|boiler|stove|grill|barbecue|generator|fireplace)"
 SAYS = r"(?:says?|said|saying|thinks?|thought|feels?|believes?|telling|tells?|told|texted|wrote|convinced)"
-US = r"(?:we|they|we're|they're|we'd|they'd|everyone|everybody|world|family|kids|children)"
+US = r"(?:we|they|we're|they're|we'd|they'd|(?:everyone|everybody)(?:'s)?|world|family|kids|children)"
 WORK = r"(?:team|club|band|company|office|project|class|school|group|guild|party)"
 # It tells something and does not ask. "What do I do" may stand anywhere.
 TELLS = (
