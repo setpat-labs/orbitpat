@@ -18,7 +18,8 @@ from . import processes
 EARTH = 6371.0088  # Its mean radius in kilometres.
 MILE = 1.609344
 TWICE = 50  # Kilometres. Two entries with one name that are closer than this are the same town.
-CLEAR, FAMOUS = 5, 20  # So many times larger than the next one: then the largest is meant, or need not be explained.
+# Which of several places with one name a distance is about, see Atlas._meant().
+SIMILAR, CLOSER, NEXT_DOOR = 10, 5, 300
 
 START = r"(?:(?:ok|okay|so|and|well|hey|hi|please|orbit)[, ]+)*(?:(?:can|could|would) you (?:please )?)?"
 MAP = r"on (?:the|a|your|my) (?:world )?map"
@@ -67,14 +68,6 @@ class Place:
             return "in a disputed area"
         return f"in {self.country}" + (f", region {self.region}" if self.region not in ("", self.name) else "")
 
-    @property
-    def full_name(self):
-        """ "Paris in Texas" or "Paris in France", for names that several places have."""
-        if not self.country:
-            return self.name
-        american = self.country == "the United States" and self.region
-        return f"{self.name} in {self.region if american else self.country}"
-
 
 @dataclass(frozen=True)
 class Found:
@@ -106,11 +99,6 @@ def looks_like_name(words):
     """Names have capitals, and speech recognition writes them: "where is the bathroom" asks for no place."""
     words = [word for word in re.split(r"[\s-]+", words) if word.lower() not in SMALL]
     return bool(words) and all(word[0].isupper() or word[0].isdigit() or word[0] == "'" for word in words)
-
-
-def clear(towns, times=CLEAR):
-    """Whether everybody means the first of these towns, which all have the same name."""
-    return len(towns) == 1 or towns[0].capital or towns[0].people >= times * towns[1].people
 
 
 class Atlas:
@@ -162,11 +150,12 @@ class Atlas:
         bare = re.sub(r"^the ", "", words, flags=re.IGNORECASE)
         if not looks_like_name(words):
             return [], ""
-        if countries and not (kind and kind[1] != "country"):
-            place = self.countries.get(fold(bare)) or self.areas.get(fold(bare))
-            if place:
-                return [place], ""
+        place = None if kind and kind[1] != "country" else self.countries.get(fold(bare)) or self.areas.get(fold(bare))
+        if place and countries:
+            return [place], ""
         rows = self.towns.get(fold(words))
+        if place and not (rows and "\tc" in rows[0] and fold(rows[0].split("\t")[1]) == fold(words)):
+            return [], ""  # Jamaica is not the part of New York here. Singapore is a town as well.
         if rows and not (kind and kind[1] == "country"):
             return self._towns(rows), "" if kind else rows[0].split("\t")[7].replace("c", "")
         parts = re.fullmatch(r"(.+?)(?:, | in )(.+)", words)  # "Paris, Texas"
@@ -202,18 +191,17 @@ class Atlas:
     def _facts(self, places):
         first = places[0]
         if first.kind == "area":
-            return f"{first.name} is a disputed area."
+            the, are = ("The ", "are") if first.name.endswith("s") else ("", "is")  # The Golan Heights
+            return f"{the}{first.name} {are} a disputed area."
         if first.kind == "country":
             name, other = first.country[0].upper() + first.country[1:], self._namesake(first)
-            facts = [f"{name}: on the map in {first.region}."] * bool(first.region)
+            facts = [f"{name}: on the map" + (f" in {first.region}." if first.region else ".")]
             facts += [f"This is the country, not the region {first.name} in {other}."] * bool(other)
             return " ".join(facts)
         if len(places) == 1:
             return f"{first.name} is {first.where}." if first.country != first.name else ""
-        return (
-            f"There are several places called {first.name}. The largest is {first.where}. "
-            f"Another one is {places[1].where}."
-        )
+        # Not "the largest is in Australia": a small model makes it the largest city there.
+        return f"{first.name} is {first.where}. There is also a smaller {places[1].name} {places[1].where}."
 
     def _namesake(self, country):
         """The country that has a region with this country's name, such as Georgia in the United States."""
@@ -224,20 +212,54 @@ class Atlas:
         (a, doubt), (b, other) = (self.named(question[key], countries=False) for key in "ab")
         if not a or not b or "!" in doubt + other or doubt and other:
             return None
-        first, second = self._meant(a, b), self._meant(b, a)
-        kilometres = distance(first, second)
-        if kilometres < 1:
+        pairs = self._meant(a, b)
+        if not pairs:
             return None
-        miles = question["unit"] and question["unit"].lower() == "miles"
-        number = rounded(kilometres / MILE if miles else kilometres)
-        one, two = (p.name if clear(all_, FAMOUS) else p.full_name for p, all_ in ((first, a), (second, b)))
-        unit = ("mile" if miles else "kilometre") + "s" * (number != "1")
-        answer = f"{one} is about {number} {unit} from {two} in a straight line."
-        return Found((first, second), answer=f"{answer} Any real route is longer.", kilometres=kilometres)
+        if len(pairs) > 2:
+            towns = a if len({first for first, _ in pairs}) > 1 else b
+            one, two = (self._full_name(town, towns) for town in towns[:2])
+            answer = f"There are several places called {towns[0].name}, such as {one} and {two}."
+            return Found(tuple(towns[:2]), answer=f"{answer} Please ask again with the country or the region.")
+        miles, sentences = bool(question["unit"]) and question["unit"].lower() == "miles", []
+        for first, second in pairs:
+            number = rounded(distance(first, second) / (MILE if miles else 1))
+            unit = ("mile" if miles else "kilometre") + "s" * (number != "1")
+            one, two = self._full_name(first, a), self._full_name(second, b)
+            sentences.append(f"{one} is about {number} {unit} from {two}.")
+        answer = " ".join(["In a straight line,", *sentences, "Any real route is longer."])
+        return Found(pairs[0], answer=answer, kilometres=distance(*pairs[0]))
+
+    def _full_name(self, place, towns):
+        """ "Paris in Texas" or "Paris in France" if there are several places with this name."""
+        others = [t for t in (*towns, *self._towns(self.towns.get(fold(place.name), ()))) if t != place]
+        if not others or place.name == place.country:
+            return place.name
+        near = place.country == "the United States" or any(town.country == place.country for town in others)
+        region = place.region if near and not place.capital and place.region != place.name else ""
+        return f"{place.name} in {region or place.country or 'a disputed area'}"
 
     @staticmethod
-    def _meant(places, others):
-        """Of several places with one name: the largest if that is clear, else the one closest to the other place."""
-        if clear(places) or not clear(others):
-            return places[0]
-        return min(places, key=lambda place: distance(place, others[0]))
+    def _meant(ones, others):
+        """The pairs of places that a question about a distance may mean, the most likely one first.
+
+        People ask about large places, and about places that are close to each other. So each pair has a weight, as in
+        the law of gravity. The largest two are meant, unless the weight of another pair is so many times theirs: then
+        both pairs may be, or only the other one if it is NEXT_DOOR. And so may all pairs of similar size and weight.
+        """
+
+        def people(pair):
+            return max(pair[0].people, 1) * max(pair[1].people, 1)
+
+        def weight(pair):
+            return people(pair) / distance(*pair) ** 2
+
+        pairs = [(a, b) for a in ones for b in others if distance(a, b) >= 1]
+        if ones == others or not pairs:
+            return []
+        largest, best = max(pairs, key=people), max(pairs, key=weight)
+        times = weight(best) / weight(largest)
+        found = [largest] if times < CLOSER else [best, largest] if times < NEXT_DOOR else [best]
+        for pair in pairs:
+            if pair not in found and 5 * people(pair) >= people(largest) and SIMILAR * weight(pair) >= weight(best):
+                found.append(pair)
+        return found

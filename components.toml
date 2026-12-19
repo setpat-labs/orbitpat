@@ -467,13 +467,13 @@ homepage = "https://github.com/setpat-labs/orbitpat/tree/main/tools/map"
 licence = "CC-BY-4.0"
 licence_url = "https://creativecommons.org/licenses/by/4.0/"
 attribution = "Names and positions: GeoNames, https://www.geonames.org. Changed by Orbitpat. Shapes: made with Natural Earth, public domain."
-note = "Borders show who controls the land today, as Natural Earth does. Disputed areas belong to no country here."
+note = "Borders are drawn as Natural Earth had them in 2022. Disputed areas belong to no country here."
 default = true
 cleared = true
 decision = "maintainer, 2026-12-19"
 
 [[component.file]]
 url = "https://github.com/setpat-labs/orbitpat/releases/download/map-data-1/orbitpat-map-1.txt"
-sha256 = "712a8e7b0c589d975c8711a9e993a0ece18c7ab0d03e50d45ad145e8f369ba79"
-size = 2519026
+sha256 = "62a84271a92042f0cadc81ecaccab94b15669ffb4f144bb293547fb5c769095a"
+size = 2556783
 path = "map/world.txt"
