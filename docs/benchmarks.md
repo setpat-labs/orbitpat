@@ -206,7 +206,7 @@ These are the open questions. Explanations, ideas, notes and things Orbit cannot
 
 ### The reviewer's questions
 
-The reviewer, an AI model in a session of its own, wrote these without knowing Orbit's rules, and with more traps. Claude judged the answers by reading every one. This is the number to trust most:
+The reviewer, an AI model in a session of its own, did not write Orbit's rules. It wrote these to find mistakes, so they have more traps. Claude judged the answers by reading every one. This is the number to trust most:
 
 | Auto, chip | Before: right | wrong | missed | After: right | wrong | missed |
 |---|---|---|---|---|---|---|
