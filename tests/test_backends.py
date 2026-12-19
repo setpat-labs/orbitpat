@@ -550,6 +550,7 @@ class HermesTest(Fixture):
                 self.assertIn("You are Orbit", answer["answer"])
                 self.assertIn("Friday, 1 May 2026", answer["answer"])
                 self.assertNotIn("Hermes", answer["answer"])
+                self.assertIn("emergency number" if small else "Never name a dose", answer["answer"])
                 self.assertEqual(parts, [{"part": "You "}, {"part": "are"}])
                 shutil.rmtree(self.data / "home")
                 shutil.rmtree(self.data / "source")
