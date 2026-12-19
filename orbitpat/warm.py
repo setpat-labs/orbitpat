@@ -23,6 +23,7 @@ class WarmModel:
         self.lock = threading.Lock()
         self.process = None
         self.key = None
+        self.loading = False  # A new process has not answered anything yet.
         self.unload_after = unload_after
         self.timer = None
 
@@ -60,17 +61,26 @@ class WarmModel:
                     other.stop()
             if self.process is None or self.process.poll() is not None or self.key != key:
                 self.stop()
+                self.loading = True
                 self.process = processes.start(command(), stdin=sp.PIPE, stdout=sp.PIPE)
                 self.key = key
             process = self.process
+
+            def part(text):
+                self.loading = False
+                if on_part:
+                    on_part(text)
+
             try:
                 deadline = time.monotonic() + timeout
                 self._send(process, (json.dumps(message) + "\n").encode(), deadline)
                 self._send(process, data, deadline)
-                reply = self._answer(process, deadline, on_part)
+                reply = self._answer(process, deadline, part)
             except Exception:
                 self.stop()
                 raise
+            finally:
+                self.loading = False
             if self.unload_after:
                 self.timer = threading.Timer(self.unload_after, self._unload, [process])
                 self.timer.daemon = True
@@ -116,6 +126,5 @@ class WarmModel:
                     part = reply["part"]
                 except (ValueError, TypeError, KeyError):
                     continue
-                if on_part:
-                    on_part(part)
+                on_part(part)
         raise RuntimeError("the model did not answer")

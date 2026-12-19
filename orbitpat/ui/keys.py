@@ -1,9 +1,23 @@
 """Keys, and so the D-pad: Steam turns it into arrow keys, A into Enter and B into Escape."""
 
+from pathlib import Path
+
 from .common import STEP
 
 ACTIVATE = ("<Return>", "<KP_Enter>", "<space>")
 REPEAT_MS = 60  # A held key comes as quick pairs of "up" and "down". Only a longer "up" is real.
+DECKS = ("Jupiter", "Galileo")  # What a Steam Deck calls itself, LCD and OLED.
+
+
+def names(root=Path("/")):
+    """What to call the two keys on screen: A and B with a gamepad, else those of a keyboard."""
+    try:
+        deck = (root / "sys/class/dmi/id/product_name").read_text().strip() in DECKS
+    except OSError:
+        deck = False
+    if deck or any((root / "dev/input").glob("js*")):
+        return {"A": "A", "B": "B"}
+    return {"A": "Enter", "B": "Esc"}
 
 
 class Keys:
@@ -23,9 +37,10 @@ class Keys:
         if self.held:
             return
         self.held = True
-        button = self.focus if self.focus in self.stops() else self.left
-        if button is not self.chat and not button.disabled:
-            button.action()
+        if self.focus is self.chat:
+            self.stop_reading()  # Nothing to press there, so this only goes back.
+        elif self.focus and self.focus.visible:
+            self.focus.action()
 
     def key_up(self):
         def let_go():
@@ -35,39 +50,35 @@ class Keys:
         if not self.key_timer:
             self.key_timer = self.root.after(REPEAT_MS, let_go)
 
-    def stops(self):
-        """Everything the focus can go to now."""
-        buttons = [button for button in self.cv.buttons if button.visible and not button.disabled]
-        return buttons + [self.chat] * self.chat.scrolls()
-
     def move(self, dx, dy):
-        """Moves the focus to the nearest button in that direction."""
-        stops = self.stops()
-        if self.focus not in stops:
-            self.set_focus(self.left if self.left in stops else stops[0])
-            return
-        if self.focus is self.chat and dy and self.chat.scroll(dy * STEP):
-            return
-        x, y = self._middle(self.focus)
-        near = []
-        for stop in stops:
-            right, down = (b - a for a, b in zip((x, y), self._middle(stop), strict=True))
-            if dy and down * dy > 24:
-                near.append((abs(down) + abs(right) / 2, id(stop), stop))
-            elif dx and right * dx > 0 and abs(down) <= 24:
-                near.append((abs(right), id(stop), stop))
-        if near:
-            self.set_focus(min(near)[2])
-
-    @staticmethod
-    def _middle(stop):
-        left, top, right, bottom = stop.frame
-        return (left + right) / 2, (top + bottom) / 2
+        """Along the buttons, down to the rest of a long answer, and up to the earlier chat and Settings."""
+        row = [button for button in (self.left, self.right, self.undo_button) if button.visible]
+        menu = self.menu_button if self.menu_button.visible else None
+        if self.focus is self.chat:
+            if dy and self.chat.scroll(dy * STEP):
+                return
+            if dy > 0 or dx < 0:
+                self.stop_reading()
+            elif menu:
+                self.stop_reading(menu)
+        elif self.focus is menu and menu:
+            if dy > 0 or dx < 0:
+                self.set_focus(self.left)
+        elif dy > 0:
+            self.wheel(STEP)
+        elif dy < 0:
+            self.read() if self.earlier() else menu and self.set_focus(menu)
+        elif row:
+            place = row.index(self.focus) + dx if self.focus in row else 0
+            if place < len(row):
+                self.set_focus(row[max(0, place)])
+            elif menu:
+                self.set_focus(menu)
 
     def set_focus(self, stop):
+        """Something always has the focus, so that the screen can say what A does."""
         if self.focus:
             self.focus.focus(False)
         self.focus = stop
-        if stop:
-            stop.focus(True)
-        self.tip(getattr(stop, "help", ""))
+        stop.focus(True)
+        self.hints()

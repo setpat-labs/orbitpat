@@ -54,18 +54,18 @@ Copy [config.example.toml](../config.example.toml) to `~/.config/orbitpat/config
 ORBITPAT_VOICE=alba ORBITPAT_THREADS=6 ~/.local/bin/orbitpat
 ```
 
-The skin, **Push to talk** and **Remember facts about me** in the **Menu** are saved in this file too.
+The skin, **Push to talk** and **Remember facts about me** in **Settings** are saved in this file too.
 
 ## Models
 
 Orbitpat has two ways to answer:
 
-- **Hermes** is an agent, [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research. It holds a conversation. Auto picks the model for each question, with simple rules on the device. Hermes has no tools here: it can talk, but it cannot open files or run commands.
-- **Ask once** sends one question to one model and forgets it. The tabs **Quick**, **Everyday** and **Deep** are three sizes of Qwen3.5.
+- **A conversation** goes to Hermes. It is an agent, [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research, and remembers what you said. Auto picks the model for each question, with simple rules on the device. Hermes has no tools here: it can talk, but it cannot open files or run commands.
+- **One question, one answer** sends a question to one model and forgets it. **Quick**, **Everyday** and **Deep** are three sizes of Qwen3.5. Both choices are in **Settings** under **Advanced**.
 
 The guide says [which one is good for what](guide.md#choose-a-model). Small models make things up. In our own test the smallest one said that Mars has no moons.
 
-Any GGUF model that llama.cpp can run will work. A fourth tab, **Creative**, appears if you choose a model for it: put the file in `~/.local/share/orbitpat/models` and set `creative` to its name. Check that model's licence yourself.
+Any GGUF model that llama.cpp can run will work. A fourth choice, **Creative**, appears there if you choose a model for it: put the file in `~/.local/share/orbitpat/models` and set `creative` to its name. Check that model's licence yourself.
 
 To measure the models on your device, run `~/.local/bin/orbitpat --bench`. The guide [explains the result](guide.md#faster-answers), and [our numbers](benchmarks.md) show what to expect.
 
@@ -79,9 +79,9 @@ The installer adds two builds of llama.cpp, one for the graphics chip and one fo
 
 Orbit turns your speech into text with Parakeet. It makes about half as many mistakes as Whisper base.en and is faster once it is loaded, but needs about 0.7 GB more memory. After a pause of five minutes it has to load again, which takes 2.6 seconds. [How well it hears](benchmarks.md#how-well-it-hears) has the test.
 
-Whisper is installed too, and Orbit hears with it when Parakeet is not there or cannot load. That needs no setting and gives no error. The **Menu** shows which one hears:
+Whisper is installed too, and Orbit hears with it when Parakeet is not there or cannot load. That needs no setting and gives no error. **Settings** shows which one hears:
 
-| Menu | Meaning |
+| Settings | Meaning |
 |---|---|
 | Hears with: Parakeet | Nothing to do |
 | Hears with: Whisper base.en (run ./install.sh for Parakeet) | You updated Orbitpat, or left Parakeet out with `--skip parakeet`. Run `./install.sh` in the cloned folder. It downloads only what is missing |
@@ -97,10 +97,10 @@ The guide shows how to [save notes](guide.md#notes) and what Orbit [remembers ab
 
 - Notes are Markdown files in a folder, the vault. [Obsidian](https://obsidian.md) can open it too. It is `~/Documents/Orbitpat Vault`, made when you save the first note.
 - To use a vault you already have, set `vault` to its folder. Orbitpat reads all of it, but writes only in the folder `Orbitpat` inside it.
-- What you ask Orbit to remember goes into today's note. No model is involved, so this works in every tab.
-- Each question to Hermes is first looked up in the notes. At most three short pieces that match go along with it. Ask once does not use notes.
-- `notes = false` keeps notes off. The switch in the **Model** menu lasts until you close the window.
-- `remember = false` stops Orbit from keeping facts about you without being asked. So does **Remember facts about me** in the **Menu**.
+- What you ask Orbit to remember goes into today's note. No model is involved, so this works with one question, one answer too.
+- Each question in a conversation is first looked up in the notes. At most three short pieces that match go along with it. One question, one answer does not use notes.
+- `notes = false` keeps notes off. The switch in **Settings** under **Advanced** lasts until you close the window.
+- `remember = false` stops Orbit from keeping facts about you without being asked. So does **Remember facts about me** in **Settings**.
 
 ## Wikipedia
 

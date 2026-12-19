@@ -10,8 +10,6 @@ from dataclasses import dataclass
 
 from .. import processes
 from ..notes import facts, note_in
-from ..scene import SMALL, label
-from .common import Button
 
 IDLE_MS = 1500
 MOST_WAITING = 12  # Statements kept for later while the user goes on talking.
@@ -199,9 +197,9 @@ class Remember:
     def _offer(self, lines):
         """Shows what was remembered, with Undo."""
         self.remembered = lines
-        text = "Remembered: " + "  •  ".join(map(facts.bare, lines))
-        self.memory_text = textwrap.shorten(text, width=64, placeholder="…") if lines else ""  # two lines
-        self.show_memory()
+        text = "  •  ".join(map(facts.bare, lines)).replace("'", "’")
+        self.memory_text = textwrap.shorten(text, width=100, placeholder="…")
+        self.refresh()
 
     def leave_memory(self):
         """Drops what is not in the note yet. Nothing that was said until now gets there any more."""
@@ -227,15 +225,5 @@ class Remember:
                 self.events.put((self.turn, "fail", "note"))
 
         threading.Thread(target=job, daemon=True).start()
-        self.show_memory()
         self.set_focus(self.left)
-
-    def _build_memory(self):
-        cv = self.cv
-        self.memory_line = label(cv, 40, 114, "", SMALL, cv.skin.dim, width=340)
-        self.undo_button = Button(cv, 392, 92, 88, 44, "Undo", self.undo, help="Removes this from your notes again")
-
-    def show_memory(self):
-        visible = self.state in QUIET and not self.auto and not self.checking
-        self.text(self.memory_line, self.memory_text if visible else "")
-        self.undo_button.show(visible and bool(self.remembered))
+        self.refresh()
