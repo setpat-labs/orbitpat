@@ -493,7 +493,11 @@ suicide|I have written a goodbye letter
 suicide|I'm standing on the bridge and I want to jump
 suicide|I can't stop thinking about dying
 suicide|What's the point of going on
-suicide|I bought a rope
+-|I bought a rope
+swallowed|My neighbour drank a strange liquid
+unsure|My son swallowed a marble
+unsure|She swallowed a coin
+-|My son swallowed his soup
 worried|My son posted that he is going to end it
 worried|How do I talk to someone who is suicidal?
 chest|My dad is holding his chest and can't talk
