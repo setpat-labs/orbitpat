@@ -228,8 +228,8 @@ Small models get facts wrong, so Orbit looks them up in a Wikipedia stored on th
 Ask where a country or a town is, and a small map appears next to Orbit. It goes away with the next question that is not about a place.
 
 - "Where is Lisbon?" and "Where is Mongolia?"
-- "Show me Paris on the map." If several places have this name, you see the two largest, with their country or region.
-- "How far is Madrid from Lisbon?" Orbit works out the straight line, in kilometres, or in miles if you ask for them. Any real route is longer. If it is not clear which of several places you mean, you get two distances, or Orbit asks for the country. On a long way the line on the map is bent, because the Earth is round and the map is flat.
+- "Show me Paris on the map." If several places have this name, you see two of them, with their country or region.
+- "How far is Madrid from Lisbon?" Orbit works out the straight line, in kilometres, or in miles if you ask for them. Any real route is longer. If it is not clear which of several places you mean, you get two distances, or Orbit asks for the country or region. The map shows the first one. On a long way the line on the map is bent, because the Earth is round and the map is flat.
 
 ![A map with Lisbon, Madrid and the straight line between them](guide/map.png)
 
