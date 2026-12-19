@@ -66,6 +66,30 @@ class RulesTest(unittest.TestCase):
         ):  # fmt: skip
             self.assertIsNone(search_words(words), words)
 
+    def test_follow_ups_are_looked_up_by_what_they_mean(self):
+        def after(question, answer, words):
+            return search_words(
+                words, ({"role": "user", "content": question}, {"role": "assistant", "content": answer})
+            )
+
+        tallest = ("What is the highest mountain?", "Mount Everest is the highest mountain.")
+        book = ("Who wrote The Hobbit?", "J. R. R. Tolkien wrote The Hobbit.")
+        self.assertEqual(after(*tallest, "And how tall is it?"), "how tall is Mount Everest")
+        self.assertEqual(after(*book, "When was he born?"), "When was J. R. R. Tolkien born")
+        self.assertEqual(after(*book, "When was it written?"), "When was Hobbit written")
+        self.assertEqual(
+            after("The capital of Canada?", "It is Ottawa.", "How many people live there?"),
+            "How many people live Ottawa",
+        )
+        queen = ("Who was Cleopatra?", "Cleopatra was the last queen of Egypt.")
+        self.assertEqual(after(*queen, "When did she die?"), "When did Cleopatra die")
+        self.assertIsNone(after(*tallest, "Which one is the biggest?"))
+        self.assertIsNone(after("Tell me a joke.", "why not", "How old is it?"))
+
+    def test_broken_off_questions_are_not(self):
+        for words in ("What is the", "Tell me about the, um", "When did the"):
+            self.assertIsNone(search_words(words), words)
+
     def test_look_it_up(self):
         self.assertEqual(search_words("Look up my favourite, the Eiffel Tower"), "my favourite the Eiffel Tower")
         self.assertEqual(search_words("Is Pluto a planet? Look it up."), "Is Pluto a planet")
@@ -88,6 +112,19 @@ class TextTest(unittest.TestCase):
         self.assertEqual(worker.lead(ARTICLES["Eiffel_Tower"]), "The Eiffel Tower is 330 metres tall.")
         noise = '<p><span class="geo">1; 2</span>Nile (Arabic: النيل) is<style>x</style> a river<br> in Africa .</p>'
         self.assertEqual(worker.lead(noise), "Nile is a river in Africa.")
+
+    def test_the_fact_box_answers(self):
+        row = '<tr><th class="infobox-label">{}</th><td>{}</td></tr>'
+        html = '<table class="infobox vcard"><tr><th colspan="2">Tower</th></tr><tr><th colspan="2">Height</th></tr>'
+        html += (
+            row.format("Tip", "324&nbsp;m<sup>[1]</sup>") + '<tr class="mergedtoprow"><th>Owner</th><td>Paris</td></tr>'
+        )
+        html += row.format("Opened", "<span>(1889-03-31)</span>31 March 1889") + "</table><p>A tower.</p>"
+        html += "<table>" + row.format("Height", "1 m") + "</table>"
+        self.assertEqual(worker.box(html, "Tower", ["how", "tall", "is", "the", "tower"]), "Height, Tip: 324 m.")
+        self.assertEqual(worker.box(html, "Tower", ["when", "was", "it", "built"]), "Opened: 31 March 1889.")
+        self.assertEqual(worker.box(html, "Tower", ["owner"]), "Owner: Paris.")
+        self.assertEqual(worker.box(html, "Tower", ["tell", "me"]), "")
 
     def test_an_excerpt_keeps_the_sentence_that_answers(self):
         text = "Mars is a planet. " + "It is very dusty there. " * 40 + "It has two moons."
@@ -153,6 +190,8 @@ class WikiTest(unittest.TestCase):
                 self.assertEqual((best.source, best.title), (SOURCE, title))
                 self.assertIn(part, best.text)
         self.assertEqual(self.wiki.find("What is a blorptangle?"), [])
+        self.assertEqual(self.wiki.find("How tall is the Steam Deck?")[0].title, "Steam Deck", "2022 is a number")
+        self.assertEqual(self.wiki.find("How old is a tower?"), [], "a text without a number is no answer")
         # Terraria has every word of the question, but it is not what the question is about.
         titles = [snippet.title for snippet in self.wiki.find("When was the Steam Deck released?")]
         self.assertEqual(titles, ["Steam Deck"])
