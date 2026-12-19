@@ -110,6 +110,10 @@ The conversation and its summary are in one file on the Deck, and nothing is sen
 rm ~/.local/share/orbitpat/conversation.json
 ```
 
+## Emergencies and medicine
+
+**Orbit does not recognise every emergency, and it is no replacement for an emergency call or medical advice.** When it does recognise one, or when you ask how much medicine to take, it gives a [fixed answer](safety-answers.md) and tells you to call for help. It cannot call anybody. A note with an emergency in it, such as "Remember that I took thirty paracetamol", gets such an answer too, and is not saved.
+
 ## Choose a model
 
 | Name | Good for |
