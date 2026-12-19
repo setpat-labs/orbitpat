@@ -14,15 +14,17 @@ cd orbitpat
 
 The installer shows the licence of each part and continues when you type `yes`. You can stop and run it again later. Then start Orbitpat from the application menu.
 
-## Test the sound
+## The first start
 
-Do this before your first question. Orbit never answers the test words.
+The first time you open it, Orbit makes sure that you hear each other. It never answers the test words.
 
-1. Open **Settings**, choose **Test sound and microphone**, then **Play test**. You should hear "Orbit is ready."
-2. Hold **Hold to test mic**, say "What is the capital of China?", and let go.
-3. Orbit shows what it heard. Press **B** to go back.
+1. Orbit says "Orbit is ready." If you heard it, choose **Yes, go on**.
+2. Hold **Hold to talk**, read the sentence on the screen out loud, and let go.
+3. Orbit shows what it heard. Choose **Start talking** and ask your first question.
 
-![The test shows the words it heard](guide/audio-check.png)
+**B** skips the test. To run it again, open **Settings** and choose **Test sound and microphone**.
+
+![The third step: Orbit shows the words it heard, and offers Start talking](guide/audio-check.png)
 
 ## Talk
 

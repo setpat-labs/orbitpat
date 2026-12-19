@@ -8,6 +8,7 @@ TOP, LIMIT = 364, 636  # The room between Orbit and the buttons.
 MIDDLE, WIDE = 640, 1040
 LINE = 1.34  # The height of a line, as a part of the text size.
 SMALLEST = 0.4
+STEPS = ("Sound", "Microphone", "First question")
 EXAMPLES = (
     ("Look something up", "“How many moons does Mars have?”"),
     ("Keep a note", "“Remember that my locker is number 42.”"),
@@ -20,6 +21,7 @@ class Moment:
     """What there is to read. Either a title with something below it, or what you said and the answer."""
 
     title: str = ""
+    lead: str = ""  # Between the title and the quote.
     quote: str = ""
     text: str = ""
     examples: bool = False
@@ -31,6 +33,7 @@ class Moment:
     writing: bool = False
     found: str = ""
     help: str = ""
+    step: int | None = None  # Of the first start, see STEPS.
 
 
 class Words:
@@ -69,7 +72,11 @@ class Words:
     def _title(self, moment):
         skin = self.cv.skin
         y = TOP + (4 if moment.examples else 18 if moment.quote else 30)
+        if moment.step is not None:
+            y = self._steps(moment.step) + 8
         y = self._lines(y, moment.title, 52 if moment.big else LARGE, skin.text, True)
+        if moment.lead:
+            y = self._lines(y + 8, moment.lead, BASE, skin.body)
         if moment.quote:
             y = self._lines(y + 6, moment.quote, 34, skin.accent, True)
         if moment.text:
@@ -83,6 +90,28 @@ class Words:
             for x in (MIDDLE - 190, MIDDLE + 190):
                 self.cv.line(x, top + 2, x, y, fill=skin.line, tags="words")
         return y
+
+    def _steps(self, now):
+        """The steps of the first start: done, the one it is at, and what comes. Returns where they end."""
+        cv, skin, size, r = self.cv, self.cv.skin, 24 * self.zoom, 17
+        widths = [measure(cv, name, size, i == now) + 2 * r + 10 for i, name in enumerate(STEPS)]
+        gap, y, options = 72, TOP + 18, dict(tags="words")
+        x = MIDDLE - (sum(widths) + gap * (len(STEPS) - 1)) / 2
+        for i, (name, width) in enumerate(zip(STEPS, widths, strict=True)):
+            ink, paper, middle = (skin.bg, skin.text, x + r) if i == now else (skin.dim, skin.bg, x + r)
+            roundbox(
+                cv, x, y - r, 2 * r, 2 * r, r, paper, outline=skin.text if i == now else skin.dim, width=2, **options
+            )
+            if i < now:
+                cv.line(middle - 7, y, middle - 2, y + 6, middle + 7, y - 6, fill=ink, width=3, **options)
+            else:
+                label(cv, middle, y, str(i + 1), 20, ink, True, "center", **options)
+            label(cv, x + 2 * r + 10, y, name, size, skin.text if i == now else skin.dim, i == now, **options)
+            x += width
+            if i < len(STEPS) - 1:
+                cv.line(x + 14, y, x + gap - 14, y, fill=skin.dim, **options)
+            x += gap
+        return y + max(r, self._high(size) / 2)
 
     def _exchange(self, moment):
         skin, y = self.cv.skin, TOP

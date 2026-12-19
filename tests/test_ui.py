@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from orbitpat import APP_NAME, SCREEN_NAME, audio, config, context, processes, scene, ui
-from orbitpat.config import Config
+from orbitpat.config import Config, load
 from orbitpat.notes import facts
 from orbitpat.skins import SKINS
 
@@ -303,17 +303,92 @@ class WindowTest(unittest.TestCase):
         self.assertTrue(app.response.startswith("quick 0.0 How many moons does Mars have? Reply briefly"))
         self.assertFalse(app.history or self.asked)
 
-    def test_audio_check_never_reaches_a_model(self):
-        app = self.app
-        app.audio_check()
-        with mock.patch.object(audio, "play", lambda wav: time.sleep(0.3)):
-            app.handle("test_voice", clip(bytes(8820)))
-            self.assertEqual((app.state, app.view[0]), ("playing", "Playing a test"))
-            self.wait_for(lambda: app.state == "idle", "the end of the test sentence")
+    def test_the_first_start_tests_the_sound_and_the_microphone(self):
+        file = self.data / "orbitpat/config.toml"
+        config = Config(data_dir=self.data, vault=self.data / "vault", file=file)
+        with mock.patch.object(audio, "muted", return_value=False), mock.patch.object(audio, "play"):
+            with mock.patch("orbitpat.speech.Speech.voice", return_value=clip(bytes(8820))):
+                self.reopen_with(config)
+                app = self.app
+                self.assertTrue(app.checking and app.first)
+                self.assertIn("Hello, I’m Orbit", self.seen())
+                self.assertIn("Skip the test Esc", self.seen())
+                self.wait_for(lambda: app.state == "idle", "the end of the test sentence")
+        self.assertIn("Did you hear me?", self.seen())
+        self.assertEqual(self.walk(), {"left", "right"})
+        self.press()
+        self.assertEqual((app.step, self.button()), (1, "Hold to talk"))
+        self.assertIn("read this out loud, then let go: “What is the capital of China?”", self.seen())
+        hears = fake_mic(self, self.data, app)
+        hears("late")
+        app.left.action()
+        self.assertIn("Mic starting", self.seen())
+        self.assertIn("“What is the capital of China?”", self.seen(), "still there to read")
+        self.wait_for(lambda: self.pill() == "Mic live", "the microphone")
+        self.assertIn("I’m listening Read this out loud", self.seen())
+        app.release()
+        self.wait_for(lambda: app.state == "error", "a test without words")
+        self.assertIn("I didn’t catch that", self.seen())
+        self.assertEqual((app.step, self.button()), (1, "Hold to talk"), "try it again")
+        app.speech = True
         app.handle("heard", "What is the capital of China?")
-        self.assertEqual((app.view[0], app.words), ("It works. I heard you say:", ""))
-        app.audio_check()
-        self.assertFalse(self.asked or app.history)
+        self.assertIn("It works. I heard you say: “What is the capital of China?”", self.seen())
+        self.assertEqual((self.button(), app.right.text), ("Start talking", "Test again"))
+        self.press_keys("Right")
+        self.press()
+        self.assertEqual(app.step, 1)
+        app.handle("heard", "What is the capital of China?")
+        self.assertFalse(file.exists())
+        app.toggle_auto = lambda: setattr(app, "talks", app.state)
+        self.press()
+        self.assertEqual((app.checking, app.talks), (False, "idle"), "the first question")
+        self.assertFalse(self.asked or app.history, "the test sentence never reaches a model")
+        self.reopen_with(config)
+        self.assertFalse(self.app.checking, "only the first time")
+        self.app.toggle_push()
+        self.assertTrue(load({"ORBITPAT_CONFIG": str(file)}).push_to_talk, "the file takes settings")
+
+    def test_the_first_start_can_be_skipped(self):
+        file = self.data / "config.toml"
+        with mock.patch.object(audio, "muted", return_value=True):
+            self.reopen_with(Config(data_dir=self.data, vault=self.data / "vault", file=file))
+        app = self.app
+        self.assertIn("The speakers are muted", self.seen())
+        self.assertEqual((self.button(), app.right.text), ("Play it again", "Go on"))
+        self.press("Escape")
+        self.assertEqual((app.checking, app.page, self.button()), (False, "", "Hold to talk"))
+        self.assertTrue(file.exists())
+
+    def test_nobody_who_knows_orbit_gets_the_first_start(self):
+        file, saved = self.data / "config.toml", self.data / "conversation.json"
+        self.assertFalse(self.app.is_new(), "nothing to remember it in")
+        self.app.config = dataclasses.replace(self.app.config, file=file)
+        self.assertTrue(self.app.is_new())
+        saved.write_text("{}")
+        self.assertFalse(self.app.is_new(), "there is a conversation")
+        saved.unlink()
+        file.touch()
+        self.assertFalse(self.app.is_new(), "there are settings")
+
+    def test_the_settings_can_run_the_test_again(self):
+        app = self.app
+        self.ask("What is Mars?")
+        app.speech_engine.voice = mock.Mock(side_effect=OSError)
+        self.choose("Test sound")
+        self.assertTrue(app.checking)
+        self.assertIn("Back Esc", self.seen())
+        self.wait_for(lambda: app.state == "error", "a voice that fails")
+        self.assertIn("The sound test did not work", self.seen())
+        app.speech_engine.voice = lambda text, name: clip(bytes(8820))
+        with mock.patch.object(audio, "play", lambda wav: time.sleep(0.3)):
+            self.press()
+            self.wait_for(lambda: app.state == "playing", "the test sentence")
+            self.wait_for(lambda: app.state == "idle", "its end")
+        self.press("Escape")
+        self.assertEqual((app.page, app.rows()[app.row].title), ("settings", "Test sound and microphone"))
+        self.press("Escape")
+        self.assertEqual((app.state, app.words), ("done", "What is Mars?"), "the answer is still there")
+        self.assertIn("Synthetic turn 1", self.seen())
 
     def test_hands_free_turn_and_spoken_stop(self):
         app = self.app
@@ -833,6 +908,7 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.button(), "Hold to talk", "a conversation is spoken")
         self.choose("Voice", "Joe")
         file = self.data / "config.toml"
+        file.touch()
         self.reopen_with(Config(data_dir=self.data, vault=self.data / "vault", file=file))
         app = self.app
         self.converse("What is the capital of China?")
@@ -1441,9 +1517,11 @@ class WindowTest(unittest.TestCase):
         app.show("error", "That did not work", "Try again.")
         self.assertEqual(self.walk(), {"left", "menu_button", "chat"})
         app.audio_check()
+        app.check_heard("What is the capital of China?")
         self.assertEqual(self.walk(), {"left", "right"})
         self.press("Escape")
-        self.assertFalse(app.checking, "B leads back")
+        self.assertEqual((app.checking, app.page), (False, "settings"), "B leads back")
+        self.press("Escape")
         app.auto = True
         app.show("recording", "", "")
         self.assertEqual(self.walk(), {"left", "chat"}, "no settings during a conversation")
@@ -1622,7 +1700,8 @@ class WindowTest(unittest.TestCase):
         self.choose("Test sound")
         self.assertTrue(app.checking)
         app.way_back()[1]()
-        self.assertFalse(app.checking)
+        self.assertEqual((app.checking, app.page), (False, "settings"))
+        self.press("Escape")
         app.sample_start = lambda: setattr(app, "example", True)
         self.choose("Hear an example")
         self.assertTrue(app.example)
@@ -1731,6 +1810,7 @@ class WindowTest(unittest.TestCase):
 
     def test_full_screen_is_the_start_and_a_saved_choice(self):
         app, file = self.app, self.data / "config.toml"
+        file.touch()
         self.assertTrue(app.fullscreen)
         self.reopen_with(Config(data_dir=self.data, vault=self.data / "vault", file=file))
         with mock.patch.object(self.app.root, "attributes") as ask:
