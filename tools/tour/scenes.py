@@ -47,24 +47,18 @@ def first_start(t):
     app = t.open()
     t.shot("window")
     t.say("This is Orbit. Everything you see here runs on the device, without a network connection.")
-    t.point(app.tabs["hermes"])
-    t.say("Hermes is for conversations. It remembers your chat until you clear it.")
-    t.point(app.tabs["everyday"])
-    t.say("Quick, Everyday and Deep each answer a single question, and then forget it.")
-    t.click(app.menu_button)
-    t.choose(app.menu, 0)
-    t.shot("voice-menu")
-    t.say("In the menu, under Voice, choose Joe, Alba, or text only.")
-    t.choose(app.voice_menu, 0)
-    t.point(app.left)
-    t.say("And this button starts a conversation.")
+    t.say("The screen says what to do: press the button once, then just talk. Below it are three things to try.")
+    t.point(app.menu_button)
+    t.say("Everything else is in the settings. You do not need them to start.")
+    t.setting("Voice", shot="settings")
+    app.menu.unpost()
+    t.say("The line at the bottom tells you what the other buttons do.")
 
 
 def audio_check(t):
     app = t.open()
-    t.say("Before your first question, choose Check audio in the menu.")
-    t.click(app.menu_button)
-    t.choose(app.menu, 4)
+    t.say("Before your first question, test the sound. It is in the settings.")
+    t.setting("Test sound")
     t.shot("start")
     t.click(app.right)
     t.wait(lambda: app.state == "playing", "the test sentence", cut=True)
@@ -75,8 +69,8 @@ def audio_check(t):
     t.ask("What is the capital of China?", app.left)
     t.wait(lambda: app.state == "idle", "the words", cut=True)
     t.shot("microphone")
-    t.say("Orbit shows what it heard. These test words never reach a model.")
-    t.click(app.back_button)
+    t.say("Orbit shows what it heard. It never answers these test words.")
+    t.click("hint3")
 
 
 def listening(t):
@@ -87,7 +81,7 @@ def listening(t):
 
 def talk(t):
     app = t.open()
-    t.say("Talking with Hermes is now a real conversation. You press the button once.")
+    t.say("Talking with Orbit is a real conversation. You press the button once.")
     t.click(app.left)
     listening(t)
     t.shot("listening")
@@ -104,7 +98,7 @@ def talk(t):
     t.ask("Okay, stop.")
     t.wait(lambda: not app.auto, "the end of the conversation", cut=True)
     t.shot("ended")
-    t.say("In a noisy room, you can switch back to push to talk in the menu.")
+    t.say("In a noisy room, you can switch to push to talk in the settings.")
 
 
 def corrections(t):
@@ -121,7 +115,7 @@ def corrections(t):
     t.reply("corrected")
     listening(t)
     t.shot("again")
-    t.say("The wrong sentence is gone from the conversation, and Hermes answers the right one.")
+    t.say("The wrong sentence is gone from the conversation, and Orbit answers the right one.")
     t.say("A fact that Orbit learned from the wrong sentence is removed as well. Everything else stays.")
     t.ask("That's all, thanks.")
     t.wait(lambda: not app.auto, "the end of the conversation", cut=True)
@@ -130,15 +124,13 @@ def corrections(t):
 
 def push_to_talk(t):
     app = t.open()
-    t.say("In a noisy room, open the menu and choose Push to talk. Orbit remembers that.")
-    t.click(app.menu_button)
-    t.shot("menu")
-    t.choose(app.menu, 3)
+    t.say("In a noisy room, open the settings and choose Push to talk. Orbit remembers that.")
+    t.setting("Push to talk", shot="settings")
     t.say("Now hold the button, ask your question, and let go.")
     t.ask("How many moons orbit the planet Mars?", app.left)
     t.wait(lambda: app.state == "review", "the words", cut=True)
     t.shot("review")
-    t.say("Read what Orbit heard. Then choose Ask Hermes, or Discard.")
+    t.say("Read what Orbit heard. Then choose Ask Orbit, or Discard.")
     t.click(app.left)
     t.reply("reply")
 
@@ -155,44 +147,38 @@ def restart(t):
     processes.closing.clear()
     app = t.open(push=True)
     t.shot("restarted")
-    t.say("The conversation is back. Ask about it.")
+    t.click("hint0")
+    t.shot("earlier-chat")
+    t.say("The conversation is back, one press up. Ask about it.")
     t.ask("What were we talking about yesterday?", app.left)
     t.wait(lambda: app.state == "review", "the words", cut=True)
     t.click(app.left)
     t.reply("answer")
-    t.click(app.menu_button)
-    t.shot("clear-chat")
-    t.say("The conversation is saved in one file on this device. Clear chat, in the menu, deletes it.")
-    t.choose(app.menu, app.menu.index("end"))
+    t.say("The conversation is saved in one file on this device. Clear chat, in the settings, deletes it.")
+    t.setting("Clear chat", shot="clear-chat")
     t.shot("cleared")
 
 
 def models(t):
     app = t.open()
-    t.click(app.route_button)
-    t.shot("model-menu")
-    t.say("With Hermes, the Model menu picks the size. Auto decides for each question.")
-    t.choose(app.policy_menu, 0)
-    t.click(app.tabs["quick"])
-    t.say("These tabs ask one model, once. Quick is the smallest.")
+    t.say(
+        "Orbit picks the size of the model for each question. If you want to choose, open the settings, and Advanced."
+    )
+    t.setting("Advanced", "Model: Auto", shot="model")
+    t.say("You can also ask one model a single question. It forgets it afterwards.")
+    t.setting("Advanced", "One question", "Quick", shot="one-question")
+    t.shot("quick")
     t.ask("How many moons orbit the planet Mars?", app.left)
     t.wait(lambda: app.state == "review", "the words", cut=True)
     t.click(app.left)
-    t.reply("quick")
-    t.click(app.tabs["everyday"])
-    t.shot("everyday")
-    t.say("Everyday is the middle size.")
-    t.click(app.tabs["deep"])
-    t.shot("deep")
-    t.say("Deep is the largest and slowest. All of them can be wrong, so check what matters.")
+    t.reply("answer")
+    t.say("Quick is the smallest, and wrong most often. Everyday is the middle size. Deep is the largest and slowest.")
+    t.say("All of them can be wrong, so check what matters.")
 
 
 def skins(t):
-    app = t.open()
-    t.click(app.menu_button)
-    t.choose(app.menu, 1)
-    t.shot("menu")
-    t.say("Skin, in the menu, changes how Orbit looks. There are six skins.")
+    t.open()
+    t.say("Skin, in the settings, changes how Orbit looks. There are six skins.")
     lines = {
         "paper": "Paper is light, for bright rooms.",
         "terminal": "Terminal is green on black.",
@@ -200,10 +186,7 @@ def skins(t):
         "bubblegum": "And Bubblegum is just for fun.",
     }
     for name, line in lines.items():
-        if not app.skin_menu.winfo_ismapped():
-            t.click(app.menu_button)
-            t.choose(app.menu, 1)
-        t.choose(app.skin_menu, list(SKINS).index(name))
+        t.setting("Skin", SKINS[name].title, shot="menu" if name == "paper" else "")
         t.shot(name)
         t.say(line)
     t.say("The change is immediate, and Orbit remembers it.")
@@ -218,9 +201,8 @@ def notes(t):
     t.say("Check the words, and choose Save note.")
     t.click(app.left)
     t.reply("saved")
-    t.click(app.menu_button)
-    t.choose(app.menu, app.menu.index("end"))
-    t.say("Even in a new chat, Hermes looks in your notes before it answers.")
+    t.setting("Clear chat")
+    t.say("Even in a new chat, Orbit looks in your notes before it answers.")
     t.ask("What is the number of my locker?", app.left)
     t.wait(lambda: app.state == "review", "the words", cut=True)
     t.click(app.left)
@@ -239,10 +221,8 @@ def notes_vault(t):
     t.shot("folder")
     t.say("Notes are plain Markdown files in your Documents folder. Obsidian can open them too.")
     terminal.kill()
-    t.click(app.route_button)
-    t.shot("menu")
-    t.say("The Model menu shows where they are. Here you can also stop Orbit from using them.")
-    t.choose(app.policy_menu, 5)
+    t.say("Advanced, in the settings, shows where they are. Here you can also stop Orbit from using them.")
+    t.setting("Advanced", "Use my notes", shot="settings")
     t.say("That lasts until you close the window.")
 
 
@@ -272,10 +252,8 @@ def about_me(t):
     t.shot("note")
     t.say("The facts are in a plain note on the Deck. You can read and edit it.")
     terminal.kill()
-    t.click(app.menu_button)
-    t.shot("menu")
-    t.say("To switch this off, open the menu, and choose Remember facts about me.")
-    t.choose(app.menu, 2)
+    t.say("To switch this off, open the settings, and choose Remember facts about me.")
+    t.setting("Remember facts", shot="settings")
 
 
 def wikipedia(t):
