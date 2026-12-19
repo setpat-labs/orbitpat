@@ -115,6 +115,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.cv = Stage(self.root, width=1184, height=680)
         self.cv.true = true_size(self.root)
         self.cv.pack(fill="both", expand=True)
+        self.close_from = 0.0  # Until then "Close" does nothing, see step_back().
         self.keys, self.advice, self.scene, self.focus = names(), "", None, None
         self._paint(config.skin)
         self._bind()
@@ -157,7 +158,10 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 return
             self.levels, self.voice_start = audio.envelope(data), time.monotonic()
             self.show("playing", "Playing a test", f"{SCREEN_NAME} is ready.")
-            self.work("test_played", lambda: audio.play(data))
+            self.player = audio.Player()
+            self.player.add(data)
+            self.player.finish()
+            self.work("test_played", self.player.run)
         elif key == "test_played" and self.checking:
             advice = (
                 f"If you heard “{SCREEN_NAME} is ready”, hold the button and say “What is the capital of China?” "

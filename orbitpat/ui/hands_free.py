@@ -147,7 +147,7 @@ class HandsFree:
         self.show(state, reason, detail or (PAUSED if self.turns else "The microphone is off."))
 
     def on_blur(self):
-        self.held = False  # The end of a held key goes to the other window, or to a menu.
+        self.held = self.back_held = False  # The end of a held key goes to the other window, or to a menu.
         if self.auto:
             self.stop_auto("Conversation paused", "You went to another window, so the microphone is off.")
         else:

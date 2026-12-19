@@ -8,7 +8,7 @@ class AudioCheck:
     def audio_check(self):
         if self.auto or (self.state not in RESTING and not self.checking):
             return
-        self.turn += 1
+        self.hush()  # Also the test sentence, or the microphone could open while it is still heard.
         if self.checking:
             self.release()
             self.checking = False

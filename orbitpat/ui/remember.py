@@ -31,6 +31,7 @@ class Remember:
         self.picker = facts.Picker(self.config)
         self.waiting = []  # what the user said and nobody has looked at yet
         self.remembered = []  # the new lines in the note that Undo removes
+        self.offered = False  # They have been on screen, and not only below a problem.
         self.added = []  # every line that this window has written to the note
         # Which turns said each statement, also after they have left the screen. A correction takes back
         # only what its own turn caused.
@@ -153,7 +154,7 @@ class Remember:
             return
         if self.stop_learning:
             self.picker.stop()
-        if self.state == "recording":
+        if self.state == "recording" and self.offered:
             self.remembered, self.memory_text = [], ""
 
     def _learn(self):
@@ -190,13 +191,13 @@ class Remember:
         self.mind_memory()
         self.fold_later()  # It waited, so that only one of them uses the processor.
         if lines:  # Also when the user has gone on already. Then it shows after the next answer.
-            self._offer(lines)
+            self._offer([*([] if self.offered else self.remembered), *lines])
             if self.state in QUIET:  # They are on screen, so "that" can mean them.
                 self.just_saved = (*self.just_saved, *lines)
 
     def _offer(self, lines):
         """Shows what was remembered, with Undo."""
-        self.remembered = lines
+        self.remembered, self.offered = lines, False
         text = "  •  ".join(map(facts.bare, lines)).replace("'", "’")
         self.memory_text = textwrap.shorten(text, width=100, placeholder="…")
         self.refresh()
