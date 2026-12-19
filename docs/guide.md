@@ -1,6 +1,6 @@
 # User guide
 
-How to use Orbitpat, one feature at a time. The [README](../README.md) has the requirements, all installer options and the privacy notes. On screen, Orbitpat is called Orbit.
+How to use Orbitpat, one feature at a time. [Settings](settings.md) has the requirements, all installer options and help when something fails. [Privacy](privacy.md) says what is stored. On screen, Orbitpat is called Orbit.
 
 ## Install and start
 
@@ -197,7 +197,7 @@ The facts are in `Orbitpat/About me.md` in your notes folder, one line each with
 
 ## Wikipedia
 
-Small models get facts wrong, so Orbit looks them up in a Wikipedia stored on the Deck. The installer offers a small one of 0.5 GB. The README lists the larger ones.
+Small models get facts wrong, so Orbit looks them up in a Wikipedia stored on the Deck. The installer offers a small one of 0.5 GB. [Settings](settings.md#wikipedia) lists the larger ones.
 
 - Just ask: "When was the Steam Deck released?" Questions such as "who was", "when did", "how tall is" and "tell me about" are looked up in every tab.
 - Say "look up", and then the subject, to search for anything else. "Look up Mount Everest" gets the same answer as "Tell me about Mount Everest".
@@ -210,5 +210,7 @@ Small models get facts wrong, so Orbit looks them up in a Wikipedia stored on th
 ## Skins
 
 Open the **Menu** and choose **Skin**. There are six, and High contrast also has larger text. The change is immediate, and Orbit remembers it.
+
+![The six skins: Orbit, Night, Paper, Terminal, High contrast and Bubblegum](skins.png)
 
 ![The Skin menu](guide/skin-menu.png)

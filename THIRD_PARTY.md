@@ -6,15 +6,15 @@ This repository contains none of these files. `install.sh` downloads them from t
 
 ## Programs
 
-| Component | Version | Licence | Credit | Status |
-|---|---|---|---|---|
-| [Hermes Agent](https://github.com/NousResearch/hermes-agent) `hermes-agent` | commit `3158e07` | [MIT](https://github.com/NousResearch/hermes-agent/blob/3158e0779add50282a6fa69e16e4eb2a26a9a623/LICENSE) | Copyright (c) 2025 Nous Research | Cleared |
-| [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-cpp` | b13361 | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE) | Copyright (c) 2023-2026 The ggml authors | Cleared |
-| [llama.cpp for Vulkan](https://github.com/ggml-org/llama.cpp) `llama-vulkan` | b13361 | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE) | Copyright (c) 2023-2026 The ggml authors | Cleared |
-| [Colibri](https://github.com/JustVugg/colibri) `colibri` | v2.4.0, commit `3f367b9` | [Apache-2.0](https://github.com/JustVugg/colibri/blob/3f367b9bd0b426db1856948c0df94219e1b1a0b7/LICENSE) | Copyright 2026 Vincenzo Fornaro | Cleared |
-| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) `speech-packages` | 2.0.4 | [Apache-2.0](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.4/LICENSE) | The k2-fsa project | Cleared |
-| [NumPy](https://numpy.org) `speech-packages` | 2.5.5 (2.4.6 on Python 3.11) | [BSD-3-Clause](https://github.com/numpy/numpy/blob/v2.5.5/LICENSE.txt) | Copyright (c) 2005-2025, NumPy Developers | Read at the source, not part of the report |
-| [espeak-ng](https://github.com/espeak-ng/espeak-ng) and espeak-ng-data `espeak-ng` | 1.52.0 | [GPL-3.0](https://github.com/espeak-ng/espeak-ng/blob/1.52.0/COPYING) | Jonathan Duddington, Reece H. Dunn and contributors | Cleared |
+| Component | Used for | Version | Licence | Credit | Status |
+|---|---|---|---|---|---|
+| [Hermes Agent](https://github.com/NousResearch/hermes-agent) `hermes-agent` | The agent | commit `3158e07` | [MIT](https://github.com/NousResearch/hermes-agent/blob/3158e0779add50282a6fa69e16e4eb2a26a9a623/LICENSE) | Copyright (c) 2025 Nous Research | Cleared |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-cpp` | Runs the models | b13361 | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE) | Copyright (c) 2023-2026 The ggml authors | Cleared |
+| [llama.cpp for Vulkan](https://github.com/ggml-org/llama.cpp) `llama-vulkan` | Runs the models on the graphics chip | b13361 | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13361/LICENSE) | Copyright (c) 2023-2026 The ggml authors | Cleared |
+| [Colibri](https://github.com/JustVugg/colibri) `colibri` | Fallback for the ask-once models | v2.4.0, commit `3f367b9` | [Apache-2.0](https://github.com/JustVugg/colibri/blob/3f367b9bd0b426db1856948c0df94219e1b1a0b7/LICENSE) | Copyright 2026 Vincenzo Fornaro | Cleared |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) `speech-packages` | Runs the speech models | 2.0.4 | [Apache-2.0](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.4/LICENSE) | The k2-fsa project | Cleared |
+| [NumPy](https://numpy.org) `speech-packages` | Arithmetic for the speech models | 2.5.5 (2.4.6 on Python 3.11) | [BSD-3-Clause](https://github.com/numpy/numpy/blob/v2.5.5/LICENSE.txt) | Copyright (c) 2005-2025, NumPy Developers | Read at the source, not part of the report |
+| [espeak-ng](https://github.com/espeak-ng/espeak-ng) and espeak-ng-data `espeak-ng` | Text to phonemes | 1.52.0 | [GPL-3.0](https://github.com/espeak-ng/espeak-ng/blob/1.52.0/COPYING) | Jonathan Duddington, Reece H. Dunn and contributors | Cleared |
 
 - **Hermes Agent** is installed by its own installer, which downloads uv, Python, Node.js, FFmpeg and many packages under their own licences. Its licence file adds that the MIT terms do not cover Nous Research's Google OAuth client. Orbitpat does not use it.
 - **llama.cpp for Vulkan** is the same project, version and licence as llama.cpp. Its licence is kept in its folder after installation.
@@ -24,26 +24,28 @@ This repository contains none of these files. `install.sh` downloads them from t
 
 ## Language models
 
-| Component | Version | Licence | Credit | Status |
-|---|---|---|---|---|
-| [Qwen3.5 0.8B](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF) `qwen-quick` | `6ab4614` | [Apache-2.0](https://huggingface.co/Qwen/Qwen3.5-0.8B/blob/main/LICENSE) | Qwen team, Alibaba Cloud. GGUF by Unsloth | Cleared |
-| [Qwen3.5 4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) `qwen-everyday` | `e87f176` | [Apache-2.0](https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/LICENSE) | Qwen team, Alibaba Cloud. GGUF by Unsloth | Cleared |
-| [Qwen3.5 9B](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF) `qwen-deep` | `3885219` | [Apache-2.0](https://huggingface.co/Qwen/Qwen3.5-9B/blob/main/LICENSE) | Qwen team, Alibaba Cloud. GGUF by Unsloth | Cleared |
-| [ADI Qwen3.5 4B](https://huggingface.co/AdvancedDataIntelligence/adi-qwen3.5-4b-glm5.2-general-GGUF) `adi-everyday`, optional | `596391b` | [Apache-2.0](https://huggingface.co/AdvancedDataIntelligence/adi-qwen3.5-4b-glm5.2-general-GGUF) | Advanced Data Intelligence | Cleared as a download only |
+| Component | Used for | Version | Licence | Credit | Status |
+|---|---|---|---|---|---|
+| [Qwen3.5 0.8B](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF) `qwen-quick` | Quick | `6ab4614` | [Apache-2.0](https://huggingface.co/Qwen/Qwen3.5-0.8B/blob/main/LICENSE) | Qwen team, Alibaba Cloud. GGUF by Unsloth | Cleared |
+| [Qwen3.5 4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) `qwen-everyday` | Everyday | `e87f176` | [Apache-2.0](https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/LICENSE) | Qwen team, Alibaba Cloud. GGUF by Unsloth | Cleared |
+| [Qwen3.5 9B](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF) `qwen-deep` | Deep | `3885219` | [Apache-2.0](https://huggingface.co/Qwen/Qwen3.5-9B/blob/main/LICENSE) | Qwen team, Alibaba Cloud. GGUF by Unsloth | Cleared |
+| [ADI Qwen3.5 4B](https://huggingface.co/AdvancedDataIntelligence/adi-qwen3.5-4b-glm5.2-general-GGUF) `adi-everyday`, optional | Another Everyday | `596391b` | [Apache-2.0](https://huggingface.co/AdvancedDataIntelligence/adi-qwen3.5-4b-glm5.2-general-GGUF) | Advanced Data Intelligence | Cleared as a download only |
+
+The original Qwen3.5 models are published by [Qwen](https://huggingface.co/Qwen).
 
 **About the ADI model.** Its card says it was trained on about 2,000 answers written by the GLM-5.2 model (distillation). The open GLM-5.2 weights are MIT-licensed. Z.ai's hosted service has terms that forbid using it to train competing models, and the card does not say which of the two was used. The prompts came from [Dolly-15k](https://huggingface.co/datasets/databricks/databricks-dolly-15k), which is CC BY-SA 3.0. The card advises users to review the teacher model's terms for their own use. It is not installed by default. To use it, add `--with adi-everyday` and set `everyday = "adi-everyday.gguf"` in the config.
 
 ## Speech models
 
-| Component | Version | Licence | Credit | Status |
-|---|---|---|---|---|
-| [Whisper base.en](https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base.en) `whisper` | `59eea95` | [MIT](https://github.com/openai/whisper/blob/main/LICENSE) | Copyright (c) 2022 OpenAI | Cleared |
-| [Parakeet TDT 0.6B v2](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8) `parakeet` | `84b478d` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | parakeet-tdt-0.6b-v2 by NVIDIA. Converted to ONNX and quantised by the sherpa-onnx project | Cleared |
-| [Silero VAD](https://github.com/snakers4/silero-vad) `silero-vad` | sherpa-onnx release file | [MIT](https://github.com/snakers4/silero-vad/blob/master/LICENSE) | Copyright (c) 2020-present Silero Team | Cleared |
-| [Joe voice](https://huggingface.co/rhasspy/piper-voices/tree/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_US/joe/medium) `voice-joe` | `58a8b94` | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Open Home Foundation voice datasets](https://github.com/OHF-Voice/voice-datasets) | Cleared |
-| [Alba voice](https://huggingface.co/rhasspy/piper-voices/tree/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_GB/alba/medium) `voice-alba` | `58a8b94` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | See below | Cleared, credit required |
+| Component | Used for | Version | Licence | Credit | Status |
+|---|---|---|---|---|---|
+| [Whisper base.en](https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base.en) `whisper` | Speech to text when Parakeet is not there | `59eea95` | [MIT](https://github.com/openai/whisper/blob/main/LICENSE) | Copyright (c) 2022 OpenAI | Cleared |
+| [Parakeet TDT 0.6B v2](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8) `parakeet` | Speech to text | `84b478d` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | parakeet-tdt-0.6b-v2 by NVIDIA. Converted to ONNX and quantised by the sherpa-onnx project | Cleared |
+| [Silero VAD](https://github.com/snakers4/silero-vad) `silero-vad` | Finds speech and pauses | sherpa-onnx release file | [MIT](https://github.com/snakers4/silero-vad/blob/master/LICENSE) | Copyright (c) 2020-present Silero Team | Cleared |
+| [Joe voice](https://huggingface.co/rhasspy/piper-voices/tree/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_US/joe/medium) `voice-joe` | Speaks (default) | `58a8b94` | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Open Home Foundation voice datasets](https://github.com/OHF-Voice/voice-datasets) | Cleared |
+| [Alba voice](https://huggingface.co/rhasspy/piper-voices/tree/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_GB/alba/medium) `voice-alba` | Speaks | `58a8b94` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | See below | Cleared, credit required |
 
-- **Whisper** is a conversion for sherpa-onnx. The converted copy states no licence of its own, so the original MIT licence is assumed to apply.
+- **Whisper** is a conversion of [OpenAI's Whisper](https://github.com/openai/whisper) for sherpa-onnx. The converted copy states no licence of its own, so the original MIT licence is assumed to apply.
 - **Parakeet** is the recogniser Orbit uses, and Whisper the one it falls back on. `--skip parakeet` leaves it out. Ben cleared it on 2026-12-18 and made it the default on the same day. NVIDIA publishes the [original weights](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) under CC BY 4.0, which allows commercial use and asks for credit and a note of changes. The copy that is downloaded was converted to ONNX and quantised to 8 bit by the sherpa-onnx project, and states the same licence.
 - **Both voices** are pinned to a version retrained from openly licensed bases. Do not swap in copies made before 9 November 2026, including the ready-made sherpa-onnx packages. Those had a different base with research-only terms.
 - Each voice's `MODEL_CARD` is stored next to it. At run time Orbitpat adds technical metadata to a temporary copy. The downloaded file is not changed.
@@ -52,19 +54,19 @@ This repository contains none of these files. `install.sh` downloads them from t
 
 The Alba voice is based on these works, both licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
 
-- Valentini-Botinhao, Cassia; Yamagishi, Junichi. (2019). *Alba speech corpus*. University of Edinburgh. https://doi.org/10.7488/ds/2506
+- Valentini-Botinhao, Cassia; Yamagishi, Junichi. (2019). *Alba speech corpus*. University of Edinburgh. https://doi.org/10.7488/ds/2506 ([download page](https://datashare.ed.ac.uk/handle/10283/3270))
 - Bakhturina, Evelina; Lavrukhin, Vitaly; Ginsburg, Boris; Zhang, Yang. (2021). *Hi-Fi Multi-Speaker English TTS Dataset*. NVIDIA. https://www.openslr.org/109/
 
 Changes: the Piper project trained a speech model on these recordings. Neither group endorses Orbitpat.
 
 ## Offline Wikipedia
 
-| Component | Version | Licence | Credit | Status |
-|---|---|---|---|---|
-| [python-libzim](https://github.com/openzim/python-libzim) with libzim `libzim` | 4.1.0 | [GPL-3.0-or-later](https://github.com/openzim/python-libzim/blob/v4.1.0/LICENSE) | The openZIM project and contributors | Cleared |
-| [Simple English Wikipedia](https://simple.wikipedia.org), introductions `wiki-simple` | 2026-09 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Wikipedia contributors | Cleared, credit required |
-| [English Wikipedia](https://en.wikipedia.org), introductions `wiki-intros`, optional | 2026-09 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Wikipedia contributors | Cleared, credit required |
-| [English Wikipedia](https://en.wikipedia.org), full text `wiki-full`, optional | 2026-06 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Wikipedia contributors | Cleared, credit required |
+| Component | Used for | Version | Licence | Credit | Status |
+|---|---|---|---|---|---|
+| [python-libzim](https://github.com/openzim/python-libzim) with libzim `libzim` | Reads the offline Wikipedia | 4.1.0 | [GPL-3.0-or-later](https://github.com/openzim/python-libzim/blob/v4.1.0/LICENSE) | The openZIM project and contributors | Cleared |
+| [Simple English Wikipedia](https://simple.wikipedia.org), introductions `wiki-simple` | Facts | 2026-09 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Wikipedia contributors | Cleared, credit required |
+| [English Wikipedia](https://en.wikipedia.org), introductions `wiki-intros`, optional | Facts | 2026-09 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Wikipedia contributors | Cleared, credit required |
+| [English Wikipedia](https://en.wikipedia.org), full text `wiki-full`, optional | Facts | 2026-06 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Wikipedia contributors | Cleared, credit required |
 
 - **libzim** is a separate download, like espeak-ng. Orbitpat loads it only in a sandboxed process that looks up articles. The licence text is in its folder. The package also contains the C++ libzim and [Xapian](https://xapian.org) (both GPL-2.0-or-later), [ICU](https://icu.unicode.org) (Unicode licence), [Zstandard](https://github.com/facebook/zstd) (BSD) and [liblzma](https://tukaani.org/xz/) 5.2 (public domain). Its source is at [python-libzim 4.1.0](https://github.com/openzim/python-libzim/tree/v4.1.0) and [libzim](https://github.com/openzim/libzim).
 - **The ZIM files** are made and hosted by [Kiwix](https://kiwix.org). Orbitpat does not change them. It takes a few sentences from an article for the model to read, and names the article and the licence with them.

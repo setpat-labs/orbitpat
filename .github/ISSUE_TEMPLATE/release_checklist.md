@@ -11,7 +11,7 @@ The commands and the expected results are in [RELEASING.md](https://github.com/s
 ## Prepare
 
 - [ ] `__version__` in `orbitpat/__init__.py` is the new version
-- [ ] README, example config and third-party notes are up to date
+- [ ] README, settings and privacy pages, example config and third-party notes are up to date
 - [ ] Release notes are written below
 - [ ] The `CI` run for this SHA succeeded
 

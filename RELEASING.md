@@ -7,7 +7,7 @@ Open a [release checklist issue](https://github.com/setpat-labs/orbitpat/issues/
 ## 1. Prepare
 
 - [ ] In a pull request, set `__version__` in `orbitpat/__init__.py` to the new `X.Y.Z`. It is the only place that holds the version: `pyproject.toml` has tool settings only.
-- [ ] Check that `README.md`, `config.example.toml` and `THIRD_PARTY.md` match what changed since the last release.
+- [ ] Check that `README.md`, `docs/settings.md`, `docs/privacy.md`, `config.example.toml` and `THIRD_PARTY.md` match what changed since the last release.
 - [ ] Write the release notes in the checklist issue: what changed, and anything a user must do after updating.
 - [ ] Merge the pull request. Note the full SHA of the resulting commit on `main`. This is the release candidate.
 - [ ] Check that the `CI` run for exactly that SHA succeeded:
@@ -18,7 +18,7 @@ gh run list -R setpat-labs/orbitpat --workflow CI --branch main --commit SHA
 
 ## 2. Smoke test on a Steam Deck
 
-Use Desktop Mode, with the speakers unmuted and about 15 GB of free storage. The candidate gets its own folder, as in [A separate test copy](README.md#a-separate-test-copy), so an existing installation stays as it is.
+Use Desktop Mode, with the speakers unmuted and about 15 GB of free storage. The candidate gets its own folder, as in [A separate test copy](docs/settings.md#a-separate-test-copy), so an existing installation stays as it is.
 
 ### Install
 
