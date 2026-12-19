@@ -232,4 +232,4 @@ search in 500 notes      0.1 s     0.01 s
 Saved to ~/.local/share/orbitpat/bench/20261217-165920.json
 ```
 
-The saved file has every number with more digits, and all answers of the quiz. To keep a test apart from your installation, see [A separate test copy](../README.md#a-separate-test-copy).
+The saved file has every number with more digits, and all answers of the quiz. To keep a test apart from your installation, see [A separate test copy](settings.md#a-separate-test-copy).
