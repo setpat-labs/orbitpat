@@ -141,9 +141,9 @@ def path_point(angle, a=223, b=77):
 class Scene:
     """The planet at a place and in a size on the drawing. Its own measures are those of X and Y."""
 
-    def __init__(self, cv, x, y, size, bars=None, phase=0.0):
+    def __init__(self, cv, x, y, size, bars=None, phase=0.0, stars=40):
         self.cv, self.x, self.y, self.size, self.bars = cv, x, y, size, bars
-        self.phase = phase
+        self.phase, self.stars = phase, stars  # The stars begin this far from the left.
         self.intensity = 0.0
         self.last_tick = time.monotonic()
         self._draw()
@@ -168,8 +168,11 @@ class Scene:
         for k in range(125, 0, -1):
             self._ball(X, Y, k * 2, mix(skin.aura, skin.bg, (k / 125) ** 1.5))
         rng = random.Random(9217)  # noqa: S311 - star positions
-        for _ in range(185):
-            (x, y), r = cv.at(rng.randint(40, W - 40), rng.randint(88, 354)), rng.choice([0.6, 0.7, 1, 1.3]) * cv.k
+        for _ in range(185 * (W - 40 - self.stars) // (W - 80)):
+            (x, y), r = (
+                cv.at(rng.randint(self.stars, W - 40), rng.randint(88, 354)),
+                rng.choice([0.6, 0.7, 1, 1.3]) * cv.k,
+            )
             cv.create_oval(x - r, y - r, x + r, y + r, fill=rng.choice(skin.stars), outline="")
         for x, y in [(98, 205), (408, 434), (120, 444), (449, 243)]:
             self._line(x - 5, y, x + 5, y, fill=skin.sparkle, width=1)
