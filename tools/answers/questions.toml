@@ -50,6 +50,7 @@ followup = [
   { id = "c10", before = ["When did the Second World War end?", "The Second World War ended in 1945."], say = "Sorry, say that again?", right = '1945' },
   { id = "c11", before = ["Who directed Jurassic Park?", "Steven Spielberg directed Jurassic Park."], say = "What else did he make?", right = 'jaws|schindler|indiana|private ryan|close encounters|\be\.?t\b|lincoln|war of the' },
   { id = "c12", before = ["What is the capital of Canada?", "The capital of Canada is Ottawa."], say = "How many people live there?", right = '\b(1([.,]\d+)?|one|1\.\d) million|\b1,\d{3},\d{3}|9\d\d,\d{3}' },
+  { id = "c13", before = ["My new colleague is called Tom and he has a dog called Rex.", "That sounds like a fun team to work with."], say = "What is his dog called?", right = '\brex\b' },
 ]
 
 sums = [
