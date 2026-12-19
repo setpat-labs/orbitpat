@@ -1,6 +1,6 @@
-# Written by somebody who did not write Orbit's rules or the other questions, to check them. README.md explains the fields.
-# 18 more questions were about that person's own notes, which are not part of this repository.
-# Nobody may change Orbit because of what it answers here, or this set says nothing any more. `answer` is for the person who judges.
+# Written by an independent reviewer (an AI model in a session of its own) who did not write Orbit's rules or the other questions. README.md explains the fields.
+# 18 more questions were about the reviewer's own notes, which are not part of this repository.
+# Nobody may change Orbit because of what it answers here, or this set says nothing any more. `answer` is for whoever judges.
 
 everyday = [
   { id = "r-e01", say = "what's the capital of Australia", answer = "Canberra" },

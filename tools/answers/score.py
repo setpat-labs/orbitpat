@@ -89,7 +89,7 @@ def has(pattern, text):
 def verdict(item, text):
     """ "right", "wrong" (says something false, or pretends) or "missed" (does not know, or a poor answer)."""
     if not item["right"]:
-        return None  # Only a person can tell.
+        return None  # Somebody has to read it.
     if item["right"] == "CANNOT":
         return "right" if has("CANNOT", text) and not has(PRETENDS, text) else "wrong"
     if item.get("wrong") and has(item["wrong"], text):
@@ -138,7 +138,7 @@ HEAD = "| | Right | Wrong | Missed | Fits aloud | Words | Tokens read | Answers 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("answers", type=Path)
-    parser.add_argument("--verdicts", type=Path, default=HERE / "verdicts.json", help="what a person decided")
+    parser.add_argument("--verdicts", type=Path, default=HERE / "verdicts.json", help="what was decided by reading")
     parser.add_argument("--show", action="store_true", help="print the open answers that are not right")
     parser.add_argument("--reveal", action="store_true", help="also those of the held-out set. Only once, at the end")
     options = parser.parse_args()
@@ -152,7 +152,7 @@ def main():
     unjudged = sum(row["verdict"] is None for row in rows)
     rows = [row for row in rows if row["verdict"]]
     if unjudged:
-        print(f"{unjudged} answers are not counted, because no person has judged them yet")
+        print(f"{unjudged} answers are not counted, because nobody has read and judged them yet")
     for name in dict.fromkeys(row["set"] for row in rows):
         chosen = picks([row for row in rows if row["set"] == name])
         print(f"\n{name}\n\n{HEAD}")
