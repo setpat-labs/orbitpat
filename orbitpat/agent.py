@@ -1,6 +1,6 @@
 """The Hermes session: one sandboxed process that keeps the current model loaded."""
 
-from . import processes, sandbox
+from . import processes, safety, sandbox
 from .router import TIERS
 from .speech import WORKERS
 from .warm import WarmModel
@@ -38,5 +38,8 @@ class Hermes(WarmModel):
         return processes.low_priority(cmd + worker)
 
     def reply(self, words, history, tier, on_part=None):
+        fixed = safety.answer(words, history)
+        if fixed:
+            return fixed
         message = {"words": words, "history": history}
         return self.request(tier, lambda: self.command(tier), message, 175, on_part)["answer"]

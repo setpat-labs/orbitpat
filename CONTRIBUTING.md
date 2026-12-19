@@ -26,6 +26,7 @@ Every release also needs a test on a Steam Deck. [RELEASING.md](RELEASING.md) ha
 | `orbitpat/ui/`, `scene.py` | The window and the picture |
 | `orbitpat/speech.py`, `audio.py` | Speech models, microphone and speakers |
 | `orbitpat/models.py`, `agent.py`, `router.py` | Ask-once models, Hermes, and the choice of model |
+| `orbitpat/safety.py`, `safety_rules.py` | The [fixed answers](docs/safety-answers.md) for emergencies and medicine, and when they come |
 | `orbitpat/sentences.py`, `orbitpat/ui/reply.py` | Speaking an answer while it is still being written |
 | `orbitpat/warm.py`, `bench.py`, `bench_parts.py` | Keeping a model loaded, and measuring the models |
 | `orbitpat/transcript.py`, `ui/recap.py` | The saved conversation and its summary |
