@@ -132,6 +132,8 @@ class Layout:
 
     def moment(self):
         """The words below Orbit. They follow from the state alone, so they can be asked for at any time."""
+        if self.checking:
+            return self.check_moment()
         (title, body), state, key = self.view, self.state, self.keys["A"]
         if state == "recording" and self.auto:
             if self.note:
@@ -146,8 +148,8 @@ class Layout:
             return self.exchange("One moment") if self.answered() and not self.note else STARTING
         if state == "review":
             return Moment(status="Is this what you said?", answer=f"“{self.words}”")
-        kept = f"I’ll remember: “{self.memory_text}”" if self.remembered and not self.checking else ""
-        if self.checking or state == "error":
+        kept = f"I’ll remember: “{self.memory_text}”" if self.remembered else ""
+        if state == "error":
             return Moment(title, text=body, help=kept)
         if state in ("thinking", "talking", "playing", "done") and self.turns:
             names = {"thinking": "Answering" if self.response else "Thinking", "talking": "Answering"}
@@ -155,7 +157,7 @@ class Layout:
             return self.exchange(names[state], kept if state == "done" and not self.auto else "")
         if self.remembered:
             facts = "It is in your notes, on this device. To hear everything,\nask “What do you know about me?”"
-            return Moment("I’ll remember this about you", f"“{self.memory_text}”", facts)
+            return Moment("I’ll remember this about you", quote=f"“{self.memory_text}”", text=facts)
         if title:
             return Moment(title, text=body)
         if self.mode != "hermes":
@@ -274,7 +276,7 @@ class Layout:
         if self.reading:
             return "Back", self.stop_reading
         if self.checking:
-            return "Back", self.audio_check
+            return ("Skip" if self.step == 2 else "Skip the test") if self.first else "Back", self.leave_check
         if self.state == "review":
             return "Discard", self.clear
         return "Close", self.close
@@ -305,6 +307,9 @@ class Layout:
                 found += [("d", "More", lambda: self.wheel(STEP))]
             if self.undo_button.visible and self.focus is not self.undo_button:
                 found += [("r", "Undo", self.undo)]
+            if self.checking and self.right.visible:
+                other = self.left if self.focus is self.right else self.right
+                found += [("lr", "Choose", lambda: self.set_focus(other))]
             if self.earlier():
                 found += [("u", "Earlier chat", self.read)]
             elif menu:
@@ -392,9 +397,7 @@ class Layout:
             self.dock((left, "Stop"), low=True)
             advice = NOT_SAVED if self.transcript.failed else ""
         elif self.checking:
-            self.dock(
-                (left, "Let go when done") if state == "recording" else (left, "Hold to test mic"), (right, "Play test")
-            )
+            self.dock(*zip((left, right), self.check_buttons(), strict=False))
         elif state in ("idle", "error"):
             again = (
                 "Try again" if state == "error" else "Go on talking" if self.view[0] and not undo else "Start talking"
@@ -416,7 +419,13 @@ class Layout:
                 advice = MUTED
         else:
             self.dock()
-        if self.speech and not self.auto and state in ("idle", "error", "review") and self.muted():
+        if (
+            self.speech
+            and not self.auto
+            and not self.checking
+            and state in ("idle", "error", "review")
+            and self.muted()
+        ):
             advice = MUTED
         if undo and state != "error" and not self.auto and not self.reading:
             self.offered = True

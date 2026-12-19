@@ -241,6 +241,13 @@ def save_skin(path, name):
     save_setting(path, "skin", name)
 
 
+def start_file(path):
+    """Makes the config file, so that the next start knows that this one was not the first."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.write_text("# The settings of Orbitpat. config.example.toml lists them all.\n", encoding="utf-8")
+
+
 def save_setting(path, key, value):
     """Sets a text or a switch in the config file. Every other line, comments included, stays as it is."""
     written = str(value).lower() if isinstance(value, bool) else f'"{value}"'

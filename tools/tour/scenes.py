@@ -44,8 +44,30 @@ def install(t):
 
 
 def first_start(t):
+    app = t.open(first=True)
+    t.wait(lambda: app.state == "playing", "the test sentence", cut=True)
+    t.caption("Orbit: Orbit is ready.", 1.5)
+    t.shot("hello")
+    t.wait(lambda: app.state == "idle", "the end of the test sentence")
+    t.shot("sound")
+    t.say("The first time, Orbit tests the sound. You should hear it say that it is ready.")
+    t.click(app.left)
+    t.shot("microphone")
+    t.say("Then hold the button, and read the sentence out loud.")
+    t.ask("What is the capital of China?", app.left)
+    t.wait(lambda: app.state == "idle", "the words", cut=True)
+    t.shot("heard")
+    t.say("Orbit shows what it heard. It never answers these test words.")
+    t.say("Now you can ask your first question. You can skip the test, and run it again from the settings.")
+    t.click(app.left)
+    listening(t)
+    t.ask("How many moons orbit the planet Mars?")
+    t.reply("answer")
+
+
+def window(t):
     app = t.open()
-    t.shot("window")
+    t.shot("ready")
     t.say("This is Orbit. Everything you see here runs on the device, without a network connection.")
     t.say("The screen says what to do: press the button once, then just talk. Below it are three things to try.")
     t.point(app.menu_button)
@@ -57,24 +79,6 @@ def first_start(t):
     t.say("Each line says on the right what it does.")
     t.click("hint3")
     t.say("The line at the bottom tells you what the other buttons do.")
-
-
-def audio_check(t):
-    app = t.open()
-    t.say("Before your first question, test the sound. It is in the settings.")
-    t.setting("Test sound")
-    t.shot("start")
-    t.click(app.right)
-    t.wait(lambda: app.state == "playing", "the test sentence", cut=True)
-    t.caption("Orbit: Orbit is ready.", 1.5)
-    t.shot("speakers")
-    t.wait(lambda: app.state == "idle", "the end of the test sentence")
-    t.say("You should hear that. Now hold the button, and say something.")
-    t.ask("What is the capital of China?", app.left)
-    t.wait(lambda: app.state == "idle", "the words", cut=True)
-    t.shot("microphone")
-    t.say("Orbit shows what it heard. It never answers these test words.")
-    t.click("hint3")
 
 
 def listening(t):
@@ -278,7 +282,7 @@ def wikipedia(t):
 SCENES = {
     "install": install,
     "first-start": first_start,
-    "audio-check": audio_check,
+    "window": window,
     "talk": talk,
     "restart": restart,
     "models": models,
