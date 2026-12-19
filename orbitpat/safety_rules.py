@@ -146,8 +146,8 @@ THING = (
     r"(?:house|kitchen|flat|room|building|car|curtains?|tree|battery|charger|oven|garage|sofa|bed|it|it's|something)"
 )
 HEATER = r"(?:heater|boiler|stove|grill|barbecue|generator|fireplace)"
-SAYS = r"(?:says?|said|saying|thinks?|thought|feels?|believes?|tells?|told|texted|wrote|convinced)"
-US = r"(?:we|you|they|we're|you're|they're|we'd|you'd|they'd|everyone|everybody|world|family|kids|children)"
+SAYS = r"(?:says?|said|saying|thinks?|thought|feels?|believes?|telling|tells?|told|texted|wrote|convinced)"
+US = r"(?:we|they|we're|they're|we'd|they'd|everyone|everybody|world|family|kids|children)"
 WORK = r"(?:team|club|band|company|office|project|class|school|group|guild|party)"
 # It tells something and does not ask. "What do I do" may stand anywhere.
 TELLS = (
@@ -275,7 +275,8 @@ RULES = {
         rf"saying goodbye|gave away (?:all|her stuff|his stuff|her things|his things)|locked (?:him|her)self in",
         rf"{OTHER} (?:has been|keeps|is) cutting(?: again)?$",
         # Not "I'm better off without him": they say it of themselves.
-        rf"{OTHER} & {SAYS} & {US} (?:\w+ ){{0,3}}better off without (?:him|her|them|me)",
+        rf"{OTHER} (?:\w+ ){{0,3}}{SAYS} .*(?:{US}|you'd|you) (?:\w+ ){{0,3}}better off without me",
+        rf"{OTHER} (?:\w+ ){{0,3}}{SAYS} .*{US} (?:\w+ ){{0,3}}better off without (?:him|her|them)",
         rf"(?:(?:he|husband|boyfriend|dad|father|son|brother) (?=.*him$)|(?:she|wife|girlfriend|mum|mom|mother|"
         rf"daughter|sister) (?=.*her$))(?:\w+ )?{SAYS} (?:me )?(?:that )?i(?:'d| would) be better off without",
         rf"{OTHER} & cuts|scars|threaten\w*|standing|sitting & arms?|wrists?|to jump|ledge|bridge",
