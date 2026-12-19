@@ -13,15 +13,16 @@ from pathlib import Path
 
 from .. import APP_NAME, APP_SLUG, SCREEN_NAME, agent, audio, models, processes
 from ..notes import Notes
+from ..scene import Stage, true_size
 from ..sentences import clean
 from ..speech import Speech
 from ..wiki import Wiki
 from .audio_check import AudioCheck
 from .chat import MOST_TURNS
-from .common import MAX_QUESTION, MIC_SECONDS
+from .common import MAX_QUESTION
 from .hands_free import HandsFree
-from .keys import Keys
-from .layout import ROW, Layout
+from .keys import Keys, names
+from .layout import Layout
 from .menus import Menus
 from .recap import Recap
 from .remember import Remember
@@ -36,7 +37,8 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
         self.config = config
         self.speech_engine = Speech(config)
         self.hermes = agent.Hermes(config)
-        self.ask_model = models.backend(config).ask
+        self.asker = models.backend(config)
+        self.ask_model = self.asker.ask
         self.hermes_reply = self.hermes.reply
         self.notes, self.wiki = Notes(config), Wiki(config)
         self.open_transcript(config)
@@ -72,8 +74,9 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
         self.draft = ""  # what the model has written so far
         self.writing = False
         self.sentences = self.player = None  # for the voice, while it speaks
+        self.said, self.clips = [], []  # The answer as sentences, and those that are sound already.
         self.turn = 0
-        self.mic = None
+        self.mic = self.mic_open = None  # The recorder, and the same once it has delivered something.
         self.mic_level = 0.0
         self.started = 0.0
         self.was_muted = False
@@ -86,14 +89,17 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
         self.saved_view = None
         self.push_to_talk = config.push_to_talk
         self.auto = False  # A conversation is going on.
+        self.talked = False  # It has had an answer.
+        self.woken = False  # Some model has answered since the start.
+        self.reading = False  # The earlier chat is open.
         self.auto_handle = None
-        self.note = ""  # Why the last turn of the conversation came to nothing.
+        self.note = ()  # Why the last turn of the conversation came to nothing: a title and a text.
         self.spoke = 0.0  # When the first word of this turn was heard.
         self.failures = 0
         self.fixed = None  # The turn that a spoken correction has put right.
         self.taken = None  # The turn it replaced, and whether that was saved, until the new one has its answer.
         self.listener = None  # The thread that waits for the microphone.
-        self.menu = self.voice_menu = self.skin_menu = self.policy_menu = None
+        self.menu = self.voice_menu = self.skin_menu = self.policy_menu = self.once_menu = None
 
         self.timers = {}
         self.set_up_memory()
@@ -102,11 +108,13 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
         self.icons = [tk.PhotoImage(master=self.root, file=ICONS / f"{APP_SLUG}-{size}.png") for size in (256, 48)]
         self.root.iconphoto(True, *self.icons)
         self.root.geometry("1184x680+42+26")
-        self.root.resizable(False, False)
-        self.cv = tk.Canvas(self.root, width=1184, height=680, highlightthickness=0)
-        self.cv.pack(expand=True)  # In the middle of a full screen.
-        self.spacer = tk.PhotoImage(master=self.root, width=14, height=ROW)  # for the menus
-        self.scene = None
+        self.root.minsize(960, 600)
+        self.cv = Stage(self.root, width=1184, height=680)
+        self.cv.true = true_size(self.root)
+        self.cv.pack(fill="both", expand=True)
+        self.spacer = tk.PhotoImage(master=self.root, width=14, height=48)  # for the menus
+        self.close_from = 0.0  # Until then "Close" does nothing, see step_back().
+        self.keys, self.advice, self.scene, self.focus = names(), "", None, None
         self._paint(config.skin)
         self._bind()
         self.clear()
@@ -138,29 +146,35 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
             elif turn == self.turn and not (self.auto and self.auto_event(key, data)):
                 self.handle(key, data)
         self.show_draft()
+        self.update_view()
         self.timers["pump"] = self.root.after(70, self.pump)
 
     def handle(self, key, data):
         if key == "test_voice" and self.checking:
             if self.muted():
-                self.show("error", "Speakers muted", "Unmute the output and choose Play test again.")
+                self.show("error", "The speakers are muted", "Unmute them and choose Play test again.")
                 return
             self.levels, self.voice_start = audio.envelope(data), time.monotonic()
             self.show("playing", "Playing a test", f"{SCREEN_NAME} is ready.")
-            self.work("test_played", lambda: audio.play(data))
+            self.player = audio.Player()
+            self.player.add(data)
+            self.player.finish()
+            self.work("test_played", self.player.run)
         elif key == "test_played" and self.checking:
             advice = (
-                f"If you heard “{SCREEN_NAME} is ready”, hold the mic button and say “What is the capital of China?” "
-                "Otherwise check the output in Audio Settings."
+                f"If you heard “{SCREEN_NAME} is ready”, hold the button and say “What is the capital of China?” "
+                "Otherwise choose another output in the sound settings of your device."
             )
             self.show("idle", f"Did you hear {SCREEN_NAME}?", advice)
         elif key == "fail" and data in ("test_voice", "test_played"):
-            self.show("error", "Sound test failed", "Check your speaker output and the local voice files.")
+            self.show("error", "Sound test failed", "Choose another output in the sound settings of your device.")
         elif key == "pcm":
             if len(data) < 9600 or max(memoryview(data).cast("h"), default=0) < 140:
-                self.show("error", "I didn’t catch that.", "Hold a little longer, or check your input level.")
+                self.show(
+                    "error", "I didn’t catch that", "Hold the button until you have said everything.\nThen try again."
+                )
                 return
-            self.show("hearing", "Turning speech into text", "")
+            self.show("hearing", "Transcribing", "")
             self.work("heard", lambda: self.speech_engine.hear(data))
         elif key == "heard":
             self.heard(data)
@@ -169,6 +183,7 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
         elif key == "part":
             self.draft += data
         elif key in ("answer", "note") and not self.checking:
+            self.woken |= key == "answer"
             self.write(clean(data), finished=True)
             del self.turns[:-MOST_TURNS]
             if self.mode == "hermes":
@@ -198,36 +213,32 @@ class App(Layout, Menus, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rememb
             self.reply_ready()
         elif key == "fail" and data == "note":
             self.hush()
-            self.show("error", "The note was not saved", f"Check the vault folder: {self.vault_name()}")
+            self.show("error", "The note was not saved", f"Check the notes folder: {self.vault_name()}")
         elif key == "fail" and data in ("voiced", "played"):
             self.voice_failed()
         else:
             if key == "fail" and data == "answer":
                 self.hush()
                 self.turns[-1].answer = ""
-            advice = "Check the input and model files. Nothing was sent online."
-            self.show("error", "Let’s try that again.", advice)
+            advice = "Please try again. If it keeps happening, run ./install.sh,\nwhich checks every file."
+            self.show("error", "That did not work", advice)
 
     def heard(self, words):
         if not audio.valid_words(words):
-            advice = (
-                "Check the microphone level. Hold until the last word and try again. " "Nothing was sent to the model."
-            )
-            self.show("error", "No clear speech", advice)
+            advice = "Hold the button until the last word, a little closer to the microphone."
+            self.show("error", "I didn’t catch that", advice)
         elif len(words) > MAX_QUESTION:
-            self.show("error", "Try a shorter question", f"Please keep it under {MAX_QUESTION} characters.")
+            self.show("error", "That was too long", "Please ask a shorter question.")
         elif self.checking:
-            self.show("idle", "I heard", words)
+            self.show("idle", "It works. I heard you say:", words)
         else:
             self.words = words
             self.show("review", "You asked", words)
 
     def animate(self):
         delay = self.scene.tick(self.state, self.levels, self.voice_start, self.mic_level)
-        if self.auto:
-            self.auto_advice()
-        elif self.state == "recording":
-            self.advise(f"Recording  •  {max(0, MIC_SECONDS - int(time.monotonic() - self.started))} s left")
+        if self.state == "playing":
+            self.words_view.follow(self.spoken_part())
         self.timers["animate"] = self.root.after(delay, self.animate)
 
     def close(self):

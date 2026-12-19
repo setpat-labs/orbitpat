@@ -39,6 +39,14 @@ def mic_status():
         return None, "Check the default input in Audio Settings."
 
 
+def mic_trouble(message):
+    """What to show for a message of mic_status(): a title, and what to do."""
+    if message.startswith("Unmute"):
+        return "The microphone is muted", "Unmute it in the sound settings of your device.\nThen try again here."
+    advice = "Open the sound settings of your device and\nchoose a microphone. Then try again here."
+    return "I can’t find a microphone", advice
+
+
 def muted():
     try:
         return "yes" in _pactl("get-sink-mute", "@DEFAULT_SINK@", timeout=1)
