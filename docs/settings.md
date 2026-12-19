@@ -9,8 +9,8 @@ Requirements, installer options, settings and troubleshooting. The [user guide](
 - [The graphics chip](#the-graphics-chip)
 - [Hearing](#hearing)
 - [Notes](#notes)
-- [Wikipedia](#wikipedia)
 - [Map](#map)
+- [Wikipedia](#wikipedia)
 - [A separate test copy](#a-separate-test-copy)
 - [When something fails](#when-something-fails)
 - [Remove](#remove)
@@ -103,6 +103,10 @@ The guide shows how to [save notes](guide.md#notes) and what Orbit [remembers ab
 - `notes = false` keeps notes off. The switch in **Settings** under **Advanced** lasts until you close the window.
 - `remember = false` stops Orbit from keeping facts about you without being asked. So does **Remember facts about me** in **Settings**.
 
+## Map
+
+The map of the world is one file of 2.5 MB, installed by default. The guide shows [how to ask](guide.md#places). Use `--skip map-data` to leave it out, or delete `~/.local/share/orbitpat/map` later. Then Orbit answers without a map.
+
 ## Wikipedia
 
 The installer offers a small Wikipedia. Add a larger one yourself if you have the space. The installer shows the size and the free space first, and stops if there is not enough.
@@ -116,10 +120,6 @@ The installer offers a small Wikipedia. Add a larger one yourself if you have th
 The guide shows [how to ask](guide.md#wikipedia). Chat, sums and questions about you are not looked up. The introduction of the article that fits, sometimes two, goes along with the question, cut to a few sentences.
 
 Set `wikipedia = false` to switch it off, or use `--skip wiki-simple --skip libzim` to leave it out. With several files in `~/.local/share/orbitpat/wikipedia`, the largest is used. Any other Wikipedia `.zim` file from [Kiwix](https://library.kiwix.org) works there too. Kiwix removes old versions after a few months. If a download is no longer there, update Orbitpat or put a newer file in that folder.
-
-## Map
-
-The map of the world is one file of 2.5 MB, installed by default. The guide shows [how to ask](guide.md#places). Use `--skip map-data` to leave it out, or delete `~/.local/share/orbitpat/map` later. Then Orbit answers without a map.
 
 ## A separate test copy
 
