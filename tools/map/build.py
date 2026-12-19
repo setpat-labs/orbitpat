@@ -1,0 +1,379 @@
+"""Builds the map file of Orbitpat from Natural Earth and GeoNames. The same inputs give the same bytes.
+
+python3 -m tools.map.build <folder with the files of SOURCES> <file to write>
+
+The file is plain text, so that everybody can read and compare it. After the notes at the top comes one line of
+JSON with the shapes, and then one line for each name of a place. See README.md.
+"""
+
+import hashlib
+import json
+import re
+import struct
+import sys
+import zipfile
+from collections import defaultdict
+from pathlib import Path
+
+from orbitpat.places import fold
+
+NATURAL_EARTH = "https://naciscdn.org/naturalearth/50m"
+GEONAMES = "https://download.geonames.org/export/dump"
+SOURCES = {
+    "ne_50m_admin_0_countries.zip": (
+        f"{NATURAL_EARTH}/cultural",
+        "5fed433373581fa648920435f937d95f2d3c0200e067409c6478dcdf1b853139",
+    ),
+    "ne_50m_admin_0_breakaway_disputed_areas.zip": (
+        f"{NATURAL_EARTH}/cultural",
+        "916aa95a9ce65bb1d551cf5fe1f689d96032a3498b053487bbd4a805650f8f4d",
+    ),
+    "ne_50m_lakes.zip": (
+        f"{NATURAL_EARTH}/physical",
+        "f28d42c286d96b57a17aac2cbeb432f8c65532c20063495711fbc64e24666df3",
+    ),
+    "cities15000.zip": (GEONAMES, "86ba3b72f67ca54debfae3c7a097da5759c7c411de2d7ef78d7e7372f0651032"),
+    "admin1CodesASCII.txt": (GEONAMES, "f8f097f17c62ce2d751a235be3cae5ca5d099c5794d8eab3afb0385f08f05813"),
+}
+NOTES = """\
+# Map data for Orbitpat (https://github.com/setpat-labs/orbitpat), version 1.
+#
+# Names and positions of places: GeoNames, https://www.geonames.org, as of 2026-12-19,
+# licensed under CC BY 4.0, https://creativecommons.org/licenses/by/4.0/.
+# Changed by Orbitpat: fewer columns, some more English names, some names marked as doubtful, and no country for
+# places in disputed areas. Provided "as is", without warranty or any representation of accuracy.
+#
+# Shapes: made with Natural Earth, https://www.naturalearthdata.com, version 5.1.1, public domain.
+# Changed by Orbitpat: rounded to 0.01 degrees, and disputed areas cut out of the countries.
+"""
+# English names that GeoNames has only among hundreds of spellings, and its number for the place.
+ENGLISH = {
+    "New York": 5128581, "Washington DC": 4140963, "Washington D.C.": 4140963, "Cologne": 2886242, "Hanover": 2910831,
+    "Frankfurt": 2925533, "Seville": 2510911, "Ghent": 2797656, "Bruges": 2800931, "Mecca": 104515, "Medina": 109223,
+    "Kiev": 703448, "Odessa": 698740, "Kharkov": 706483, "Bombay": 1275339, "Calcutta": 1275004, "Madras": 1264527,
+    "Bangalore": 1277333, "Peking": 1816670, "Canton": 1809858, "Saigon": 1566083, "Rangoon": 1298824, "Fez": 2548885,
+    "Ulaanbaatar": 2028462, "Marrakech": 2542997, "Hull": 2645425, "Lucerne": 2659811, "Heraklion": 261745,
+    "Pompeii": 3170335, "Macao": 1821274,
+}  # fmt: skip
+# Other names of countries. "Congo" and "Korea" are missing on purpose: there are two of each.
+COUNTRIES = {
+    "US": "United States|USA|US|United States of America|the States", "GB": "United Kingdom|UK|Great Britain|Britain",
+    "CN": "China", "NL": "Netherlands|Holland", "CZ": "Czech Republic|Czechia", "CI": "Ivory Coast|Côte d'Ivoire",
+    "MM": "Myanmar|Burma", "SZ": "Eswatini|Swaziland", "TL": "East Timor|Timor-Leste", "CV": "Cape Verde|Cabo Verde",
+    "MK": "North Macedonia|Macedonia", "VA": "Vatican City|Vatican", "AE": "United Arab Emirates|UAE", "BS": "Bahamas",
+    "TR": "Turkey|Türkiye", "GM": "Gambia", "FO": "Faroe Islands|Faroes", "FK": "Falkland Islands|Falklands",
+    "MO": "Macau|Macao", "FM": "Micronesia", "IE": "Ireland|Republic of Ireland",
+}  # fmt: skip
+# Places of these codes lie outside the shapes that Natural Earth has for them.
+OTHERS = {
+    "RE": "Réunion", "GP": "Guadeloupe", "MQ": "Martinique", "YT": "Mayotte", "GF": "French Guiana", "GI": "Gibraltar",
+    "BQ": "the Caribbean Netherlands", "SJ": "Svalbard", "CX": "Christmas Island", "CC": "the Cocos Islands",
+}  # fmt: skip
+# What Natural Earth calls some of the disputed areas, and how people ask for them. The others are only drawn.
+AREAS = ("Crimea", "Abkhazia", "South Ossetia", "Transnistria", "Somaliland", "Golan Heights", "Aksai Chin")
+AREAS = dict(zip(AREAS, AREAS, strict=True)) | {
+    "W. Sahara": "Western Sahara", "N. Cyprus": "Northern Cyprus", "Kuril Is.": "Kuril Islands",
+    "Artsakh": "Nagorno-Karabakh",
+}  # fmt: skip
+ARTICLE = re.compile(
+    r"Islands?$|Lands$|Republic|^United|Territor|Netherlands|Philippines|Bahamas|Maldives|Grenadines|Isle|^Gambia"
+)
+NO_ARTICLE = {"Christmas Island", "Norfolk Island"}
+PARTS_OF_EARTH = {"Seven seas (open ocean)": "", "Antarctica": "", "Caribbean": "the Caribbean"}
+EDGE = 18000  # 180 degrees, in hundredths.
+PARTS = ("PPLX", "PPLQ", "PPLH", "PPLW")  # Parts of a town, and places that nobody lives in any more.
+
+
+# Reading
+
+
+def open_sources(folder):
+    for name, (address, expected) in SOURCES.items():
+        found = hashlib.sha256((folder / name).read_bytes()).hexdigest()
+        if found != expected:
+            raise SystemExit(f"{address}/{name} has changed.\n  expected {expected}\n  found    {found}")
+
+
+def rows(blob):
+    """The table of a shapefile (dBASE)."""
+    count, head, size = struct.unpack("<IHH", blob[4:12])
+    fields, i = [], 32
+    while blob[i] != 13:
+        fields.append((blob[i : i + 11].split(b"\0")[0].decode(), blob[i + 16]))
+        i += 32
+    for r in range(count):
+        at, row = head + r * size + 1, {}
+        for name, width in fields:
+            row[name] = blob[at : at + width].decode("utf-8").strip(" \0")
+            at += width
+        yield row
+
+
+def outlines(blob):
+    """The rings of every record, as whole hundredths of a degree (about 1 km), without repeating the first point."""
+    at = 100
+    while at < len(blob):
+        length = struct.unpack(">i", blob[at + 4 : at + 8])[0] * 2
+        body, at = blob[at + 8 : at + 8 + length], at + 8 + length
+        parts, points = struct.unpack("<ii", body[36:44])
+        starts = [*struct.unpack(f"<{parts}i", body[44 : 44 + 4 * parts]), points]
+        numbers = struct.unpack(f"<{2 * points}d", body[44 + 4 * parts : 44 + 4 * parts + 16 * points])
+        rings = []
+        for a, b in zip(starts, starts[1:], strict=False):
+            ring = [(round(numbers[2 * k] * 100), round(numbers[2 * k + 1] * 100)) for k in range(a, b)]
+            rings.append([p for i, p in enumerate(ring) if p != ring[i - 1]])
+        yield rings
+
+
+def shapefile(path):
+    with zipfile.ZipFile(path) as archive:
+        table, shapes = (archive.read(f"{path.stem}.{kind}") for kind in ("dbf", "shp"))
+    return list(zip(rows(table), outlines(shapes), strict=True))
+
+
+# Shapes. A shape is a set of edges, each a pair of points with the land on its right.
+
+
+def edges(rings):
+    found = {(ring[i - 1], ring[i]) for ring in rings for i in range(len(ring))}
+    return {(a, b) for a, b in found if (b, a) not in found}
+
+
+def inside(shape, x, y):
+    odd = False
+    for (x1, y1), (x2, y2) in shape:
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            odd = not odd
+    return odd
+
+
+def middle(edge):
+    (x1, y1), (x2, y2) = edge
+    return (x1 + x2) / 2, (y1 + y2) / 2
+
+
+def box(shape):
+    xs, ys = [x for (x, _), _ in shape], [y for (_, y), _ in shape]
+    return (min(xs), min(ys), max(xs), max(ys)) if shape else (0, 0, 0, 0)
+
+
+def split(shape, points):
+    """Puts points of another shape into the edges that they lie on. Rounding can move them by one step."""
+    result = set()
+    for a, b in shape:
+        (x1, y1), (x2, y2) = a, b
+        dx, dy = x2 - x1, y2 - y1
+        on = []
+        for x, y in points:
+            if min(x1, x2) - 1 <= x <= max(x1, x2) + 1 and min(y1, y2) - 1 <= y <= max(y1, y2) + 1:
+                along = (x - x1) * dx + (y - y1) * dy
+                if 0 < along < dx * dx + dy * dy and ((x - x1) * dy - (y - y1) * dx) ** 2 <= dx * dx + dy * dy:
+                    on.append((along, (x, y)))
+        way = [a, *(point for _, point in sorted(on)), b]
+        result |= {(p, q) for p, q in zip(way, way[1:], strict=False) if p != q}
+    return {(a, b) for a, b in result if (b, a) not in result}
+
+
+def meet(one, other):
+    """Both shapes, each with the points of the other one on its edges."""
+    a, b = box(one), box(other)
+    if a[0] > b[2] + 1 or b[0] > a[2] + 1 or a[1] > b[3] + 1 or b[1] > a[3] + 1:
+        return one, other
+    return split(one, {p for p, _ in other}), split(other, {p for p, _ in one})
+
+
+def minus(shape, area):
+    """A shape without an area. They use the same points, see meet(), so no edge ever crosses another."""
+    a, b = box(shape), box(area)
+    if a[0] > b[2] or b[0] > a[2] or a[1] > b[3] or b[1] > a[3]:
+        return shape
+    back = {(q, p) for p, q in area}
+
+    def within(edge):
+        x, y = middle(edge)
+        return b[0] <= x <= b[2] and b[1] <= y <= b[3] and inside(area, x, y)
+
+    left = {e for e in shape if e in back or e not in area and not within(e)}
+    cut = {(q, p) for p, q in area - shape if (q, p) not in shape and inside(shape, *middle((p, q)))}
+    return left | cut
+
+
+def loops(shape):
+    """The edges of a shape as closed rings."""
+    following = defaultdict(list)
+    for a, b in sorted(shape, reverse=True):
+        following[a].append(b)
+    for start in sorted(following):
+        while following[start]:
+            ring, at = [start], following[start].pop()
+            while at != start:
+                ring.append(at)
+                at = following[at].pop()
+            yield ring
+
+
+def arcs(shapes, countries):
+    """Cuts the rings where three shapes meet, so that every line is stored once. The first shapes are countries.
+
+    Returns the lines as [kind, x, y, dx, dy, ...] and the rings of each shape as numbers of lines. ~n is line n
+    backwards. The kinds: "c" coast, "b" border, "d" edge of a disputed area, "x" where the map itself ends.
+    """
+    owners, near = defaultdict(set), defaultdict(set)
+    for number, shape in enumerate(shapes):
+        for a, b in shape:
+            owners[min(a, b), max(a, b)].add(number)
+            near[a].add(b)
+            near[b].add(a)
+
+    def kind(a, b):
+        mine = owners[min(a, b), max(a, b)]
+        if abs(a[0]) == abs(b[0]) == EDGE or a[1] == b[1] == -EDGE // 2:
+            return "x"
+        return "c" if len(mine) == 1 else "d" if max(mine) >= countries else "b"
+
+    lines, numbers, result = [], {}, []
+    for shape in shapes:
+        mine = []
+        for ring in loops(shape):
+            kinds = [kind(ring[i - 1], ring[i]) for i in range(len(ring))]
+            size = len(ring)
+            cuts = [i for i in range(size) if len(near[ring[i]]) > 2 or kinds[i] != kinds[(i + 1) % size]]
+            cuts = cuts or [ring.index(min(ring))]
+            part = []
+            for a, b in zip(cuts, [*cuts[1:], cuts[0] + size], strict=True):
+                line = [ring[i % size] for i in range(a, b + 1)]
+                turned = line[::-1] < line
+                key = tuple(line[::-1] if turned else line)
+                if key not in numbers:
+                    numbers[key] = len(lines)
+                    steps = [v for p, q in zip(key, key[1:], strict=False) for v in (q[0] - p[0], q[1] - p[1])]
+                    lines.append([kinds[(a + 1) % size], *key[0], *steps])
+                part.append(~numbers[key] if turned else numbers[key])
+            mine.append(part)
+        result.append(mine)
+    return lines, result
+
+
+def build_shapes(folder):
+    """Countries without the disputed areas, and these as shapes of their own."""
+    disputed = []
+    for row, rings in shapefile(folder / "ne_50m_admin_0_breakaway_disputed_areas.zip"):
+        disputed.append([AREAS.get(row["BRK_NAME"], ""), edges(rings)])
+    lands = [(row, edges(rings)) for row, rings in shapefile(folder / "ne_50m_admin_0_countries.zip")]
+    for area in disputed:
+        for i, (row, shape) in enumerate(lands):
+            shape, area[1] = meet(shape, area[1])
+            lands[i] = row, shape
+    countries = []
+    for row, shape in lands:
+        for _, area in disputed:
+            shape = minus(shape, area)
+        if not shape:
+            continue  # All of it is disputed.
+        code = row["ISO_A2_EH"]
+        known = COUNTRIES.get(code, row["NAME_EN"]).split("|") if row["TYPE"] != "Dependency" else [row["NAME_EN"]]
+        countries.append((code, known, PARTS_OF_EARTH.get(row["SUBREGION"], row["SUBREGION"]), shape))
+    countries.sort(key=lambda c: (c[0], -len(c[3]), c[1]))
+    lines, rings = arcs([*(c[3] for c in countries), *(shape for _, shape in disputed)], len(countries))
+    lakes = [
+        [v for point in ring for v in point]
+        for row, outline in shapefile(folder / "ne_50m_lakes.zip")
+        if int(float(row["scalerank"])) <= 1
+        for ring in outline[:1]
+    ]
+    data = {
+        "lines": lines,
+        "countries": [[code, names, part, rings[i]] for i, (code, names, part, _) in enumerate(countries)],
+        "areas": [[name, rings[len(countries) + i]] for i, (name, _) in enumerate(disputed)],
+        "lakes": lakes,
+        "others": OTHERS,
+    }
+    return data, [(c[0], c[3]) for c in countries], disputed
+
+
+# Places
+
+
+def far(shape, x, y):
+    """The square of the distance to the outline."""
+    best = float("inf")
+    for (x1, y1), (x2, y2) in shape:
+        dx, dy = x2 - x1, y2 - y1
+        t = max(0, min(1, ((x - x1) * dx + (y - y1) * dy) / ((dx * dx + dy * dy) or 1)))
+        best = min(best, (x1 + t * dx - x) ** 2 + (y1 + t * dy - y) ** 2)
+    return best
+
+
+def is_disputed(x, y, areas, countries):
+    """Whether a place lies in a disputed area. A port may lie in the water of a rough map: the nearest land counts."""
+    for left, bottom, right, top, shape in areas:
+        if left - 30 < x < right + 30 and bottom - 30 < y < top + 30:
+            if inside(shape, x, y):
+                return True
+            others = [s for a, b, c, d, s in countries if a - 30 < x < c + 30 and b - 30 < y < d + 30]
+            if not any(inside(s, x, y) for s in others):
+                if far(shape, x, y) < min([900, *(far(s, x, y) for s in others)]):
+                    return True
+    return False
+
+
+def build_places(folder, countries, disputed, doubtful):
+    regions, famous = {}, defaultdict(set)
+    for line in (folder / "admin1CodesASCII.txt").read_text("utf-8").splitlines():
+        code, name, *_ = line.split("\t")
+        regions[code] = name
+    with zipfile.ZipFile(folder / "cities15000.zip") as archive:
+        table = [line.split("\t") for line in archive.read("cities15000.txt").decode().splitlines()]
+    table = [f for f in table if f[7] not in PARTS or int(f[14]) >= 100000 and f[7] == "PPLX"]
+    towns, largest = defaultdict(int), {}
+    for f in table:
+        towns[f[8]] += 1
+    for code, name in regions.items():
+        if towns[code[:2]] >= 20:  # The parishes of small islands are not famous.
+            famous[fold(name)].add(code)
+    english = defaultdict(list)
+    for name, number in ENGLISH.items():
+        english[str(number)].append(name)
+    areas = [(*box(shape), shape) for _, shape in disputed]
+    lands = [(*box(shape), shape) for _, shape in countries]
+    found, spellings = [], defaultdict(int)
+    for f in table:
+        number, name, ascii_name, others = f[:4]
+        lat, lon, code, region, people = float(f[4]), float(f[5]), f[8], f"{f[8]}.{f[10]}", int(f[14])
+        # Nicosia lies on the edge of one. A capital belongs to its country.
+        nowhere = f[7] != "PPLC" and is_disputed(lon * 100, lat * 100, areas, lands)
+        keys = {fold(name): name, fold(ascii_name): name} | {fold(known): known for known in english[number]}
+        for key, shown in keys.items():
+            largest[key] = max(largest.get(key, (0, "")), (people, region))
+            place = ["", ""] if nowhere else [code, regions.get(region, "")]
+            found.append([key, shown, *place, f"{lat:.4f}", f"{lon:.4f}", people, "c" if f[7] == "PPLC" else ""])
+        for other in {fold(other) for other in others.split(",") if other.isascii()} - set(keys):
+            spellings[other] = max(spellings[other], people)
+    known = {fold(name) for name in ENGLISH}
+    for place in found:
+        people, region = largest[place[0]]
+        # The name of a region elsewhere, or of a town ten times as large, is not a question about this place.
+        elsewhere = famous[place[0]] and region not in famous[place[0]] and people < 250000
+        shadowed = spellings[place[0]] >= 10 * people and place[0] not in known
+        place[-1] += "!" if elsewhere or shadowed else "?" * (place[0] in doubtful)
+    return sorted(found, key=lambda place: (place[0], -place[6], place))
+
+
+def build(folder, doubtful):
+    shapes, countries, disputed = build_shapes(folder)
+    for country in shapes["countries"]:
+        name = country[1][0]
+        country[1] = ["the " if ARTICLE.search(name) and name not in NO_ARTICLE else "", *country[1]]
+    places = build_places(folder, countries, disputed, doubtful)
+    lines = [json.dumps(shapes, ensure_ascii=False, separators=(",", ":"))]
+    return NOTES + "\n".join([*lines, *("\t".join(map(str, place)) for place in places), "end"]) + "\n"
+
+
+if __name__ == "__main__":
+    source, target = map(Path, sys.argv[1:3])
+    open_sources(source)
+    words = (Path(__file__).parent / "doubtful.txt").read_text("utf-8")
+    words = {fold(word) for word in re.sub(r"#.*", "", words).split(",")}
+    target.write_text(build(source, words), "utf-8", newline="\n")
+    blob = target.read_bytes()
+    print(f"{target.name}: {len(blob)} bytes, sha256 {hashlib.sha256(blob).hexdigest()}")

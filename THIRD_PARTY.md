@@ -2,7 +2,7 @@
 
 This repository contains none of these files. `install.sh` downloads them from their publishers, at fixed versions, after you agree to each licence. Addresses and checksums are in [components.toml](components.toml).
 
-**Cleared** means a person checked the licence for this use. Decisions were recorded in a licence report dated 2026-12-16, except for the offline Wikipedia and llama.cpp for Vulkan, which a maintainer cleared on 2026-12-17, and Parakeet, which Ben cleared on 2026-12-18. That is a careful reading, not legal advice. The `cleared` value in `components.toml` is what the installer shows.
+**Cleared** means a person checked the licence for this use. Decisions were recorded in a licence report dated 2026-12-16, except for the offline Wikipedia and llama.cpp for Vulkan, which a maintainer cleared on 2026-12-17, Parakeet, which Ben cleared on 2026-12-18, and the map, which a maintainer cleared on 2026-12-19. That is a careful reading, not legal advice. The `cleared` value in `components.toml` is what the installer shows.
 
 ## Programs
 
@@ -70,6 +70,16 @@ Changes: the Piper project trained a speech model on these recordings. Neither g
 
 - **libzim** is a separate download, like espeak-ng. Orbitpat loads it only in a sandboxed process that looks up articles. The licence text is in its folder. The package also contains the C++ libzim and [Xapian](https://xapian.org) (both GPL-2.0-or-later), [ICU](https://icu.unicode.org) (Unicode licence), [Zstandard](https://github.com/facebook/zstd) (BSD) and [liblzma](https://tukaani.org/xz/) 5.2 (public domain). Its source is at [python-libzim 4.1.0](https://github.com/openzim/python-libzim/tree/v4.1.0) and [libzim](https://github.com/openzim/libzim).
 - **The ZIM files** are made and hosted by [Kiwix](https://kiwix.org). Orbitpat does not change them. It takes a few sentences from an article for the model to read, and names the article and the licence with them.
+
+## Map
+
+| Component | Used for | Version | Licence | Credit | Status |
+|---|---|---|---|---|---|
+| [GeoNames](https://www.geonames.org) `map-data` | Names and positions of towns | 2026-12-19 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | GeoNames | Cleared, credit required |
+| [Natural Earth](https://www.naturalearthdata.com) `map-data` | Outlines of countries and lakes | 5.1.1 | [Public domain](https://www.naturalearthdata.com/about/terms-of-use/) | Made with Natural Earth | Cleared |
+
+- **Changed by Orbitpat:** both are in one file, which [tools/map](tools/map) builds and this project hosts, because GeoNames replaces its files every day. It has fewer columns, rounded outlines, some more English names, and no country for places in disputed areas. The notes at its top say so too. GeoNames gives its data "as is", without any warranty.
+- **Borders** show who controls the land today, not who has a right to it. That is how Natural Earth draws them. The areas that it lists as disputed belong to no country here.
 
 ## From your system
 
