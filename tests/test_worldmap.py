@@ -236,7 +236,10 @@ class MapWindowTest(unittest.TestCase):
         self.assertEqual(self.texts("sign"), ["Oversea", "Farpoint", "1,200 km, straight line"])
 
     def test_several_places_with_one_name(self):
+        self.app.wiki.find = lambda *_: [context.Snippet("Wikipedia", "Twinport, Westland", "The smaller one.")]
         self.ask("Where is Twinport?")
+        self.assertNotIn("Wikipedia", self.asked[0], "an article is about one of them, and maybe not the largest")
+        self.assertIn("There is also a smaller Twinport in Westland, region South.", self.asked[0])
         self.assertEqual(self.texts("sign"), ["Twinport, Eastland", "Twinport, Westland"])
         self.assertEqual(self.texts("number"), ["1", "2"])
 

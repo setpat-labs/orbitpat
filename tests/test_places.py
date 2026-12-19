@@ -93,8 +93,8 @@ FOUND = {
     "Where is Simferopol?": "Simferopol is in a disputed area.",
     "Where is Crimea?": "Crimea is a disputed area.",
     "Where is Gibraltar?": "Gibraltar is on the map.",
-    "Where is Paris?": "There are several places called Paris. The largest is in France, region Île-de-France. "
-    "Another one is in the United States, region Texas.",
+    "Where is Paris?": "Paris is in France, region Île-de-France. "
+    "There is also a smaller Paris in the United States, region Texas.",
 }
 
 

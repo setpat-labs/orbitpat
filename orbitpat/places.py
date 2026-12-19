@@ -212,7 +212,8 @@ class Atlas:
         found = self.find(words)
         if found and found.answer:
             return [OnTheMap(BOTH, "", found.answer, found)]
-        others = more(words)
+        # An article is about one of several places with one name, and often not about the largest.
+        others = more(words) if not found or len(found.places) == 1 else []
         # With Wikipedia there is only room for the credit that the licence asks for.
         return [*others, OnTheMap(GEONAMES if others else BOTH, "", found.facts, found)] if found else others
 
@@ -243,10 +244,8 @@ class Atlas:
             return " ".join(facts)
         if len(places) == 1:
             return f"{first.name} is {first.where}." if first.country != first.name else f"{first.name} is on the map."
-        return (
-            f"There are several places called {first.name}. The largest is {first.where}. "
-            f"Another one is {places[1].where}."
-        )
+        # Not "the largest is in Australia": a small model makes it the largest city there.
+        return f"{first.name} is {first.where}. There is also a smaller {first.name} {places[1].where}."
 
     def _namesake(self, country):
         """The country that has a region with this country's name, such as Georgia in the United States."""
