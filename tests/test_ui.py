@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import APP_NAME, SCREEN_NAME, audio, config, context, processes, ui
+from orbitpat import APP_NAME, SCREEN_NAME, audio, config, context, processes, scene, ui
 from orbitpat.config import Config
 from orbitpat.notes import facts
 from orbitpat.skins import SKINS
@@ -28,7 +28,7 @@ TURNS = (
     ("balanced", "Describe a sunset."),
     ("fast", "What is seven plus five?"),
 )
-TAB_OF = {"fast": "Quick", "balanced": "Everyday", "deep": "Deep"}
+NAME_OF = {"fast": "Quick", "balanced": "Everyday", "deep": "Deep"}
 
 
 @unittest.skipUnless(os.environ.get("DISPLAY"), "needs a display, use tests/run.sh")
@@ -37,6 +37,8 @@ class WindowTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.data = Path(folder.name)
+        self.broken = []  # Tk only prints what goes wrong in its callbacks.
+        self.addCleanup(lambda: self.assertEqual(self.broken, []))
         self.addCleanup(self.forget_window)
         self.open(Config(data_dir=self.data, vault=self.data / "vault"))
 
@@ -49,6 +51,7 @@ class WindowTest(unittest.TestCase):
         app = self.app = ui.App(config)
         self.windows = [*getattr(self, "windows", []), app]
         self.addCleanup(self.close_windows)
+        app.root.report_callback_exception = lambda kind, error, trace: self.broken.append(repr(error))
         app.muted = lambda: False
         app.mic_status = lambda: ("microphone", "")
         app.speech = False
@@ -68,7 +71,12 @@ class WindowTest(unittest.TestCase):
         app.root.geometry("1184x680+0+0")
         app.root.focus_force()
         app.refresh()
-        app.root.update()
+        self.settle()
+
+    def settle(self):
+        """Waits until the window has its size, and everything is drawn for it."""
+        app = self.app
+        self.wait_for(lambda: app.size == (app.cv.winfo_width(), app.cv.winfo_height()) != (1, 1), "the size")
 
     def wait_for(self, condition, what, seconds=20):
         """Runs the window until the condition holds. The deadline is only a safety net."""
@@ -79,22 +87,42 @@ class WindowTest(unittest.TestCase):
             self.app.root.update()
             time.sleep(0.005)
 
-    def text(self, name):
-        return self.app.cv.itemcget(getattr(self.app, name), "text")
+    def run_for(self, seconds):
+        end = time.monotonic() + seconds
+        self.wait_for(lambda: time.monotonic() >= end, "a pause")
+
+    def line(self):
+        """The line at the bottom."""
+        return self.app.cv.itemcget(self.app.topline, "text")
+
+    def pill(self):
+        """What the screen says about the microphone."""
+        (text,) = [item for item in self.app.cv.find_withtag("mic") if self.app.cv.type(item) == "text"]
+        return self.app.cv.itemcget(text, "text")
+
+    def seen(self):
+        """All words on the main screen, the buttons and hints included."""
+        app, words = self.app, []
+        app.update_view()
+        for cv in (app.cv, app.words_view.view):
+            words += [cv.itemcget(item, "text") for item in cv.find_all() if cv.type(item) == "text"]
+        return " ".join(" ".join(words).split())
 
     def credit(self):
         """The sources below the last answer on screen."""
         view = self.app.chat.view
         last = view.find_withtag("!fade")[-1]
-        return view.itemcget(last, "text") if "found" in view.gettags(last) else ""
+        credit = view.itemcget(last, "text") if "found" in view.gettags(last) else ""
+        if not self.app.reading:
+            self.assertEqual("Looked at: " in self.seen(), bool(credit), "also on the main screen")
+        return credit
 
     def review(self, words):
         self.app.words = words
         self.app.show("review", "You asked", words)
         self.app.root.update()
-        self.assertLess(
-            self.app.cv.bbox(self.app.badge)[2], self.app.route_button.frame[0], "it must not reach the menu"
-        )
+        if not self.app.reading:  # The earlier chat covers the main screen.
+            self.assertIn(words[:20], self.seen())
 
     def ask(self, words):
         self.review(words)
@@ -116,12 +144,12 @@ class WindowTest(unittest.TestCase):
         app = self.app
         for i, (tier, words) in enumerate(TURNS):
             self.review(words)
-            self.assertIn(TAB_OF[tier], self.text("badge"), words)
             app.ask()
             app.set_policy("deep")
             self.assertEqual(app.policy, "auto", "the model cannot change while Hermes is busy")
             self.wait_for(lambda: app.state == "done", "the reply")
             self.assertEqual(app.last_tier, tier)
+            self.assertEqual(app.turns[-1].speaker, f"Hermes  •  {NAME_OF[tier]}")
             history = self.asked[-1][1]
             self.assertEqual((len(history), len(app.history)), (2 * i, 2 * i + 2))
             if i:
@@ -157,12 +185,11 @@ class WindowTest(unittest.TestCase):
         app = self.app
         texts = ["My dog is called Biscuit.", "Synthetic turn 1", "Where shall we walk?", "Synthetic turn 2"]
         self.assertEqual([text for text in self.shown() if "•" not in text], texts)
-        self.assertEqual((app.state, app.cv.itemcget(app.left.title, "text")), ("idle", "Hold to talk"))
+        self.assertEqual((app.state, app.left.text), ("idle", "Hold to talk"))
         self.ask("What were we talking about yesterday?")
         sent = [message["content"] for message in self.asked[-1][1]]
         self.assertEqual(sent[:4], texts)
         self.assertIn("I remember", sent[-1])
-        self.assertEqual(self.text("badge"), "Remembers your chat until you clear it")
 
     def test_clear_chat_also_clears_the_saved_one(self):
         self.ask("My dog is called Biscuit.")
@@ -171,7 +198,7 @@ class WindowTest(unittest.TestCase):
         self.choose("Clear chat")
         self.assertFalse(saved.exists())
         self.reopen()
-        self.assertEqual((self.shown(), self.app.history), (["Where shall we go?"], ()))
+        self.assertEqual((self.shown(), self.app.history), ([], ()))
         self.ask("Hello")
         self.assertEqual(self.asked[-1][1], [])
         with mock.patch.object(Path, "unlink", side_effect=PermissionError):
@@ -182,7 +209,7 @@ class WindowTest(unittest.TestCase):
         app = self.app
         self.ask("My dog is called Biscuit.")
         app.set_mode("quick")
-        self.assertEqual(self.shown(), ["Where shall we go?"])
+        self.assertEqual(self.shown(), [])
         self.ask("How many moons does Mars have?")
         self.assertNotIn("moons", (self.data / "conversation.json").read_text(), "ask once keeps no memory")
         app.set_mode("hermes")
@@ -193,7 +220,7 @@ class WindowTest(unittest.TestCase):
     def test_a_full_disk_is_mentioned(self):
         with mock.patch("orbitpat.transcript.os.replace", side_effect=OSError("disk full")):
             self.ask("Hello")
-        self.assertIn("could not be saved", self.text("topline"))
+        self.assertIn("could not be saved", self.line())
         self.assertEqual(self.app.state, "done")
 
     def test_older_exchanges_are_summed_up_when_nothing_happens(self):
@@ -259,13 +286,13 @@ class WindowTest(unittest.TestCase):
         app = self.app
         app.speech_engine.hear = lambda pcm: pcm
         app.hermes_sample = lambda index: f"Sample number {index}"
-        for index, following in ((0, "Next sample"), (1, "Hold to reply")):
+        for index, following in ((0, "Next example"), (1, "Hold to reply")):
             app.sample_start()
             self.wait_for(lambda: app.state == "review", "the sample")
             self.assertEqual(app.words, f"Sample number {index}")
             app.ask()
             self.wait_for(lambda: app.state == "done", "the reply")
-            self.assertEqual(app.cv.itemcget(app.left.title, "text"), following)
+            self.assertEqual(app.left.text, following)
 
     def test_missing_model_falls_back_to_everyday(self):
         (self.data / "models").mkdir()
@@ -280,36 +307,32 @@ class WindowTest(unittest.TestCase):
         self.assertTrue(app.response.startswith("quick 0.0 How many moons does Mars have? Reply briefly"))
         self.assertFalse(app.history or self.asked)
 
-    def test_model_menu_only_shows_in_hermes(self):
-        app = self.app
-
-        def menu_state():
-            return app.cv.itemcget(app.route_button.box, "state")
-
-        app.set_mode("quick")
-        self.assertEqual(menu_state(), "hidden")
-        app.set_mode("hermes")
-        self.assertEqual(menu_state(), "normal")
-        app.audio_check()
-        self.assertEqual(menu_state(), "hidden")
-        app.audio_check()
-        self.assertEqual(menu_state(), "normal")
-
-    def test_model_button_uses_the_tab_names(self):
-        app = self.app
-        for choice, name in (("fast", "Quick"), ("balanced", "Everyday"), ("deep", "Deep"), ("auto", "Auto")):
-            app.set_policy(choice)
-            self.assertEqual(app.cv.itemcget(app.route_button.title, "text"), f"Model: {name} ▾")
-            title, box = app.cv.bbox(app.route_button.title), app.cv.bbox(app.route_button.box)
-            self.assertTrue(box[0] < title[0] and title[2] < box[2], "the name must fit on the button")
-
     def test_audio_check_never_reaches_a_model(self):
         app = self.app
         app.audio_check()
+        sounds = fake_paplay(self, self.data)
+        app.handle("test_voice", clip(bytes(8820)))
+        self.assertEqual((app.state, app.view[0]), ("playing", "Playing a test"))
+        self.wait_for(lambda: app.state == "idle", "the end of the test sentence")
+        self.assertEqual(sounds(), [bytes(8820)])
         app.handle("heard", "What is the capital of China?")
-        self.assertEqual((app.view[0], app.words), ("I heard", ""))
+        self.assertEqual((app.view[0], app.words), ("It works. I heard you say:", ""))
         app.audio_check()
         self.assertFalse(self.asked or app.history)
+
+    def test_leaving_the_audio_check_stops_its_sound(self):
+        app = self.app
+        fake_paplay(self, self.data)
+        (self.data / "paplay").write_text("#!/bin/sh\ncat >/dev/null\nexec sleep 60\n")
+        app.audio_check()
+        app.handle("test_voice", clip(bytes(8820)))
+        playing = lambda: [child for child in processes.children if child.args[0] == "paplay"]  # noqa: E731
+        self.wait_for(playing, "the sound")
+        (sound,) = playing()
+        self.press("Escape")
+        self.assertIsNotNone(sound.wait(1), "silent before the microphone can open")
+        self.run_for(0.1)
+        self.assertEqual((app.checking, app.state), (False, "idle"), "and nothing has failed")
 
     def test_hands_free_turn_and_spoken_stop(self):
         app = self.app
@@ -352,43 +375,47 @@ class WindowTest(unittest.TestCase):
         app.refresh()
 
     def button(self):
-        return self.app.cv.itemcget(self.app.left.title, "text")
+        return self.app.left.text
 
     def press(self, key="Return"):
         self.app.root.event_generate(f"<{key}>")
         self.app.root.event_generate(f"<KeyRelease-{key}>")
-        self.wait_for(lambda: not self.app.held, "the end of the key press")  # Sooner, it counts as a held key.
+        # Sooner, it counts as a held key.
+        self.wait_for(lambda: not (self.app.held or self.app.back_held), "the end of the key press")
 
-    def listening(self, note="I’m listening."):
+    def listening(self, note="I’m listening"):
         """Waits until the microphone is open, and checks that the screen says so."""
         app = self.app
-        self.wait_for(lambda: app.state == "recording" and app.view[0].startswith(note), f"listening: {note}")
-        self.assertEqual((app.auto, self.text("hint"), self.button()), (True, "Mic live", "Stop conversation"))
+        self.wait_for(lambda: app.state == "recording" and app.view[0] == note, f"listening: {note}")
+        self.assertEqual((app.auto, self.pill(), self.button()), (True, "Mic live", "Stop"))
+        self.assertIn(note, self.seen())
         self.assertIsNone(app.mic.poll(), "the recorder runs")
 
     def mic_is_off(self, title):
         """The conversation has ended: the screen says so, and neither the recorder nor anything else still runs."""
         app = self.app
-        self.assertEqual((app.auto, app.state, app.view[0]), (False, "idle", title))
-        self.assertEqual((self.text("hint"), self.button()), ("Mic idle", "Start conversation"))
-        self.assertIn("mic is off", app.view[1].lower() + " the mic is off" * (title == "Check the microphone"))
+        calm = title.startswith("Conversation")
+        self.assertEqual((app.auto, app.state, app.view[0]), (False, "idle" if calm else "error", title))
+        self.assertEqual(self.button(), "Go on talking" if calm else "Try again")
+        self.assertIn(title, self.seen())
         self.wait_for(lambda: not [p for p in processes.children if p.poll() is None], "the end of every program")
         self.assertIsNotNone(app.mic.poll())
+        self.wait_for(lambda: self.pill() == "Mic off", "the sign for the microphone")
 
     def test_one_press_starts_a_conversation_that_goes_on_by_itself(self):
         app = self.app
         self.converse("What is the capital of China?", "How do I stop a nosebleed?", "And of France?", "Okay, stop.")
-        self.assertEqual((self.button(), self.text("hint")), ("Start conversation", "Mic idle"))
+        self.assertEqual((self.button(), self.pill()), ("Start talking", "Mic off"))
         self.press()
         self.wait_for(lambda: not app.auto and len(self.asked) == 3, "the end of the conversation")
         self.assertEqual([words for words, _, _ in self.asked][1], "How do I stop a nosebleed?")
         self.assertEqual(len(app.history), 6, "every turn was sent without a confirm step, and remembered")
         self.assertEqual(sorted(self.sounds()), [f"Synthetic turn {i}".encode() for i in (1, 2, 3)])
-        self.mic_is_off("Conversation ended")
+        self.mic_is_off("Conversation over")
         self.press()
         self.listening()
         self.press("space")
-        self.mic_is_off("Conversation ended")
+        self.mic_is_off("Conversation over")
 
     def test_escape_ends_the_conversation_before_it_closes_the_window(self):
         app, closed = self.app, []
@@ -399,9 +426,56 @@ class WindowTest(unittest.TestCase):
         self.listening()
         self.press("Escape")
         self.assertFalse(closed)
-        self.mic_is_off("Conversation ended")
+        self.mic_is_off("Conversation over")
+        self.press("Escape")
+        self.assertFalse(closed, "a second press that comes at once was meant for the conversation")
+        self.wait_for(lambda: time.monotonic() > app.close_from, "a moment")
         self.press("Escape")
         self.assertTrue(closed)
+
+    def test_closing_never_comes_as_a_surprise(self):
+        app, closed = self.app, []
+        app.close, close = lambda: closed.append(app.state), app.close
+        self.addCleanup(setattr, app, "close", close)
+
+        def hold(seconds):
+            """B, held down. Every repeat comes as a quick pair of "up" and "down"."""
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                app.root.event_generate("<Escape>")
+                self.run_for(0.02)
+                app.root.event_generate("<KeyRelease-Escape>")
+            self.wait_for(lambda: not app.back_held, "the end of the key press")
+
+        self.ask("What is Mars?")
+        app.read()
+        hold(1.5)
+        self.assertEqual((app.reading, closed), (False, []), "one step for one press")
+        app.auto = True
+        app.show("recording", "", "")
+        hold(1.5)
+        self.assertEqual((app.auto, closed), (False, []))
+        app.auto = True
+        app.show("recording", "", "")
+        self.run_for(0.1)
+        app.stop_auto("The microphone changed", "", "error")  # Just when somebody wants to stop it.
+        self.press("Escape")
+        self.assertEqual(closed, [])
+        self.review("What is Mars?")
+        for _ in range(3):
+            left, top, right, bottom = app.cv.bbox("hint3")
+            app.cv.event_generate("<Motion>", x=(left + right) // 2, y=(top + bottom) // 2)
+            app.cv.event_generate("<ButtonPress-1>", x=(left + right) // 2, y=(top + bottom) // 2)
+            self.run_for(0.1)
+        self.assertEqual((app.state, closed), ("idle", []), "a double click on the hint")
+        app.open_menu()
+        self.run_for(0.1)
+        app.menu.unpost()
+        self.press("Escape")
+        self.assertEqual(closed, [], "B has only just closed the menu")
+        self.run_for(1.1)
+        self.press("Escape")
+        self.assertEqual(closed, ["idle"])
 
     def test_a_conversation_goes_on_after_silence_and_after_turns_that_come_to_nothing(self):
         app, checks = self.app, []
@@ -420,9 +494,9 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.asked, [], "nothing was sent")
         with mock.patch.object(ui.hands_free, "TURN_SECONDS", 0):
             self.mic("noise")
-            self.wait_for(lambda: app.note.startswith("That was longer than 0 seconds"), "the too long turn")
+            self.wait_for(lambda: app.note and "0 seconds" in app.note[1], "the too long turn")
             self.mic("silence")
-            self.listening("That was longer than 0 seconds")
+            self.listening("That was too long")
             self.mic("speech")
         self.wait_for(lambda: self.asked and app.state == "recording", "the answer")
         self.listening()
@@ -440,14 +514,13 @@ class WindowTest(unittest.TestCase):
 
         app.hermes_reply = reply
         self.press()
-        self.listening("That answer failed. Try again.")
+        self.listening("That answer failed")
         self.wait_for(lambda: app.history, "the answer")
         self.wait_for(lambda: app.failures == 2, "two more failures")
         self.assertTrue(app.auto, "the good answer in between counts")
         self.wait_for(lambda: not app.auto, "the third failure in a row")
         self.assertEqual((answers, len(app.history)), ([], 2))
-        self.mic_is_off("Conversation ended")
-        self.assertIn("Three tries in a row failed", app.view[1])
+        self.mic_is_off("That failed three times")
 
     def test_the_microphone_is_really_off_when_a_conversation_must_end(self):
         app = self.app
@@ -461,10 +534,10 @@ class WindowTest(unittest.TestCase):
 
         ends = (
             (app.on_blur, "Conversation paused"),
-            (new_device, "Check audio"),
-            (no_device, "Check audio"),
-            (lambda: self.mic("gone"), "Check audio"),
-            (lambda: self.mic("stalled"), "Check the microphone"),
+            (new_device, "The microphone changed"),
+            (no_device, "The microphone changed"),
+            (lambda: self.mic("gone"), "The microphone stopped"),
+            (lambda: self.mic("stalled"), "I hear nothing at all"),
         )
         for i, (trouble, title) in enumerate(ends):
             quick = mock.patch.multiple(ui.hands_free, CHECK_SECONDS=0.01, STALLED=0.4, SLOW_START=30)
@@ -478,7 +551,7 @@ class WindowTest(unittest.TestCase):
                 self.mic_is_off(title)
         no_device()
         self.press()
-        self.mic_is_off("Check the microphone")
+        self.mic_is_off("I can’t find a microphone")
         app.mic_status = lambda: ("microphone", "")
         self.mic("silence")
         self.press()
@@ -494,16 +567,15 @@ class WindowTest(unittest.TestCase):
         with mock.patch.multiple(ui.hands_free, STALLED=0.3, SLOW_START=5):
             self.mic("late")
             before, start = [], app.start_capture
-            app.start_capture = lambda *given: before.append(self.text("hint")) or start(*given)
+            app.start_capture = lambda *given: before.append(self.pill()) or start(*given)
             self.press()
             self.wait_for(lambda: app.mic and app.mic.poll() is None and app.listener.is_alive(), "the recorder")
             self.assertEqual(before, ["Mic off"], "no recorder runs while the detector starts")
-            self.assertEqual(self.text("hint"), "Mic starting", "as soon as the recorder runs")
+            self.assertEqual(self.pill(), "Mic starting", "as soon as the recorder runs")
             time.sleep(0.4)
-            waiting = (app.state, app.view[0], self.text("status"), self.text("hint"), self.button())
-            expected = ("hearing", "Getting ready", "Preparing mic", "Mic starting", "Stop conversation")
-            self.assertEqual(waiting, expected, "not live before the first sample")
-            self.assertNotIn("I’m listening.", self.shown())
+            waiting = (app.state, app.view[0], self.pill(), self.button())
+            self.assertEqual(waiting, ("hearing", "Getting ready", "Mic starting", "Stop"), "not live before it is")
+            self.assertIn("Speak when you see “I’m listening”", self.seen())
             self.listening()
             time.sleep(1.6)
             self.listening()
@@ -513,9 +585,9 @@ class WindowTest(unittest.TestCase):
             states, show = [], app.show
             app.show = lambda state, *view: states.append(state) or show(state, *view)
             self.press()
-            self.wait_for(lambda: not app.auto and app.state == "idle", "the end, when none ever comes")
-            self.assertEqual(states, ["hearing", "idle"], "it never said that it was listening")
-            self.mic_is_off("Check the microphone")
+            self.wait_for(lambda: not app.auto and app.state == "error", "the end, when none ever comes")
+            self.assertEqual(states, ["hearing", "error"], "it never said that it was listening")
+            self.mic_is_off("I hear nothing at all")
 
     def test_done_answers_a_question_from_hermes_and_ends_it_otherwise(self):
         app, answers = self.app, iter(("The eggs are in. Are you done?", "Then stir it.", "Never reached."))
@@ -524,7 +596,7 @@ class WindowTest(unittest.TestCase):
         self.press()
         self.wait_for(lambda: not app.auto, "the end")
         self.assertEqual(self.asked, ["How do I make a cake?", "Done."], "the first one was an answer")
-        self.mic_is_off("Conversation ended")
+        self.mic_is_off("Conversation over")
 
     def test_a_note_request_stays_on_screen_when_the_conversation_ends_while_it_is_saved(self):
         app, gate, saved = self.app, threading.Event(), []
@@ -613,7 +685,7 @@ class WindowTest(unittest.TestCase):
         expected = ["I have a cat", "I like tea", "I have a dog called Rex", "My sister lives in Paris"]
         self.assertEqual(list(map(facts.bare, lines)), expected, "what other turns said stays, and what was there")
         self.assertEqual(lines[0], "2026-12-01: I have a cat")
-        self.assertEqual(self.text("memory_line"), "Remembered: My sister lives in Paris")
+        self.assertIn("I’ll remember: “My sister lives in Paris”", self.seen())
 
     def learn_paris(self):
         """A fact from a turn that was heard right."""
@@ -729,7 +801,7 @@ class WindowTest(unittest.TestCase):
         self.assertEqual([(turn.words, turn.answer) for turn in app.turns], [("How do I make copy?", "Use a copier.")])
         self.assertEqual(app.transcript.turns, app.turns, "the screen and the saved conversation agree")
         self.assertIn("How do I make copy?", (self.data / "conversation.json").read_text())
-        self.mic_is_off("Conversation ended")
+        self.mic_is_off("Conversation over")
 
     def test_noise_that_is_heard_as_bye_or_thank_you_changes_nothing(self):
         app = self.app
@@ -739,8 +811,8 @@ class WindowTest(unittest.TestCase):
         self.press()
         self.wait_for(lambda: not app.auto, "the real goodbye")
         self.assertEqual(self.asked, [], "nothing went to Hermes")
-        self.assertEqual([note[0][:19] for note in notes[1:]], ["I didn’t catch that"] * 2, "it went on listening")
-        self.mic_is_off("Conversation ended")
+        self.assertEqual([note[0][0] for note in notes[1:]], ["I didn’t catch that"] * 2, "it went on listening")
+        self.mic_is_off("Conversation over")
 
     def test_a_voice_that_fails_while_orbit_speaks_counts_once(self):
         app, heard = self.app, []
@@ -776,7 +848,7 @@ class WindowTest(unittest.TestCase):
         self.press("Escape")
         self.assertEqual([turn.words for turn in app.turns], ["My dog is called Biscuit."], "as it is remembered")
         self.assertNotIn("Bei", self.shown())
-        self.mic_is_off("Conversation ended")
+        self.mic_is_off("Conversation over")
 
     def test_muted_speakers_end_a_conversation_but_keep_the_answer(self):
         app = self.app
@@ -791,8 +863,10 @@ class WindowTest(unittest.TestCase):
         app.hermes_reply = reply
         self.press()
         self.wait_for(lambda: not app.auto, "the end")
-        self.assertEqual((app.view[0], app.history[-1]["content"]), ("Speakers muted", "Beijing. It is in the north."))
-        self.assertEqual((self.sounds(), self.shown()[-3]), ([], "Beijing. It is in the north."))
+        self.assertEqual(
+            (app.view[0], app.history[-1]["content"]), ("The speakers are muted", "Beijing. It is in the north.")
+        )
+        self.assertEqual((self.sounds(), self.shown()[-1]), ([], "Beijing. It is in the north."))
         self.assertIsNone(model.poll(), "the model stays loaded")
 
     def test_the_menu_says_which_recogniser_hears(self):
@@ -820,7 +894,7 @@ class WindowTest(unittest.TestCase):
         app.toggle_auto()
         self.assertFalse(app.auto)
         app.set_mode("hermes")
-        self.assertEqual(self.button(), "Start conversation")
+        self.assertEqual(self.button(), "Start talking")
         self.choose("Text only", "voice_menu")
         self.assertEqual(self.button(), "Hold to talk", "a conversation is spoken")
         self.choose("Joe", "voice_menu")
@@ -837,24 +911,15 @@ class WindowTest(unittest.TestCase):
         self.wait_for(lambda: app.state == "review", "the words to check")
         self.assertFalse(app.auto)
         self.choose("Push to talk")
-        self.assertEqual((self.button(), file.read_text()), ("Ask Hermes", "push_to_talk = false\n"))
+        self.assertEqual((self.button(), file.read_text()), ("Ask Orbit", "push_to_talk = false\n"))
 
-    def test_creative_is_optional_and_tabs_fit(self):
-        self.assertNotIn("creative", self.app.tabs)
-        self.check_layout()
+    def test_creative_is_optional(self):
+        self.assertNotIn("creative", self.app.slots)
         self.app.root.withdraw()
         self.open(Config(data_dir=self.data, models={"creative": "mine.gguf"}))
-        self.assertIn("creative", self.app.tabs)
-        self.check_layout()
-        self.app.set_mode("creative")
+        self.choose("Creative", "once_menu")
         self.ask("Tell me a story.")
         self.assertTrue(self.app.response.startswith("creative 0.6"))
-
-    def check_layout(self):
-        box = self.app.cv.bbox
-        for tab in self.app.tabs.values():
-            self.assertLess(box(tab.box)[2], self.app.menu_button.frame[0])
-            self.assertLessEqual(box(tab.title)[2], box(tab.box)[2])
 
     def test_log_has_steps_and_errors_but_no_words(self):
         app, path = self.app, self.data / "log"
@@ -897,8 +962,7 @@ class WindowTest(unittest.TestCase):
         app, saved = self.app, []
         app.notes.save = lambda text: saved.append(text) or "2026-12-17"
         self.review("Remember that my locker is 42")
-        self.assertIn("Your notes", self.text("badge"))
-        self.assertEqual(app.cv.itemcget(app.left.title, "text"), "Save note")
+        self.assertEqual(app.left.text, "Save note")
         app.ask()
         self.wait_for(lambda: app.state == "done", "the saved note")
         self.assertEqual((saved, self.asked), (["my locker is 42"], []))
@@ -913,7 +977,7 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(app.view[0], "The note was not saved")
         self.converse("Remember that my locker is 44")
         self.press()
-        self.listening("The note was not saved. Try again.")
+        self.listening("The note was not saved")
         app.stop_auto()
         app.toggle_notes()
         self.ask("Remember that my locker is 45")
@@ -937,14 +1001,46 @@ class WindowTest(unittest.TestCase):
         self.learn("My name is Ana. What is the capital of China?")
         self.wait_for(lambda: app.remembered, "the fact")
         self.assertEqual(self.picked, [["My name is Ana"]], "the question and the answer are not looked at")
-        self.assertEqual(self.text("memory_line"), "Remembered: My name is Ana")
-        self.assertIn(app.undo_button, self.walk())
+        self.assertIn("I’ll remember: “My name is Ana”", self.seen())
+        self.assertIn("undo_button", self.walk())
         app.set_focus(app.undo_button)
         app.root.event_generate("<Return>")
         self.wait_for(lambda: self.dropped, "the removal")
         self.assertEqual(self.dropped, ["2026-12-17: My name is Ana"])
-        self.assertEqual((self.text("memory_line"), app.undo_button.visible), ("", False))
+        self.assertFalse("I’ll remember" in self.seen() or app.undo_button.visible)
         self.assertIs(app.focus, app.left)
+
+    def test_a_fact_is_offered_with_undo_after_a_problem_too(self):
+        app, dog, cat = self.app, "2026-12-17: I have a dog", "2026-12-18: I have a cat"
+        app.notes.unlearn = undone = mock.Mock()
+
+        def problem():
+            app.auto = True
+            app.show("recording", "", "")
+            app.stop_auto("I can’t find a microphone", "Choose a microphone.", "error")
+
+        problem()
+        app.learned(None, [], [dog])
+        for words in ("I can’t find a microphone", "I’ll remember: “I have a dog”", "Undo"):
+            self.assertIn(words, self.seen())
+        self.assertEqual((self.button(), app.undo_button.visible), ("Hold to talk", True))
+        app.show("recording", "", "")  # Try again.
+        app.show("idle", "Conversation over", "")
+        self.assertIn("“I have a dog”", self.seen(), "still there")
+        self.assertTrue(app.undo_button.visible)
+        app.show("recording", "", "")
+        self.assertEqual(app.remembered, [], "it has been on screen by itself, and the user has gone on")
+        problem()
+        app.learned(None, [], [dog])
+        app.auto = True
+        app.show("recording", "", "")
+        app.learned(None, [], [cat])  # During a conversation there is no room for it.
+        app.show("recording", "", "")
+        app.stop_auto()
+        self.assertIn("“I have a dog • I have a cat”", self.seen())
+        app.undo()
+        self.wait_for(lambda: undone.called, "Undo")
+        undone.assert_called_once_with([dog, cat])
 
     def test_remembering_never_gets_in_the_way(self):
         app = self.app
@@ -963,7 +1059,7 @@ class WindowTest(unittest.TestCase):
             app.show("recording", "", "")
             self.wait_for(lambda: stopped, "the stop")
             self.assertEqual(stopped, [True])
-            self.assertEqual(self.text("memory_line"), "")
+            self.assertNotIn("I’ll remember", self.seen())
             self.wait_for(lambda: not app.stop_learning, "the end")
             self.assertEqual(app.remembered, ["2026-12-17: I live in Ghent"], "what was found is kept")
             self.assertEqual(app.waiting, ["I have a dog"], "the rest gets another chance")
@@ -986,7 +1082,7 @@ class WindowTest(unittest.TestCase):
                 call_off()
                 self.wait_for(lambda: not app.stop_learning, "the end")
             self.assertEqual((written, app.waiting, app.remembered), ([], [], []), call_off.__name__)
-            self.assertEqual(self.text("memory_line"), "")
+            self.assertNotIn("I’ll remember", self.seen())
             app.learns = True
 
     def test_forget_that_works_before_learning_has_finished(self):
@@ -1050,7 +1146,7 @@ class WindowTest(unittest.TestCase):
         app.notes.facts = lambda: list(lines)
         app.notes.unlearn = lambda gone: [lines.remove(line) for line in gone]
         self.review("What do you know about me?")
-        self.assertEqual(app.cv.itemcget(app.left.title, "text"), "Tell me")
+        self.assertEqual(app.left.text, "Tell me")
         for words, answer in (
             ("What do you know about me?", "You told me: your name is Ana; you like tea; you ski."),
             ("Forget that I like tea.", "I forgot that you like tea."),
@@ -1083,15 +1179,15 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(len(lines), 2)
         self.assertIn("peanuts", lines[0])
 
-    def test_notes_are_in_the_model_menu(self):
+    def test_notes_are_in_the_advanced_menu(self):
         app = self.app
         for on in (True, False):
-            app.choose_policy()
+            app.open_menu()
             menu = app.policy_menu
             last = menu.index("end")
             self.assertEqual(bool(menu.entrycget(last - 1, "accelerator")), on)
             self.assertIn("vault", menu.entrycget(last, "label"))
-            menu.unpost()
+            app.menu.unpost()
             menu.invoke(last - 1)
             self.assertEqual(app.notes.on, not on)
 
@@ -1216,7 +1312,7 @@ class WindowTest(unittest.TestCase):
         go_on()
         self.wait_for(lambda: app.state == "done", "the text")
         self.assertEqual(app.response, "One. Two.")
-        self.assertIn("Speech unavailable", self.text("topline"))
+        self.assertIn("My voice did not work", self.line())
 
     def test_a_stuck_player_does_not_lock_the_window(self):
         app = self.app
@@ -1226,7 +1322,7 @@ class WindowTest(unittest.TestCase):
             app.player.process.send_signal(signal.SIGSTOP)
             go_on()
             self.wait_for(lambda: app.state == "done", "the end of the wait")
-        self.assertFalse(app.left.disabled or app.menu_button.disabled)
+        self.assertTrue(app.left.visible and app.menu_button.visible)
         self.assertEqual(app.response, "One. Two.")
 
     def test_after_a_stop_no_more_sentences_are_prepared(self):
@@ -1257,6 +1353,8 @@ class WindowTest(unittest.TestCase):
         app, view = self.app, self.app.chat.view
         for i in range(8):
             self.ask(f"Question {i}: " + "why is the sky blue " * 8)
+        app.read()
+        app.root.update()
         go_on = self.stream("One. T", "wo.")
         self.wait_for(lambda: app.writing and app.response, "the first words")
         self.assertEqual(view.yview()[1], 1, "it follows the text")
@@ -1294,23 +1392,23 @@ class WindowTest(unittest.TestCase):
         self.ask("Hello there")
         self.assertNotIn("Wikipedia", app.turns[-1].found)
 
-    def test_long_credits_fit_in_every_skin(self):
-        app = self.app
-        wikipedia = "Wikipedia (CC BY-SA 4.0)"
+    def test_long_credits_fit(self):
+        app, wikipedia = self.app, "Wikipedia (CC BY-SA 4.0)"
         long = "A very long title that goes on and on {} " * 3
         app.sources[:] = [
             lambda words: [context.Snippet("Note", long.format(*"abc"), "x"), context.Snippet("Note", "B" * 60, "x")],
             lambda words: [context.Snippet(wikipedia, long.format(*"def"), "x")],
         ]
         self.ask("What is a long title?")
-        for skin in SKINS:
-            with self.subTest(skin):
-                app.select_skin(skin)
-                self.assertIn(wikipedia, self.credit())
-                view = app.chat.view
-                app.root.update()
-                self.assertLessEqual(view.bbox("found")[2], view.winfo_width())
-                self.assertLessEqual(view.bbox("found")[3], view.canvasy(view.winfo_height()), "it must be in sight")
+        self.assertIn(f"Looked at: {wikipedia} “A very long", self.seen(), "the licence is not cut off")
+        left, _, right, _ = app.cv.box("found")
+        self.assertTrue(100 < left and right < 1180)
+        app.read()
+        app.root.update()
+        view = app.chat.view
+        self.assertEqual(self.credit().count("A very long"), 2, "the earlier chat has all of them")
+        self.assertLessEqual(view.bbox("found")[2], view.winfo_width())
+        self.assertLessEqual(view.bbox("found")[3], view.canvasy(view.winfo_height()), "it must be in sight")
 
     def test_a_failed_search_does_not_stop_the_answer(self):
         def broken(words):
@@ -1321,41 +1419,55 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.asked[-1][0], "What is Mars?")
 
     def shown(self):
-        """The words of the conversation, from top to bottom."""
+        """The words of the earlier chat, from top to bottom."""
         view = self.app.chat.view
         return [view.itemcget(item, "text") for item in view.find_all() if view.type(item) == "text"]
 
-    def test_the_conversation_has_its_own_panel(self):
+    def test_the_earlier_chat_has_its_own_panel(self):
         app, view = self.app, self.app.chat.view
-        self.assertEqual(self.shown(), ["Where shall we go?"])
-        self.assertNotEqual(view.cget("bg"), app.cv.cget("bg"))
+        self.assertNotIn("Earlier chat", self.seen())
+        app.read()
+        self.assertFalse(app.reading, "there is nothing to read yet")
         self.ask("What is the capital of China?")
         self.ask("And of Japan?")
         texts = ["What is the capital of China?", "Synthetic turn 1", "And of Japan?", "Synthetic turn 2"]
         self.assertEqual([text for text in self.shown() if "•" not in text], texts)
+        self.assertNotIn("China", self.seen(), "the main screen only has the last exchange")
         question, answer = (view.bbox(item) for item in view.find_all()[1:4:2])
         self.assertGreater(question[0], answer[0] + 100, "your words stand on the right")
+        app.root.event_generate("<Up>")
+        app.root.update()
+        self.assertTrue(view.winfo_ismapped())
+        self.assertNotIn("Japan", self.seen(), "nothing peeps out behind the panel")
+        self.assertEqual(app.cv.itemcget(app.topline, "state"), "hidden")
+        self.press("Escape")
+        app.root.update()
+        self.assertIn("Japan", self.seen())
+        self.assertFalse(view.winfo_ismapped() or app.reading, "B only closes the panel")
+        app.read()
+        app.left.action()
+        self.assertFalse(app.reading, "talking closes it")
+        self.wait_for(lambda: app.state == "error", "the end of that")
+        app.read()
         app.reset_chat()
-        self.assertEqual((self.shown(), app.turns), (["Where shall we go?"], []))
+        self.assertEqual((self.shown(), app.turns, app.reading), ([], [], False))
 
     def test_ask_once_shows_one_question_at_a_time(self):
         self.app.set_mode("quick")
         self.ask("How many moons does Mars have?")
         self.app.action()
-        self.assertEqual(self.shown(), ["Where shall we go?"])
+        self.assertEqual(self.shown(), [])
 
-    def test_the_talk_button_stays_visible_in_a_long_conversation(self):
+    def test_the_earlier_chat_scrolls(self):
         app, view = self.app, self.app.chat.view
-        self.assertFalse(app.chat.scrolls())
         for i in range(12):
             self.ask(f"Question {i}: " + "why is the sky blue " * 8)
+        app.root.event_generate("<Prior>")
         app.root.update()
-        left, top, right, bottom = app.cv.bbox(app.left.box)
-        self.assertTrue(app.left.visible and not app.left.disabled)
-        self.assertTrue(0 < left < right < app.cv.winfo_width() and bottom < app.cv.winfo_height())
-        self.assertLess(view.winfo_y() + view.winfo_height(), top, "messages must not cover the button")
-        self.assertEqual(app.cv.itemcget(app.chat.bar, "state"), "normal")
+        self.assertTrue(app.reading, "the page keys open it too")
         self.assertEqual(view.yview()[1], 1, "the last answer is in sight")
+        self.assertEqual(app.cv.itemcget(app.chat.bar, "state"), "normal")
+        self.assertLess(app.chat.frame[3], app.left.frame[1], "it must not cover the button")
         app.root.event_generate("<Prior>")
         place = view.yview()
         self.assertLess(place[1], 1)
@@ -1370,6 +1482,8 @@ class WindowTest(unittest.TestCase):
     def test_the_conversation_fades_out_at_the_top(self):
         app = self.app
         self.ask("Hello there")
+        app.read()
+        app.root.update()
         self.assertFalse(app.chat.view.find_withtag("fade"), "everything is in sight")
         for i in range(12):
             self.ask(f"Question {i}: " + "why is the sky blue " * 8)
@@ -1382,7 +1496,7 @@ class WindowTest(unittest.TestCase):
                 for _ in range(2):
                     self.assertEqual(view.find_all()[-1:], view.find_withtag("fade"), "above the words")
                     left, top, right, bottom = view.bbox("fade")
-                    self.assertEqual((left, top, right), (0, view.canvasy(0), app.chat.w))
+                    self.assertEqual((left, top, right), (0, view.canvasy(0), round(app.chat.w * view.k)))
                     self.assertLess(bottom - top, 48)
                     for row in (0, bottom - top - 1):
                         self.assertEqual(view.tk.call(view.itemcget("fade", "image"), "get", 5, row), colour)
@@ -1395,34 +1509,230 @@ class WindowTest(unittest.TestCase):
                 self.assertFalse(view.find_withtag("fade"), "nothing is above")
 
     def walk(self):
-        """Every button that the arrow keys lead to from the talk button."""
-        app, ways = self.app, ("Left", "Right", "Up", "Down")
-        app.set_focus(app.left)
-        found, todo = {app.left}, [app.left]
+        """Every place that the D-pad leads to from the main button, by its name."""
+        app, found, todo = self.app, {"left"}, [("left", ())]
+        names = ("left", "right", "undo_button", "menu_button", "chat")
         while todo:
-            start = todo.pop()
-            for way in ways:
-                app.set_focus(start)
-                app.root.event_generate(f"<{way}>")
-                if app.focus not in found:
-                    found.add(app.focus)
-                    todo.append(app.focus)
+            start, path = todo.pop()
+            for way in ("Left", "Right", "Up", "Down"):
+                app.stop_reading()
+                for step in (*path, way):
+                    app.root.event_generate(f"<{step}>")
+                (here,) = [name for name in names if getattr(app, name) is app.focus]
+                self.assertEqual(app.reading, here == "chat")
+                self.assertTrue(here == "chat" or app.focus.visible)
+                if here not in found:
+                    found.add(here)
+                    todo.append((here, (*path, way)))
+        app.stop_reading()
         return found
 
-    def test_arrow_keys_reach_every_button(self):
+    def test_the_dpad_reaches_everything_on_every_screen(self):
         app = self.app
-        self.assertEqual(self.walk(), set(app.stops()))
+        self.assertEqual(self.walk(), {"left", "menu_button"})
+        self.review("What is Mars?")
+        self.assertEqual(self.walk(), {"left", "right", "menu_button"})
+        app.wav = b"sound"
+        self.ask("What is Mars?")
+        app.wav = b"sound"
+        app._offer(["2026-12-17: My name is Ana"])
+        everything = {"left", "right", "undo_button", "menu_button", "chat"}
+        self.assertEqual(self.walk(), everything)
+        for i in range(9):
+            self.ask(f"Question {i}: " + "why is the sky blue " * 8)
+        self.assertEqual(self.walk(), {"left", "undo_button", "menu_button", "chat"})
+        app.show("error", "That did not work", "Try again.")
+        self.assertEqual(self.walk(), {"left", "undo_button", "menu_button", "chat"})
         app.audio_check()
-        self.assertIn(app.back_button, self.walk())
-        app.audio_check()
-        for i in range(6):
-            self.ask(f"Question {i}")
-        self.assertIn(app.chat, app.stops())
-        app.set_focus(app.chat)
+        self.assertEqual(self.walk(), {"left", "right"})
+        self.press("Escape")
+        self.assertFalse(app.checking, "B leads back")
+        app.auto = True
+        app.show("recording", "", "")
+        self.assertEqual(self.walk(), {"left", "chat"}, "no settings during a conversation")
+        app.auto = False
+
+    def test_the_screen_says_what_each_key_does(self):
+        app = self.app
+        self.assertIn("Hold Enter and talk", self.seen())
+        self.assertIn("Settings Close Esc", self.seen())
+        self.ask("What is Mars?")
+        self.assertIn("Earlier chat Close Esc", self.seen())
         app.root.event_generate("<Up>")
-        self.assertIs(app.focus, app.chat, "it scrolls first")
-        app.chat.scroll(-5000)
-        self.assertEqual(self.walk(), set(app.stops()))
+        self.assertIn("Scroll Back Settings Back Esc", self.seen())
+        app.root.event_generate("<Right>")
+        self.assertIs(app.focus, app.menu_button)
+        self.assertIn("Enter Settings", self.seen(), "the badge is where the focus is")
+        self.review("What is Mars?")
+        self.assertIn("Discard Esc", self.seen())
+        self.press("Escape")
+        self.assertEqual((app.state, app.words), ("idle", ""))
+        for folder, name, key in (("a", "Jupiter", "A"), ("b", "Galileo", "A"), ("c", "Some laptop", "Enter")):
+            file = self.data / folder / "sys/class/dmi/id/product_name"
+            file.parent.mkdir(parents=True)
+            file.write_text(name + "\n")
+            self.assertEqual(ui.keys.names(self.data / folder)["A"], key)
+        (self.data / "c/dev/input").mkdir(parents=True)
+        (self.data / "c/dev/input/js0").touch()
+        self.assertEqual(ui.keys.names(self.data / "c"), {"A": "A", "B": "B"}, "a gamepad")
+
+    def test_the_hints_can_be_pressed(self):
+        app = self.app
+        self.ask("What is Mars?")
+        for tag, reading in (("hint0", True), ("hint3", False)):
+            left, top, right, bottom = app.cv.bbox(tag)
+            app.cv.event_generate("<Motion>", x=(left + right) // 2, y=(top + bottom) // 2)
+            app.root.update()
+            app.cv.event_generate("<ButtonPress-1>", x=(left + right) // 2, y=(top + bottom) // 2)
+            self.assertEqual(app.reading, reading, tag)
+
+    def test_the_sign_for_the_microphone_follows_the_recorder(self):
+        app = self.app
+        self.converse()
+        app.push_to_talk = True
+        app.speech_engine.get_ready = lambda: None
+        self.mic("late")
+        app.left.action()
+        self.assertEqual((app.state, self.pill()), ("recording", "Mic starting"))
+        self.assertIn("Speak when you see", self.seen())
+        self.wait_for(lambda: self.pill() == "Mic live", "the first sample")
+        self.assertIn("I’m listening", self.seen())
+        with mock.patch.object(app, "handle"):  # The screen hears nothing of it.
+            app.mic.kill()
+            self.wait_for(lambda: self.pill() == "Mic off", "the sign")
+            self.assertEqual(app.state, "recording")
+        for state in ("idle", "hearing", "review", "thinking", "talking", "playing", "done", "error", "recording"):
+            app.show(state, "", "")
+            self.assertEqual(self.pill(), "Mic off", state)
+        app.mic = app.mic_open = processes.start(["sleep", "60"], stdin=sp.PIPE, stdout=sp.PIPE)
+        self.addCleanup(app.mic.kill)
+        for state in ("idle", "thinking", "playing", "done", "error"):
+            app.show(state, "", "")
+            self.assertEqual(self.pill(), "Mic live", state)
+
+    def test_a_slow_first_answer_is_explained(self):
+        app, gate = self.app, threading.Event()
+        self.addCleanup(gate.set)
+        app.hermes_reply = lambda words, history, tier, on_part=None: gate.wait(20) and "Red."
+        self.review("What is Mars?")
+        app.ask()
+        self.assertIn("Let me think…", self.seen())
+        app.hermes.loading = True
+        self.assertIn("My first answer can take about 20 seconds.", self.seen())
+        app.woken = True
+        self.assertIn("I have to load a model again. That can take about 20 seconds.", self.seen())
+        app.hermes.loading = False
+        self.assertNotIn("seconds", self.seen())
+        gate.set()
+        self.wait_for(lambda: app.state == "done", "the answer")
+
+    def test_a_long_answer_scrolls_with_the_voice(self):
+        app = self.app
+        app.select_skin("contrast")  # With larger text, and a source below it.
+        app.sources[:] = [lambda words: [context.Snippet("Note", "Sky", "x")]]
+        words = app.words_view
+        self.ask("What is Mars?")
+        self.assertFalse(words.scrolls())
+        app.hermes_reply = lambda *_, **__: "The sky is blue because of the air. " * 14
+        self.ask("Why is the sky blue?")
+        view = words.view
+        self.assertTrue(words.scrolls() and words.more())
+        self.assertEqual(view.canvasy(0), 0, "it begins at the start")
+        self.assertEqual(round(words.room / words._high(28) % 1, 3), 0, "no line is cut in half")
+        self.assertIn("More", self.seen())
+        app.root.event_generate("<Down>")
+        self.assertGreater(view.canvasy(0), 0)
+        self.ask("Why is the sky blue?")
+        self.assertEqual(view.canvasy(0), 0)
+        app.said, app.clips, app.levels = ["a"] * 4, [b"", b""], [0] * 30
+        app.response, app.voice_start = "a" * 4, time.monotonic() - 60
+        self.assertEqual(app.spoken_part(), 0.5, "two of four sentences")
+        words.follow(0.5)
+        middle = view.canvasy(0)
+        words.follow(1)
+        self.assertTrue(0 < middle < view.canvasy(0))
+        self.assertFalse(words.more())
+        self.assertNotIn("More", self.seen())
+
+    def test_who_scrolls_is_not_pulled_back_by_the_voice(self):
+        app, long = self.app, "The sky is blue because of the air. " * 14
+        app.select_skin("contrast")
+        app.sources[:] = [lambda words: [context.Snippet("Note", "Sky", "x")]]
+        app.hermes_reply = lambda *_, **__: long
+        self.ask("Why is the sky blue?")
+        view = app.words_view.view
+
+        def speaks():
+            app.said, app.clips, app.levels = [long], [b""], [0] * 9000
+            app.response, app.voice_start = long, time.monotonic()
+            app.show("playing", "", long)
+            self.run_for(0.2)
+
+        speaks()
+        self.assertEqual(view.canvasy(0), 0)
+        app.root.event_generate("<Down>")
+        place = view.canvasy(0)
+        self.assertGreater(place, 0)
+        self.run_for(0.3)
+        self.assertEqual(view.canvasy(0), place, "it stays while Orbit speaks")
+        app.read()
+        app.stop_reading()
+        self.run_for(0.2)
+        self.assertEqual(view.canvasy(0), place, "also after a look at the earlier chat")
+        self.ask("And at night?")
+        self.assertEqual(view.canvasy(0), 0, "the next answer begins at its start")
+        speaks()
+        app.voice_start -= 290
+        self.run_for(0.2)
+        self.assertGreater(view.canvasy(0), 0, "and is followed again")
+
+    def test_a_warning_stays_readable(self):
+        app = self.app
+        app.speech = True
+        for skin in ("orbit", "contrast"):
+            app.select_skin(skin)
+            app.hermes_reply = lambda *_, **__: "The sky is blue because of the air. " * 14
+            app.speech = False
+            self.ask("Why is the sky blue?")
+            app.speech, app.wav, app.was_muted = True, b"sound", True
+            app._offer(["2026-12-17: My name is Ana"])
+            size = app.cv.font(22)[1]
+            for warning in (ui.layout.MUTED, ui.layout.NOT_SAVED):
+                app.advise(warning)
+                app.root.update()
+                self.assertEqual(self.line(), warning)
+                self.assertEqual(app.cv.itemcget(app.topline, "state"), "normal")
+                self.assertEqual(app.cv.itemcget(app.topline, "font").split()[-2], str(size), "in its full size")
+                left, _, right, _ = app.cv.bbox(app.topline)
+                for tag in ("hint0", "hint1", "hint2", "hint3"):
+                    box = app.cv.bbox(tag)
+                    self.assertTrue(not box or box[2] <= left or right <= box[0], f"{warning} and {tag}")
+                self.assertIn("Close Esc", self.seen())
+            app.read()
+            self.assertEqual(app.cv.itemcget(app.topline, "state"), "normal")
+            app.stop_reading()
+            app.clear()
+
+    def test_the_window_can_have_any_size(self):
+        app = self.app
+        self.ask("What is Mars?")
+        app.read()
+        for width, height in ((1280, 800), (1184, 680), (960, 600)):
+            app.root.geometry(f"{width}x{height}")
+            self.wait_for(lambda: app.size == (width, height), "the new size")  # noqa: B023
+            self.assertTrue(app.reading and app.focus is app.chat)
+            left, top, right, bottom = app.cv.bbox(app.left.tag)
+            self.assertTrue(0 < left < right < width and 0 < top < bottom < height)
+        self.assertAlmostEqual((left + right) / 2, width / 2, delta=3, msg="in the middle")
+
+    def test_text_has_the_size_it_asks_for(self):
+        """Some desktops, a Steam Deck's too, can draw text larger than Tk asks for."""
+        app = self.app
+        self.assertAlmostEqual(app.cv.true, 1, delta=0.01)
+        with mock.patch("orbitpat.scene.Font.metrics", return_value=1362 * 1.34):
+            self.assertAlmostEqual(scene.true_size(app.root), 1 / 1.34)
+        with mock.patch("orbitpat.scene.Font.actual", return_value="Other Sans"):
+            self.assertEqual(scene.true_size(app.root), 1, "nothing is known about other fonts")
 
     def test_enter_holds_the_talk_button(self):
         app, calls = self.app, []
@@ -1464,14 +1774,24 @@ class WindowTest(unittest.TestCase):
 
     def test_the_menu_has_everything_else(self):
         app = self.app
-        self.choose("Check audio")
+        self.choose("Test sound")
         self.assertTrue(app.checking)
-        self.assertEqual(self.choose("Clear chat"), "disabled")
-        app.back_button.action()
+        app.way_back()[1]()
         self.assertFalse(app.checking)
+        app.sample_start = lambda: setattr(app, "example", True)
+        self.choose("Hear an example")
+        self.assertTrue(app.example)
         self.ask("What is the capital of China?")
         self.choose("Clear chat")
         self.assertFalse(app.turns or app.history)
+        self.choose("Model: Deep", "policy_menu")
+        self.assertEqual(app.policy, "deep")
+        self.choose("Quick", "once_menu")
+        self.assertEqual(app.mode, "quick")
+        self.assertIn("ask one question", self.seen())
+        self.assertEqual(self.choose("Model: Auto", "policy_menu"), "disabled", "only a conversation has a choice")
+        self.choose("Off", "once_menu")
+        self.assertEqual(app.mode, "hermes")
         self.choose("Joe", "voice_menu")
         self.assertTrue(app.speech)
         self.choose("Text only", "voice_menu")
@@ -1483,6 +1803,10 @@ class WindowTest(unittest.TestCase):
         self.assertTrue(app.filled)
 
     def test_buttons_are_large_enough_to_touch(self):
-        for button in self.app.cv.buttons:
+        app = self.app
+        app.wav = b"sound"
+        self.ask("What is Mars?")
+        app._offer(["2026-12-17: My name is Ana"])
+        for button in app.cv.buttons:
             left, top, right, bottom = button.frame
-            self.assertGreaterEqual(min(right - left, bottom - top), 44, self.app.cv.itemcget(button.title, "text"))
+            self.assertGreaterEqual(min(right - left, bottom - top) * app.cv.k, 44, button.text)

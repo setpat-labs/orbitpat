@@ -7,14 +7,26 @@ import select
 import subprocess as sp
 import time
 
-from .. import SCREEN_NAME, audio, processes
+from .. import audio, processes
 from .common import MAX_QUESTION, TURN_SECONDS
 
 GAP_MS = 650  # Between the end of an answer and the next listening, so that Orbit does not hear itself.
 BEFORE = 25600  # Bytes kept from before the first word: 0.8 s.
 CHECK_SECONDS = 3  # How often the microphone is looked at while Orbit listens.
 MOST_FAILURES = 3  # In a row. Then the conversation ends, so that it cannot go round in circles.
-LISTENING = "I’m listening."
+PAUSED = "The microphone is off. I still know what\nwe talked about, so you can go on any time."
+
+SHORTER = "Please say it in fewer words. I’m listening."
+SILENT = (
+    "I hear nothing at all",
+    "Check that the microphone is switched on.\nIt is off here now. Then try again.",
+    "error",
+)
+BROKEN = (
+    "The microphone stopped",
+    "It is off now. Try again, or choose\nTest sound and microphone in Settings.",
+    "error",
+)
 
 STALLED = 4  # Seconds without a single sample. A recorder writes them for silence too.
 SLOW_START = 20  # The same before the first sample. A Bluetooth headset can take a while to open.
@@ -96,23 +108,6 @@ class HandsFree:
         """Whether the main button starts a conversation. Without a voice there is only push to talk."""
         return self.mode == "hermes" and self.speech and not self.push_to_talk and not self.checking
 
-    def show_auto(self):
-        starting = self.state == "hearing" and self.mic is not None and self.mic.poll() is None
-        self.text(self.hint, "Mic live" if self.state == "recording" else "Mic starting" if starting else "Mic off")
-        if self.state == "hearing" and self.view[0] == "Getting ready":
-            self.text(self.status, "Preparing mic")
-        self.auto_advice()
-        self.dock("Stop conversation")
-
-    def auto_advice(self):
-        """The line above the button. Called for every frame, so it only draws what has changed."""
-        advice = "Listening again in a moment…" if self.state == "done" else "Say “Stop” to end the conversation"
-        if self.state == "recording" and self.spoke:
-            left = max(0, TURN_SECONDS - int(time.monotonic() - self.spoke))
-            advice = f"Pause to send  •  {left} s left"
-        if advice != self.advice:
-            self.advise(advice)
-
     def toggle_auto(self):
         if self.auto:
             self.stop_auto()
@@ -120,12 +115,15 @@ class HandsFree:
         if self.checking or self.mode != "hermes" or self.state not in ("idle", "error", "done"):
             return
         if not self.speech or self.muted():
-            self.show("error", "Unmute the speakers", "A conversation is spoken. Or choose Push to talk in the Menu.")
+            self.show(
+                "error", "The speakers are muted", "I answer out loud, so please unmute them.\nThen try again here."
+            )
             return
-        self.auto, self.failures = True, 0
+        self.auto, self.talked, self.failures = True, False, 0
         self.listen_next()
 
-    def stop_auto(self, reason="Conversation ended", detail="The mic is off."):
+    def stop_auto(self, reason="Conversation over", detail="", state="idle"):
+        """`state` is "error" if the user has to put something right first."""
         if not self.auto:
             return
         self.auto = False
@@ -146,12 +144,12 @@ class HandsFree:
         self.mic_level = 0.0
         self.source = self.words = ""
         self.wav = b""
-        self.show("idle", reason, detail)
+        self.show(state, reason, detail or (PAUSED if self.turns else "The microphone is off."))
 
     def on_blur(self):
-        self.held = False  # The end of a held key goes to the other window, or to a menu.
+        self.held = self.back_held = False  # The end of a held key goes to the other window, or to a menu.
         if self.auto:
-            self.stop_auto("Conversation paused", f"{SCREEN_NAME} lost focus. The mic is off.")
+            self.stop_auto("Conversation paused", "You went to another window, so the microphone is off.")
         else:
             self.release()
 
@@ -160,20 +158,22 @@ class HandsFree:
         if self.auto_handle is None:
             self.auto_handle = self.root.after(GAP_MS, self.listen_next)
 
-    def listen_next(self, note=""):
+    def listen_next(self, note=()):
         """Opens the microphone for the next turn. The note says why the last one came to nothing."""
         self.auto_handle = None
         if not self.auto:
             return
         if self.root.focus_displayof() is None:
-            self.stop_auto("Conversation paused", f"Select {SCREEN_NAME} to start again. The mic is off.")
+            self.stop_auto("Conversation paused", "You went to another window, so the microphone is off.")
             return
         if self.muted():
-            self.stop_auto("Speakers muted", "Unmute them and start again. The mic is off.")
+            self.stop_auto(
+                "The speakers are muted", "Unmute them, then try again here.\nThe microphone is off.", "error"
+            )
             return
         device, message = self.mic_status()
         if message:
-            self.stop_auto("Check the microphone", message)
+            self.stop_auto(*audio.mic_trouble(message), "error")
             return
         self.turn += 1
         self.source, self.words, self.wav = "auto", "", b""
@@ -182,7 +182,7 @@ class HandsFree:
         try:
             detector = self.speech_engine.start_detector()
         except OSError:
-            self.stop_auto("Audio unavailable", "Check audio and try again. The mic is off.")
+            self.stop_auto(*BROKEN)
             return
 
         turn = self.turn
@@ -201,11 +201,11 @@ class HandsFree:
             recorder = processes.start([*audio.CAPTURE, "--device=" + device], stdout=sp.PIPE, bufsize=0)
         except OSError:
             end(detector)
-            self.stop_auto("Mic unavailable", "Check the input in Audio Settings.")
+            self.stop_auto(*audio.mic_trouble(""), "error")
             return
         self.mic, self.started, self.spoke = recorder, time.monotonic(), 0.0
-        # The screen goes on saying "Preparing mic" until the recorder really delivers, see "live" below.
-        self.show_auto()  # "Mic starting" from here on: a recorder runs, although nothing has come from it yet.
+        # The screen asks to wait until the recorder really delivers, see "live" below.
+        self.update_view()  # "Mic starting" from here on: a recorder runs, although nothing has come from it yet.
         turn = self.turn
         self.listener = self.work("segment", lambda: self._listen(recorder, detector, device, turn))
 
@@ -231,6 +231,7 @@ class HandsFree:
                     raise RuntimeError("the microphone stopped")
                 last = time.monotonic()
                 if not heard and not frame:
+                    self.mic_open = recorder
                     self.events.put((turn, "live", None))
                 frame.extend(piece)
                 if len(frame) < 1024:
@@ -263,15 +264,19 @@ class HandsFree:
         if key == "armed":
             self.start_capture(*data)
         elif key == "live":
-            self.show("recording", self.note or LISTENING, "")
+            self.show("recording", self.note[0] if self.note else "I’m listening", "")
         elif key == "segment":
             outcome, pcm = data
             if outcome == "changed":
-                self.stop_auto("Check audio", "The microphone changed. The mic is off.")
+                self.stop_auto(
+                    "The microphone changed", "So I switched it off. Start again when you are ready.", "error"
+                )
             elif outcome == "stalled":
-                self.stop_auto("Check the microphone", "No sound came from it. The mic is off.")
+                self.stop_auto(*SILENT)
             elif outcome == "long":
-                self.listen_next(f"That was longer than {TURN_SECONDS} seconds. Nothing was sent. " + LISTENING)
+                self.listen_next(
+                    ("That was too long", f"I can listen for {TURN_SECONDS} seconds at a time.\n{SHORTER}")
+                )
             else:
                 self.show("hearing", "Transcribing", "")
                 self.work("heard", lambda: self.speech_engine.hear(pcm))
@@ -280,9 +285,9 @@ class HandsFree:
             if stops(text, bool(self.turns) and self.turns[-1].answer.rstrip().endswith("?")):
                 self.stop_auto()
             elif not audio.valid_words(text) or noise(text):
-                self.listen_next("I didn’t catch that. Nothing was sent. " + LISTENING)
+                self.listen_next(("I didn’t catch that", "Please say it again, a little louder.\nI’m listening."))
             elif len(text) > MAX_QUESTION:
-                self.listen_next("That was too long. Nothing was sent. " + LISTENING)
+                self.listen_next(("That was too long", SHORTER))
             else:
                 self.words = text
                 self.show("review", "You asked", text)
@@ -299,7 +304,7 @@ class HandsFree:
     def auto_failed(self, what):
         """One failure is shown, and Orbit listens again. The microphone itself failing ends it at once."""
         if what in ("armed", "segment"):
-            self.stop_auto("Check audio", "The microphone or the speech detector stopped. The mic is off.")
+            self.stop_auto(*BROKEN)
             return
         if what in ("voiced", "played") and self.sentences is None:
             return  # The voice and the player both report the same failure. It was counted.
@@ -307,10 +312,12 @@ class HandsFree:
         if what == "answer":
             self.turns[-1].answer = ""
         if self.failures >= MOST_FAILURES:
-            self.stop_auto("Conversation ended", "Three tries in a row failed. The mic is off.")
+            self.stop_auto(
+                "That failed three times", "So I stopped. The microphone is off.\nYou can try again.", "error"
+            )
         elif what in ("voiced", "played"):
             self.voice_failed()  # The text still arrives, and reply_ready() goes on from there.
         else:
             self.hush()
-            sorry = {"note": "The note was not saved.", "heard": "I could not turn that into text."}
-            self.listen_next(sorry.get(what, "That answer failed.") + " Try again. " + LISTENING)
+            sorry = {"note": "The note was not saved", "heard": "I didn’t catch that"}
+            self.listen_next((sorry.get(what, "That answer failed"), "Please try again. I’m listening."))

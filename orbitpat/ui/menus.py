@@ -1,15 +1,14 @@
-"""The tabs, the menu with the settings, and the menu for the Hermes model."""
+"""Settings, as a menu. Advanced has the models and the notes."""
 
 import tkinter as tk
 from pathlib import Path
 
 from .. import processes
 from ..config import VOICES, save_setting, save_skin
-from ..router import TIERS, pick_tier
+from ..router import TIERS
 from ..scene import BASE
 from ..skins import SKINS
 from .common import RESTING
-from .layout import ABOUT
 
 
 class Menus:
@@ -40,6 +39,8 @@ class Menus:
         self.last_tier = self.turn_tier = None
         self.route_reason = self.response = ""
         self.just_saved = ()
+        if self.reading:
+            self.stop_reading()
         self.turns = list(self.transcript.turns) if self.mode == "hermes" else []
         self.hermes.stop()
         self.leave_memory()
@@ -49,7 +50,7 @@ class Menus:
         skin = self.cv.skin
         colours = dict(bg=skin.menu, fg=skin.text, activebackground=skin.accent, activeforeground=skin.bg)
         look = dict(tearoff=0, bd=1, relief="flat", activeborderwidth=0, disabledforeground=skin.dim)
-        return tk.Menu(parent or self.root, font=skin.font(BASE), **look, **colours)
+        return tk.Menu(parent or self.root, font=self.cv.font(BASE), **look, **colours)
 
     def _entry(self, kind, parent, text, chosen=False, **options):
         """Adds an entry that is high enough for a finger. An empty picture sets the height."""
@@ -62,9 +63,9 @@ class Menus:
         if old:
             old.destroy()
         menu.update_idletasks()  # The width is only known once the menu is laid out.
-        _, _, right, bottom = button.frame
-        x = self.cv.winfo_rootx() + right - menu.winfo_reqwidth()
-        menu.tk_popup(x, self.cv.winfo_rooty() + bottom + 6)
+        right, bottom = map(round, self.cv.at(*button.frame[2:]))
+        x = max(0, self.cv.winfo_rootx() + right - menu.winfo_reqwidth())
+        menu.tk_popup(x, self.cv.winfo_rooty() + bottom + 8)
         self.held = False  # The menu gets the end of a held key.
 
     def open_menu(self):
@@ -83,6 +84,7 @@ class Menus:
             choose = lambda name=name: self.select_skin(name)  # noqa: E731
             self._entry("command", self.skin_menu, skin.title, name == self.skin_name, command=choose)
         voice = self.voice_name.title() if self.speech else "Text only"
+        self.policy_menu, self.once_menu = self._menu(menu), self._menu(menu)
         self._entry("cascade", menu, f"Voice: {voice}", menu=self.voice_menu)
         self._entry("cascade", menu, f"Skin: {self.cv.skin.title}", menu=self.skin_menu)
         self._entry("command", menu, f"Hears with: {self.speech_engine.hears_with()}", state="disabled")
@@ -92,11 +94,15 @@ class Menus:
         self._entry("command", menu, title, self.learning(), command=self.toggle_learning, state=able)
         # For noisy rooms. A conversation needs a voice, so text only has push to talk anyway.
         self._entry("command", menu, "Push to talk", self.push_to_talk or not self.speech, command=self.toggle_push)
-        self._entry("command", menu, "Check audio", command=self.audio_check, state=chat_only)
+        self._entry("command", menu, "Test sound and microphone", command=self.audio_check, state=chat_only)
+        self._entry("command", menu, "Hear an example", command=self.sample_start, state=chat_only)
         window = "Leave full screen" if self.root.attributes("-fullscreen") else "Full screen"
         self._entry("command", menu, window, command=self.toggle_fullscreen)
         menu.add_separator()
         self._entry("command", menu, "Clear chat", command=self.reset_chat, state=chat_only)
+        menu.add_separator()
+        self._fill_advanced()
+        self._entry("cascade", menu, "Advanced", menu=self.policy_menu)
         self._open(old, menu, self.menu_button)
 
     def select_voice(self, name):
@@ -161,18 +167,24 @@ class Menus:
         slot = TIERS[tier]
         return slot.title(), self.config.label(slot)
 
-    def choose_policy(self):
-        if not self.can_select():
-            return
-        old, menu = self.policy_menu, self._menu()
-        self.policy_menu = menu
+    def _fill_advanced(self):
+        menu, model = self.policy_menu, "normal" if self.can_select() else "disabled"
         for key in ("auto", *TIERS):
-            title = "Auto   /   By question" if key == "auto" else "   /   ".join(self.tier_names(key))
-            self._entry("command", menu, title, key == self.policy, command=lambda key=key: self.set_policy(key))
+            title = (
+                "Model: Auto   /   By question" if key == "auto" else "Model: " + "   /   ".join(self.tier_names(key))
+            )
+            choose = lambda key=key: self.set_policy(key)  # noqa: E731
+            self._entry("command", menu, title, key == self.policy, command=choose, state=model)
         menu.add_separator()
-        self._entry("command", menu, "Use my notes", self.notes.on, command=self.toggle_notes)
+        for mode in ("hermes", *self.slots):
+            choose = lambda mode=mode: self.set_mode(mode)  # noqa: E731
+            title = "Off" if mode == "hermes" else mode.title()
+            self._entry("command", self.once_menu, title, mode == self.mode, command=choose)
+        chosen = "Off" if self.mode == "hermes" else self.mode.title()
+        self._entry("cascade", menu, f"One question, one answer: {chosen}", menu=self.once_menu)
+        menu.add_separator()
+        self._entry("command", menu, "Use my notes", self.notes.on, command=self.toggle_notes, state=model)
         self._entry("command", menu, self.vault_name(), state="disabled")
-        self._open(old, menu, self.route_button)
 
     def toggle_notes(self):
         if self.can_select():
@@ -183,15 +195,3 @@ class Menus:
         path = str(self.notes.vault)
         home = str(Path.home())
         return "~" + path[len(home) :] if path.startswith(home + "/") else path
-
-    def show_route(self):
-        self.text(self.badge, ABOUT[self.mode])
-        visible = self.mode == "hermes" and not self.checking
-        self.route_button.show(visible)
-        if not visible:
-            return
-        choice = "Auto" if self.policy == "auto" else self.tier_names(self.policy)[0]
-        self.route_button.set(f"Model: {choice} ▾", False, not self.can_select())
-        if self.state == "review":
-            preview = pick_tier(self.words, self.history, self.last_tier, self.policy)[0]
-            self.text(self.badge, "Next: " + ("Your notes" if self.wish() else "  •  ".join(self.tier_names(preview))))

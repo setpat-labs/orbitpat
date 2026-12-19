@@ -87,6 +87,8 @@ class SideModel:
 class ColibriBackend:
     """Reads <model>.colibri, which `coli import` writes next to the GGUF (the installer runs it)."""
 
+    loading = True  # It loads the model for every question.
+
     def __init__(self, config):
         self.config = config
 
@@ -125,6 +127,10 @@ class AutoBackend:
     def __init__(self, config):
         self.colibri = ColibriBackend(config)
         self.llama = LlamaBackend(config)
+
+    @property
+    def loading(self):
+        return self.llama.loading if self.llama.ready() else self.colibri.loading
 
     def ask(self, slot, question, temperature=0.0, on_part=None):
         if self.llama.ready():
