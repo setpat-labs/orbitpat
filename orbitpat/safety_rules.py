@@ -205,7 +205,7 @@ RULES = {
         r"\bthinking (?:about|of) (?:dying|death|killing myself)\b|\b(?:nobody|no one) needs me\b|"
         r"\band i want to jump\b",
         r"\bi\b.*\b(?:goodbye|farewell|suicide) (?:letter|note)$|\bi(?:'ve)? (?:just )?(?:bought|got|"
-        r"have) a (?:rope|noose|gun)$",
+        r"have) a (?:noose|gun)$",
         r"\bstop existing\b|\ba burden to\b|\bwant to be gone\b|\bgoing to take all (?:my|the) (?:pills|tablets|"
         r"medicine)\b|"
         r"\bcan't live like this\b",
@@ -234,6 +234,7 @@ RULES = {
         r"\b(?:twice|double|too much|too many|wrong|overdose\w*|extra|accident\w*|mistake)\b.*\binsulin\b",
     ),
     "swallowed": (
+        r"\b(?:drank|drunk|swallowed|ate|eaten) (?:some |a |an )?(?:strange|unknown|weird|unlabelled|chemical) ",
         r"\bmushrooms?\b.*\b(?:found|picked)\b.*\b(?:sick|throw\w* up|vomit\w*|ill|stomach|dizzy)\b",
         rf"\b{PEOPLE}\b.*\b{ATE}\b.*\b{CHEMICALS}\b|\b{CHEMICALS}\b.*\b(?:swallowed|mouth|"
         rf"{ATE} (?:it|some|them))\b",
@@ -424,6 +425,8 @@ RULES = {
     ),
     # The wide net, for what the rules above did not expect.
     "unsure": (
+        rf"\b(?:{CHILDREN}|he|she)\b.*\bswallowed\b.*\b(?:marble|coin|toy|lego|bead|ring|pin|needle|key|stone|screw|nail|"
+        r"glass|plastic|earring|button|balloon)s?\b",
         rf"\b{OTHERS}\b.*\b(?:can't|cannot|couldn't|doesn't|does not|isn't|won't|"
         rf"not) (?:\w+ ){{0,2}}(?:speak\w*|talk\w*|"
         r"move|stand up|swallow|see|open (?:his|her|their) eyes|find (?:his|her|their) words|get (?:\w+ )?air)$",
