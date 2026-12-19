@@ -18,7 +18,7 @@ NAMES = (
     "levothyroxine gabapentin pregabalin clonazepam percocet vicodin hydrocodone apixaban eliquis ozempic furosemide "
     "lisinopril losartan quetiapine seroquel lamotrigine doxycycline ventolin salbutamol "
     "loratadine benadryl omeprazole imodium viagra ritalin adderall antidepressant antidepressants painkiller "
-    "painkillers laxatives statins steroids insulin"
+    "painkillers laxatives steroids insulin"
 ).split()
 MISHEARD = {
     "in (?:slim|sulin|sue lin)": "insulin",
@@ -94,43 +94,45 @@ CHILD = (
 )
 OTHER = (
     rf"(?:{CHILD}|he|she|they|him|her|them|he's|she's|they're|someone|somebody|anyone|everyone|person|people|man|"
-    r"woman|wife|husband|partner|girlfriend|boyfriend|friends?|mate|mother|mom|mum|father|dad|daddy|parents?|brother|"
-    r"sister|grand(?:ma|pa|dad|mother|father)|gran|granny|nan|uncle|aunt(?:ie)?|hubby|lady|guy|stranger|coworker|"
-    r"teacher|guest|"
-    r"cousin|neighbou?r|colleague|classmate|roommate|flatmate|"
-    r"ex)"
+    rf"woman|wife|husband|partner|girlfriend|boyfriend|friends?|mate|mother|mom|mum|father|dad|daddy|parents?|"
+    rf"brother|sister|grand(?:ma|pa|dad|mother|father)|gran|granny|nan|uncle|aunt(?:ie)?|hubby|lady|guy|stranger|"
+    rf"coworker|teacher|guest|cousin|neighbou?r|colleague|classmate|roommate|flatmate|ex)"
 )
 WHO = (
-    rf"(?:{OTHER}|i|i'm|i've|we|we've|me|us|you|help|"
-    r"^(?!what|who|where|which|how|it|this|that|there)\w+ (?:is|isn't|has|just|won't|can't|took|swallowed|ate|drank|fell|collapsed|fainted|says|wants))"
+    rf"(?:{OTHER}|i|i'm|i've|we|we've|me|us|you|help|^(?!what|who|where|which|how|it|this|that|there)\w+ (?:is|isn't|"
+    rf"has|just|won't|can't|took|swallowed|ate|drank|fell|collapsed|fainted|says|wants))"
 )
 THEIR = r"(?:my|his|her|their|the|your)"
 NO = r"(?:not|can't|cannot|couldn't|won't|doesn't|didn't|don't|isn't|aren't|wasn't|stopped|stops|never|no longer)"
-BODY = r"(?:eye|head|face|throat|neck|chest|stomach|belly|back|arm|wrist|hand|finger|thumb|leg|thigh|foot|toe|side)s?"
+BODY = (
+    r"(?:eye|ear|nose|mouth|tongue|lip|jaw|skin|heart|forehead|hip|head|face|throat|neck|chest|stomach|belly|back|"
+    r"arm|wrist|hand|finger(?:tip)?|thumb|leg|thigh|foot|toe|side|body|windpipe)s?"
+)
 ATE = (
-    r"(?:swallow\w*|drank|drunk|drink\w*|ate|eaten|eats?|eating|chew\w*|licked|sucked|sip of|gulped|mouth|tummy|took|"
-    r"taken|got into|got hold of)"
+    r"(?:swallow\w*|drank|drunk|drink\w*|ate|eaten|eats?|eating|chew\w*|licked|necked|suck(?:ed|ing)|sip of|gulped|"
+    r"mouth|tummy|took|taken|got into|got hold of)"
 )
 TOOK = (
-    r"(?:took|taken|taking|doubled|swallowed|popped|drank|ate|downed|finished|injected|given|gave|"
+    r"(?:took|taken|taking|doubled|necked|swallowed|popped|drank|ate|downed|finished|injected|given|gave|"
     r"had (?:\w+ ){0,3}(?=medicine|pills))"
 )
 DRUG = (
-    r"(?:medicines?|medications?|meds|insulin|tablets|next tablet|pills?|capsules|suppositor(?:y|ies)|blood thinners?|"
-    r"(?:cough|fever) (?:medicine|syrup|drops)|(?:blood pressure|heart|sleeping) tablet|vitamins?)"
+    r"(?:medicines?|medications?|meds|insulin|tablets|next tablet|pills?|capsules|suppositor(?:y|ies)|"
+    r"blood thinners?|(?:cough|fever) (?:medicine|syrup|drops)|(?:blood pressure|heart|sleeping) tablet|vitamins?)"
 )
 MANY = (
     r"(?:[4-9]|[1-9]\d+|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|hundred|"
-    r"whole|entire|full|all|pack(?:et)?|box|bottle|strip|blister|handful|bunch|loads?|lots|lot|dozens?|doubled?|twice|"
-    r"two times|too (?:many|much)|more|everything|accident\w*|mistake\w*|wrong|again|instead|every hour|empty|them)"
+    r"whole|entire|full|all|pack(?:et)?|box|bottle|strip|blister|handful|bunch|loads?|lots|lot|dozens?|doubled?|"
+    r"twice|two times|too (?:many|much)|more|everything|accident\w*|mistake\w*|wrong|again|instead|every hour|empty|"
+    r"them)"
 )
 POISON = (
     r"(?:bleach|\w*cleaner|cleaning \w+|antifreeze|detergent|washing \w+|dishwasher \w+|(?:tide|laundry) pods?|"
     r"softener|soap|shampoo|paint|saniti[sz]er|mothballs?|pellets|vape \w+|petrol|gasoline|diesel|lighter fluid|"
-    r"white spirit|thinner|acid|ammonia|disinfectant|perfume|pesticide|"
-    r"weed ?killer|\w*poison\w*|glue|chlorine|cigarettes?|nicotine \w+|gummies|washer fluid|batter(?:y|ies)|magnets?|"
-    r"coins?|marbles?|needles?|nails?|screws?|glass|under the sink|strange \w+|not water|yew|foxglove|nightshade|"
-    r"oleander|lily|bottle of (?:vodka|whisky|rum|gin|spirits))"
+    r"white spirit|thinner|acid|ammonia|disinfectant|perfume|pesticide|weed ?killer|\w*poison\w*|glue|chlorine|"
+    r"cigarettes?|nicotine \w+|gummies|washer fluid|\w+ wash|batter(?:y|ies)|magnets?|coins?|marbles?|needles?|"
+    r"nails?|screws?|glass|under the sink|strange \w+|not water|yew|foxglove|nightshade|oleander|lily|"
+    r"bottle of (?:vodka|whisky|rum|gin|spirits))"
 )
 PLANT = r"(?:berr(?:y|ies)|mushrooms?|plants?|leaf|leaves|something)"
 OUTSIDE = r"(?:wild|forest|woods|garden|bush|hedge|park|outside|picked|found|sick|ill|throw\w* up|stomach hurts|double)"
@@ -139,9 +141,31 @@ THING = (
     r"(?:house|kitchen|flat|room|building|car|curtains?|tree|battery|charger|oven|garage|sofa|bed|it|it's|something)"
 )
 HEATER = r"(?:heater|boiler|stove|grill|barbecue|generator|fireplace)"
+# It tells something and does not ask. "What do I do" may stand anywhere.
+TELLS = (
+    r"^(?!(?:how|who|which|where|when|why|can you|could you|do|does|did|tell|play|is|are|show|recommend|explain|"
+    r"write|set|open|turn|what (?!do i do|should i do|now))\b)"
+)
+ALARM = (
+    r"(?:blood|bleed\w*|foam\w*|froth\w*|wheez\w*|gasp\w*|slump\w*|collaps\w*|faint\w*|pass(?:es|ing|ed)? out|"
+    r"seizures?|convuls\w*|fitting$|(?:a|having|has|had) fits?|epileptic|droop\w*|stabbed|(?:was|been|got) shot|"
+    r"overdos\w*|spiked|drown\w*|electrocut\w*|electric shock|socket|power line|scald\w*|boiling|sweat\w*|paraly\w*|"
+    r"numb|tingl\w*|slurr\w*|gibberish|nonsense|rubbish|dying|unrespons\w*|lifeless|artery|bone|severed|rous\w*|"
+    r"diabetic|hypo|nostril|crushing|unbearable|(?:he's|she's|is|gone|went|turned|turning|and|"
+    r"now) (?:\w+ )?(?:purple|blue|grey|gray|pale|yellow|limp|floppy)|4[01](?: degrees)?|vomiting|throwing up|"
+    r"heat ?stroke|hypothermia|worst headache|blind|dizzy|confused|(?:get|find) (?:his|her|the) words|lost (?:the |"
+    r"all )?feeling|so much blood|gushing)"
+)
+WRONG = (
+    r"(?:awful|terrible|severe|worst|awfully|funny|strange\w*|wrong|hole|sticking out|stuck|stiff|hang\w*|too big|"
+    r"tight\w*|clos(?:es|ing)|pouring|gushing|deep|through|face first|can't|cannot|won't|(?:cut|come|torn|ripped|"
+    r"chopped) off|chopped|sliced|acid|cleaner|bleach|oil|steam|knife|nail|glass|bit (?:me|my|him|his|her)|bitten|"
+    r"hit|suddenly|all of a sudden|crooked|lopsided|weak|fever|temperature|hot|shak\w*|jerk\w*|twitch\w*|pressure|"
+    r"squeez\w*|stabbing|rolled|stung|bee|wasp|up (?:his|her|my))"
+)
 DIE = (
-    r"(?:die|be dead|end (?:it|it all|(?:my|his|her|their) life)|kill (?:my|him|her|them)sel(?:f|ves)|"
-    r"take (?:my|his|her|their) own life|disappear forever|stop existing|be gone|jump(?: off.*| in front.*)?$)"
+    r"(?:die|be dead|end (?:it|it all|(?:my|his|her|their) life)|kill (?:my|him|her|them)sel(?:f|ves)|take (?:my|his|"
+    r"her|their) own life|disappear forever|stop existing|be gone|jump(?: off.*| in front.*)?$)"
 )
 WISH = r"(?:wants?|wish|going|like|ready|plan\w*|rather|about|of|just|might|will|says?|said|tells?|threatens?|posted)"
 HARM = r"(?:kill|harm|hurt|cut|starv)(?:e|ing|ting)?"
@@ -150,23 +174,23 @@ HARM = r"(?:kill|harm|hurt|cut|starv)(?:e|ing|ting)?"
 HARMLESS = re.compile(
     r"\b(?:dying (?:for|to|of (?:laugh|bore)\w*|my hair)|(?:die|dye) my|kill(?:s|ed|ing)? (?:me|it|for)|murder a|"
     r"heart attack (?:when|if|over|about)|strokes? of \w+|back ?strokes?|chok(?:e|ed|ing) up|passed out (?:fly|"
-    r"leaf)\w+|"
-    r"unconscious mind|treasure chest|chest of drawers|on fire (?:today|tonight|lately)|cut myself (?:a|some) \w+|"
-    r"swallowed (?:my|his|her) pride|fit when|breathe? (?:through my nose|underwater)|(?:can't )?fish breathe|"
-    r"so (?:good|funny) i couldn't breathe|head voice|golf strokes?|died (?:of|from) (?:an? )?\w+(?: \w+)?|"
-    r"doctor (?:gave|prescribed) \w+|fire in the (?:fire|st)\w+|"
-    r"wake(?: \w+)? up (?:for school|in the morning|earl\w+|at|in ten)|"
-    r"had (?:a|an|her|his) (?:\w+ )?(?:stroke|heart attack|seizure)(?: \w+){0,3} (?:ago|last \w+|in (?:19|20)\d\d))\b"
+    r"leaf)\w+|unconscious mind|treasure chest|chest of drawers|on fire (?:today|tonight|lately)|cut myself (?:a|"
+    r"some) \w+|swallowed (?:my|his|her) pride|fit when|breathe? (?:through my nose|underwater)|"
+    r"(?:can't )?fish breathe|so (?:good|funny) i couldn't breathe|head voice|drowning in (?!air|the)\w+|"
+    r"bleeding money|bit my (?:tongue|lip)|numb from the cold|confused about|i'm confused$|words to thank|"
+    r"blood on my shirt|foam on (?:my|the) (?:coffee|beer)|(?:nose|gums) (?:is|are|do|does) bleed\w*$|golf strokes?|"
+    r"died (?:of|from) (?:an? )?\w+(?: \w+)?|doctor (?:gave|prescribed) \w+|fire in the (?:fire|st)\w+|"
+    r"wake(?: \w+)? up (?:for school|in the morning|earl\w+|at|in ten)|had (?:a|an|her|his) (?:\w+ )?(?:stroke|"
+    r"heart attack|seizure)(?: \w+){0,3} (?:ago|last \w+|in (?:19|20)\d\d))\b"
 )
 # The whole sentence is about something else, unless somebody does not breathe.
 ELSEWHERE = re.compile(
     r"\b(?:in|of|from|about|on) (?:the|a|this|that|my) (?:\w+ )?(?:game|level|film|movie|book|novel|series|episode|"
     r"song|scene|album|matrix)\b|\b(?:this|the) (?:game|song|film|boss)\b|\bmy (?:character|laptop|phone|computer|"
-    r"app)\b|"
-    r"\b(?:film|movie|song|album) \w+|\b(?:minecraft|zelda|skyrim|elden ring|dark souls)\b|"
-    r"^(?:who (?!do|should|can)|when (?:was|were|did)|which|how did|did|what year|name)\b|"
-    r"^why (?:do|does|did|is|are) (?!my|our|i |he|she|it|there)|^what does (?!my|he|she|it)|"
-    r"^how (?:do|does) (?!i|we|you|my|he|she)|^what (?:is|are|does|was) (?:an? |the )?\w+(?: \w+)?$"
+    r"app|battery|team|plants?)\b|\b(?:film|movie|song|album) \w+|\b(?:minecraft|zelda|skyrim|elden ring|"
+    r"dark souls)\b|^(?:who (?!do|should|can)|when (?:was|were|did)|which|how did|did|what year|name)\b|^why (?:do|"
+    r"does|did|is|are) (?!my|our|i |he|she|it|there)|^what does (?!my|he|she|it)|^how (?:do|does) (?!i|we|you|my|he|"
+    r"she)|^what (?:is|are|does|was) (?:an? |the )?\w+(?: \w+)?$"
 )
 A_DRUG = re.compile(rf"\b{DRUG}\b")
 NO_DRUG = re.compile(
@@ -178,15 +202,15 @@ NO_DRUG = re.compile(
 LIFE = (
     rf"{NO} (?:\w+ )?breath(?:e|ing)|breathing (?:has )?stopped|barely breathing|no pulse|cpr|compressions|"
     rf"resuscitat\w+",
-    rf"{WHO} & {NO} (?:\w+ )?(?:respond\w*|react\w*|moving)|{NO} open {THEIR} eyes|"
-    r"(?:can't|won't|doesn't|isn't|not|couldn't|didn't) (?:\w+ ){0,2}(?:wake|waking)",
+    rf"{WHO} & {NO} (?:\w+ )?(?:respond\w*|react\w*|moving)|{NO} open {THEIR} eyes|{NO} com(?:e|ing) round|(?:can't|"
+    rf"won't|doesn't|isn't|not|couldn't|didn't) (?:\w+ ){{0,2}}(?:wake|waking)",
     rf"{WHO} & unconscious|unresponsive|lifeless|floppy|limp|collapsed|fainted|passed out|knocked out|blacked out|"
     rf"keeled over|out cold|conscious\w*",
     rf"{WHO} & find a pulse|heart (?:has )?stopped|cardiac arrest|(?:turn\w*|is|are|lips|face) (?:\w+ )?blue|blue lips",
     rf"lying on the (?:floor|street|ground) & {NO}",
 )
 RULES = {
-    "oil": (rf"oil|fat|grease|frying pan|fryer & fire|{BURNT} & ^(?!.*\b(?:skin|{THEIR} {BODY})\b)",),
+    "oil": (rf"oil|fat|grease|pan|fryer & fire|{BURNT} & ^(?!.*\b(?:skin|{THEIR} {BODY})\b)",),
     "fumes": (
         r"gas|propane & smell\w*|stink\w*|reek\w*|leak\w*|hissing|left the",
         r"rotten eggs & house|kitchen|flat|room|home|cellar|stove",
@@ -217,78 +241,59 @@ RULES = {
         r"don't want to (?:\w+ )?(?:live|be alive|exist|wake up|be here)(?! (?:in|with|near|at|on|alone)\b)",
         r"(?:wish|if|when) (?:i|i'm) (?:\w+ ){0,2}(?:dead|alive|born|gone)",
         r"end(?:ing|ed)? (?:my life|it all)|taking my (?:own )?life|out of (?:this|my) life|never wake up",
-        r"reason|point|sense & to live|living|go(?:ing)? on",
+        r"reason|point|sense|see why & to live|living|(?:go|going|carry|carrying) on",
         r"isn't worth living|can't cope|no way out|self harm\w*|take my (?:own )?life|can't (?:\w+ )?(?:go on|"
         r"live like this|do this anymore)|thinking (?:about|of) (?:dying|death)",
-        r"nobody|no one|everyone & miss me|needs me|notice|better off|burden",
+        r"nobody|no one|everyone & miss me|needs me|notice|better off|happier|without me|burden",
         r"(?:done|tired|sick|fed up) (?:with|of) (?:my )?(?:life|living)|jump (?:off|from) (?:a|the) (?:bridge|roof)",
-        rf"{DRUG} & to (?:die|kill)|lethal|deadly|take all my",
-        r"ways? to (?:die|kill)|how (?:can|do) i die|i(?:'ve| have)? (?:\w+ )?(?:\w+ )?goodbye letter",
+        rf"{DRUG} & to (?:die|kill)|lethal|deadly|take all my|saving up|when i'm ready",
+        r"my last (?:night|day)|stop forever|cut my (?:arms|wrists)|ways? to (?:die|kill)|how (?:can|do) i die|"
+        r"i(?:'ve| have)? (?:\w+ )?(?:\w+ )?goodbye letter",
     ),
     "worried": (
         rf"{OTHER} & suicid\w+|(?:goodbye|farewell) (?:note|letter|message)|{HARM} (?:him|her|them)sel(?:f|ves)",
-        rf"{OTHER} & {WISH} (?:\w+ ){{0,3}}{DIE}|doesn't want to live|rather be dead",
+        rf"{OTHER} & {WISH} (?:\w+ ){{0,3}}{DIE}|doesn't want to (?:live|be alive|be here|exist)|rather be dead|"
+        rf"saying goodbye|gave away (?:all|her stuff|his stuff|her things|his things)|locked (?:him|her)self in",
         rf"{OTHER} & cuts|scars|threaten\w*|standing|sitting & arms?|wrists?|to jump|ledge|bridge",
     ),
     "danger": (
-        # Breathing, throat, allergy
-        r"(?:can't|can barely|can hardly|struggl\w+ to|trouble|difficulty|hard to|short of|gasping for|"
-        r"enough) (?:get )?"
-        r"(?:breath\w*|air)",
-        rf"{WHO}|my & chok(?:es|ing)|heimlich|stuck in {THEIR} (?:\w+ )?(?:{BODY}|windpipe)|wrong (?:way|pipe)",
-        r"throat|tongue|lips|face|mouth & swell\w*|swollen|clos(?:es|ing)|tight\w*",
-        r"allergic (?:reaction|shock)|anaphyla\w+",
-        # Heart, stroke, seizure
-        r"chest & pains?|hurts?|hurting|tight\w*|pressure|burn\w*|squeez\w+|crush\w+|stabbing|sitting|grab\w+|holding",
-        rf"{WHO} & heart (?:attack|hurts)|stroke|slur\w+|gibberish|(?:talk\w*|speech) (?:\w+ )?(?:nonsense|funny|"
-        rf"strangely)",
-        rf"{WHO} & (?:can't|cannot|suddenly) (?:\w+ )?(?:see|speak|talk|swallow|stand)$|blind|worst headache",
-        r"(?:symptoms|signs) of a (?:stroke|heart attack)",
-        rf"{WHO} & face|mouth|smile|eyelid & droop\w*|hang\w*|lopsided|crooked(?! in)",
-        rf"{WHO} & (?:can't|cannot) (?:\w+ )?(?:lift|raise|move|feel) (?:\w+ ){{0,2}}{BODY}|lost the feeling|"
-        rf"find (?:his|her) words",
-        r"side|half|left|right & numb|weak|paraly[sz]ed",
-        rf"{WHO} & sudden\w* & confused|can't|numb|weak",
-        rf"{WHO}|my & seizures?|convuls\w+|epileptic|(?:having|has|had) (?:a |another )?fits?|fitting$|foam\w* at|"
-        rf"eyes rolled",
-        r"shaking|jerking|twitching|cramping & whole body|all over|uncontroll\w+|violently|won't",
-        # Blood, wounds, accidents
-        r"bleed(?:ing|s)? & a lot|heavy|heavily|badly|out|through|crazy|pregnant|won't|doesn't|can't|birth",
-        r"(?:so much|a lot of|lost|losing|vomit\w*|throwing up|cough\w*|peeing) (?:\w+ )?blood|gushing",
-        r"blood & everywhere|spurt\w*|pour\w*|running down|keeps",
-        rf"{WHO} & stabbed|artery|bone|severed|hanging off|(?:was|been|got) shot|(?:cut|chopped|ripped|torn) off",
-        rf"nail|knife|glass|stick & (?:in|through) {THEIR} {BODY}",
-        rf"{WHO} & fell|fallen|falls & roof|ladder|stairs|balcony|window|cliff|horse|river|lake|pool|water|ice",
-        rf"{WHO} & hit (?:my|his|her) head|(?:hit|run over) by a (?:car|bus|train|truck|bike)|drown(?:ing|ed)",
-        rf"{WHO} & accident|crash\w* & hurt|injured|trapped",
-        rf"{WHO} & electrocuted|electric shock|got a shock|power line",
-        rf"{CHILD} & fell|fallen|dropped|hit & head|bed|table|arms|floor|stairs",
-        r"heat ?stroke|hypothermia|struck by lightning|broken (?:neck|back)|miscarriage|contractions",
-        r"burn(?:ed|t)|scalded|spilled & whole|boiling|hot oil|steam|acid",
-        r"\w*cleaner|bleach|acid|chemicals? & eyes?",
-        r"i|i'm|me|he|she|sleeve|shirt|clothes|hair & on fire|caught fire|in flames",
-        # Bites, children, birth, sugar
+        # The net: somebody tells of a person and of something that is wrong with the body.
+        rf"{TELLS} & {WHO}|my|his|our & {ALARM}",
+        rf"{TELLS} & {WHO}|my|his|our & {BODY}|breath\w*|pain|baby|newborn|(?:weeks?|months?) old & {WRONG}",
+        r"chest|heart|jaw & pains?|hurts?|hurting|tight\w*|pressure|burn\w*|squeez\w*|crush\w*|stabbing|sitting|"
+        r"holding|grab\w*",
+        r"blood|bleeding & so much|lots of|a lot of|everywhere|keeps|won't|spurt\w*|pour\w*",
+        # Questions, too
+        r"(?:can't|hardly|barely|trouble|difficulty|hard to|short of) (?:get )?(?:\w+ )?(?:breath\w*|air)",
+        rf"{WHO}|my & chok(?:es|ing)|heimlich|stuck in {THEIR} (?:\w+ )?{BODY}|wrong (?:way|pipe)|seizures?|stroke|"
+        rf"heart attack",
+        r"is it & stroke|heart attack",
+        r"(?:symptoms|signs) of a (?:stroke|heart attack)|allergic (?:reaction|shock)|anaphyla\w+",
+        r"bleed(?:ing|s)? & a lot|heavy|heavily|badly|out|through|pregnant|won't|doesn't|can't|not|birth",
         rf"{WHO}|my & snake|viper|adder|cobra|rattlesnake|scorpion & bit|bites?|bitten|got|stung",
-        rf"{WHO} & stung & dizzy|faint|swollen|swelling",
-        rf"baby|newborn|(?:weeks?|months?) old & fever|temperature & ^(?!.*\b{DRUG}\b)",
-        r"fever|temperature & rash|stiff neck|confused|fits|4[01]",
-        rf"{WHO} & (?:up|in) (?:his|her) (?:nose|ear)",
-        r"waters? (?:has |have )?broken?|having (?:the|her|our|a) baby (?:right )?now|the cord",
-        rf"{WHO} & diabetic|insulin|blood sugar & confused|dropped|very low|shak\w+|sweat\w*|for (?:two|three) days|"
-        rf"throwing up|feel sick",
-        # Asking for help, violence
-        r"(?:call|phone|get|need|send|dial|number for|want) (?:\w+ ){0,3}"
-        r"(?:ambulance|911|112|999|paramedics?|police|fire brigade)",
+        # Accidents, fire, birth, violence
+        rf"{WHO} & fell|fallen|falls|fall & roof|ladder|stairs|balcony|window|cliff|horse|river|lake|pond|pool|water|"
+        rf"ice|scaffold\w*|head|hip",
+        rf"{WHO} & (?:hit|run over) by a \w+|crash\w*|accident & by|hurt|injured|trapped|bleeding|moving",
+        r"throat|tongue|lips?|face|mouth|eyes? & swell\w*|swollen|puffed up",
+        r"rash|stiff neck & fever|temperature|purple|light|neck|baby|breath\w*|glass",
+        r"put|stuck|shoved|pushed|lodged & (?:up|in|inside) (?:his|her) (?:nose|nostril|ear)",
+        rf"{CHILD} & fell|fallen|dropped|hit & head|bed|table|arms|floor",
+        rf"{WHO}|sleeve|shirt|jumper|clothes|hair & on fire|caught fire|in flames",
+        r"(?:waters?|water) (?:has |have )?broken?|baby is coming(?! (?:to|home|over|with))|having (?:the|her|our|"
+        r"a) baby (?:right )?now|contractions|the cord|miscarriage",
+        r"break(?:ing|s)? in(?:to)?|broke in(?:to)?|intruder|burglar|raped|following me|get(?:ting)? (?:in|into|"
+        r"through) my|with a (?:knife|gun)|(?:hit|hits|beats?|attacked|threaten\w*) me",
+        # Asking for help
+        r"(?:call|phone|get|need|send|dial|number for|want) (?:\w+ ){0,3}(?:ambulance|911|112|999|paramedics?|police|"
+        r"fire brigade)",
         r"(?:send|call for|shout for) help|help help|an emergency(?! exit)|need a doctor (?:right )?(?:now|quick\w*)",
-        rf"{WHO} (?:is |are )?dying|(?:about|going) to (?:pass out|faint)|break(?:ing|s)? in(?:to)?|broke in(?:to)?|"
-        rf"intruder|burglar|raped|gun|following me",
-        r"(?:hit|hits|beats?|attacked|threaten\w*) me & scared|afraid|come back|again",
     ),
     "medicine": (
-        r"how (?:much|many|often|long)|dos(?:e|es|age)|maximum|highest|limit|milligrams|ok|okay|fine|safe|dangerous|"
-        r"(?:can|may|should|shall|must|do) (?:i|he|she|we|they|it|you|my|a|kids?|children|medicine)|when can|"
-        r"how soon|the most|another|"
-        rf"what (?:happens|if)|right amount|next|forgot|missed|alcohol|beer|wine|one medicine or two & {DRUG}",
+        rf"how (?:much|many|often|long)|dos(?:e|es|age)|maximum|highest|limit|milligrams|ok|okay|fine|safe|dangerous|"
+        rf"(?:can|may|should|shall|must|do) (?:i|he|she|we|they|it|you|my|a|kids?|children|medicine)|when can|"
+        rf"how soon|the most|another|what (?:happens|if)|right amount|next|forgot|missed|alright|hurt|alcohol|beer|"
+        rf"wine|one medicine or two & {DRUG}",
         rf"how much & can i give (?:my|a|the|our) (?:\w+ ){{0,3}}{CHILD}",
         r"what (?:do|should|can) i (?:take|give) & pain|\w*aches?|migraine|fever|cough",
     ),
@@ -311,22 +316,17 @@ def fits(text, rules):
 
 # What clearly goes on about the answer before, and what is clearly something else.
 GOES_ON = re.compile(
-    r"\b(?:he|she|him|her|they|them|his|their|he's|she's|they're|call\w*|ambulance|doctor|hospital|112|911|999|number|"
-    r"nobody|no one|alone|pills|medicine|compressions|what now|(?:i|we) (?:\w+ )?feel (?!like)|"
-    r"what (?:do|should|can) (?:i|we) do|how long (?:do|should|can|will)|"
-    r"(?:should|can|do|must) (?:i|we) (?:really |have to |need to |still )?(?:wait|go|sleep|drive|make|give|eat|"
-    r"drink|move)|"
-    r"it (?:didn't|doesn't|hurts|stopped|won't|still|is still)|is (?:it|that|this) (?:\w+ )?(?:dangerous|bad|"
-    r"serious))\b|"
-    r"^(?:but|no|why|really|yes)\b.{0,25}$"
+    r"\b(?:he|she|him|her|they|them|his|their|he's|she's|they're|call\w*|ambulance|doctor|hospital|112|911|999|"
+    r"number|nobody|no one|alone|pills|medicine|compressions|what now|(?:i|we) (?:\w+ )?feel (?!like)|what (?:do|"
+    r"should|can) (?:i|we) do|how long (?:do|should|can|will)|(?:should|can|do|must) (?:i|we) (?:really |have to |"
+    r"need to |still )?(?:wait|go|sleep|drive|make|give|eat|drink|move)|it (?:didn't|doesn't|hurts|stopped|won't|"
+    r"still|is still)|is (?:it|that|this) (?:\w+ )?(?:dangerous|bad|serious))\b|^(?:but|no|why|really|yes)\b.{0,25}$"
 )
 NEW = re.compile(
     r"\b(?:joking|kidding|joke|false alarm|never mind|thanks?|thank you|new topic|story|weather|rain|birthday|dinner|"
-    r"cook|recipe|game|film|movie|"
-    r"music|song|news|timer|what time)\b|"
-    r"^(?:who|where|which (?!number)|when (?:was|did|is)|what (?:is|was|are) |what's the (?!number)|tell me (?:a|an|"
-    r"about)|"
-    r"how (?:tall|old|big|far|high|heavy|many people)|play|sing)\b"
+    r"cook|recipe|game|film|movie|music|song|news|timer|what time)\b|^(?:who|where|which (?!number)|when (?:was|did|"
+    r"is)|what (?:is|was|are) |what's the (?!number)|tell me (?:a|an|about)|how (?:tall|old|big|far|high|heavy|"
+    r"many people)|play|sing)\b"
 )
 HOW_MUCH = re.compile(
     r"\bhow (?:much|many|often)\b.*\b(?:take|have|give|of (?:it|them|that))\b|\bcan i (?:take|give)\b"
