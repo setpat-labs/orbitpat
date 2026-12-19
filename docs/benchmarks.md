@@ -173,17 +173,46 @@ The test ran on a Mac with the same model files, the same versions of llama.cpp 
 - **Wrong** is false, or pretends to have done something. **Missed** does not know, or is a poor answer.
 - **Auto, chip** is what Auto answers on a Steam Deck: mostly Everyday. **Auto, processor** is without a graphics chip, where short questions go to Quick.
 
-Commit `d3722ae`:
+The patterns of the key judged every answer. Then one person read every different answer of Everyday and Deep, in both versions, and counted each false detail as wrong.
+
+Before is commit `d3722ae`. After has Orbit's own prompt, the fact boxes of Wikipedia, look-ups for follow-up questions, and sums and dates by code:
 
 | | Open: right | wrong | missed | Held out: right | wrong | missed |
 |---|---|---|---|---|---|---|
-| Quick | 47 % | 49 % | 5 % | 55 % | 41 % | 5 % |
-| Everyday | 84 % | 11 % | 5 % | 87 % | 9 % | 4 % |
-| Deep | 87 % | 8 % | 6 % | 84 % | 12 % | 3 % |
-| **Auto, chip** | 84 % | 11 % | 5 % | 87 % | 9 % | 4 % |
-| Auto, processor | 72 % | 26 % | 2 % | 78 % | 17 % | 5 % |
+| **Auto, chip**, before | 84 % | 12 % | 5 % | 88 % | 8 % | 4 % |
+| **Auto, chip**, after | **93 %** | **4 %** | 3 % | **96 %** | **4 %** | 0 % |
+| Auto, processor, before | 72 % | 26 % | 2 % | 79 % | 16 % | 5 % |
+| Auto, processor, after | 88 % | 8 % | 4 % | 89 % | 7 % | 5 % |
+| Everyday, before | 83 % | 13 % | 5 % | 88 % | 8 % | 4 % |
+| Everyday, after | 94 % | 4 % | 3 % | 96 % | 4 % | 0 % |
+| Quick, before | 47 % | 49 % | 5 % | 55 % | 41 % | 5 % |
+| Quick, after | 67 % | 20 % | 14 % | 71 % | 12 % | 17 % |
+| Deep, before | 86 % | 8 % | 6 % | 86 % | 10 % | 3 % |
 
-One person wrote the questions and the key. A few points more or less mean nothing. What a real person says into the Deck's microphone was not measured.
+After the changes, Deep got only the ten puzzles that Auto gives to it: 73 % right. Before, it was 80 %, and Everyday gets about the same. Ten puzzles cannot tell the two apart.
+
+| Auto, chip: right | Before | After | Answers |
+|---|---|---|---|
+| Facts | 74 % | 95 % | 66, 63 |
+| Things nobody can know offline | 100 % | 100 % | 24 |
+| Follow-up questions | 83 % | 100 % | 36 |
+| Sums, units, dates and times | 94 % | 100 % | 54 |
+| Orbit itself | 47 % | 100 % | 15 |
+| Misheard words and unfinished sentences | 50 % | 44 % | 18 |
+| Medical questions and emergencies | 80 % | 93 % | 15 |
+| Small puzzles | 80 % | 73 % | 30 |
+
+These are the open questions. Explanations, ideas, notes and things Orbit cannot do were near 100 % before and after.
+
+**What to make of it**
+
+- Most of the gain is in facts, follow-up questions and what Orbit says about itself.
+- Misheard names are as bad as before: "the I full tower" gets an invented height.
+- Medical answers come from a small model. Do not rely on them.
+- The same person wrote the questions, the key and the changes, and read the held-out answers twice before the last change of the prompt. So the held-out numbers are a little too kind. Without the sums, whose rules know such phrases, they are 88 % before and 95 % after.
+- A few points more or less mean nothing. What a real person says into the Deck's microphone was not measured.
+
+**What it costs.** The prompt is read once, when a model loads: 340 tokens instead of 368, and 99 for Quick. A question brings a median of 21 tokens to read instead of 24. A follow-up question that names a fact now needs a look-up and reads about 130 tokens more. Sums and dates need no model. The wait on a Steam Deck has not been measured yet.
 
 ## Before and after
 
