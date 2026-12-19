@@ -1020,6 +1020,14 @@ class WindowTest(unittest.TestCase):
         self.assertFalse("I’ll remember" in self.seen() or app.undo_button.visible)
         self.assertIs(app.focus, app.left)
 
+    def test_a_remembered_fact_is_what_stands_out(self):
+        app = self.app
+        app._offer(["2026-12-17: I have a dog"])
+        app.update_view()
+        texts = [item for item in app.cv.find_withtag("words") if app.cv.type(item) == "text"]
+        (quote,) = [item for item in texts if app.cv.itemcget(item, "fill") == app.cv.skin.accent]
+        self.assertEqual(app.cv.itemcget(quote, "text"), "“I have a dog”")
+
     def test_remembering_never_gets_in_the_way(self):
         app = self.app
         self.learn("My name is Ana.")

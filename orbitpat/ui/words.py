@@ -1,6 +1,6 @@
 """The words below Orbit: one moment of a conversation at a time. The whole of it is in chat.py."""
 
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 
 from ..scene import BASE, LARGE, SMALL, Stage, label, measure, roundbox, shorten, wrap
 
@@ -21,6 +21,7 @@ class Moment:
     """What there is to read. Either a title with something below it, or what you said and the answer."""
 
     title: str = ""
+    _: KW_ONLY
     lead: str = ""  # Between the title and the quote.
     quote: str = ""
     text: str = ""

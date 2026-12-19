@@ -158,7 +158,7 @@ class Layout:
             return self.exchange(names[state], kept if state == "done" and not self.auto else "")
         if self.remembered:
             facts = "It is in your notes, on this device. To hear everything,\nask “What do you know about me?”"
-            return Moment("I’ll remember this about you", f"“{self.memory_text}”", facts)
+            return Moment("I’ll remember this about you", quote=f"“{self.memory_text}”", text=facts)
         if title:
             return Moment(title, text=body)
         if self.mode != "hermes":
