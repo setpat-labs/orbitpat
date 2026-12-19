@@ -9,10 +9,12 @@ BEFORE_NAMES = {"mr", "mrs", "ms", "dr", "prof", "st", "mt", "vs", "gen", "col",
 MONTHS = {"jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"}
 # Models like to say that they noted something. They cannot: notes.note_in() saves, and only after "Remember that".
 CLAIM = re.compile(
-    r"\bI(?:['’]ve| have|(?P<later>['’]ll| will)) (?:\w+ly |now |just |also )?(?:noted\b|made? a note\b|"
-    r"keep .*\bin mind\b|(?:remembered|saved?|stored?|recorded|note) (?:that|it|this|your?)\b|(?:written|"
-    r"write) (?:that|it|this) down\b|add(?:ed)? .*\bto (?:your|the|my) (?:notes|list|memory)\b|remember (?:(?:your|where)\b|(?:that|it|this)(?:"
-    r"[.,!]|$| (?:for|you|your|he|she|it|the)\b| (?:\w+ ){1,2}(?:is|are|has|have|needs?|likes?)\b)))|"
+    r"\bI(?:['’]ve| have|(?P<later>['’]ll| will)) (?:\w+ly |now |just |also )?"
+    r"(?:noted\b|made? a note\b|keep .*\bin mind\b|(?:written|write) (?:that|it|this) down\b|"
+    r"(?:remembered|saved?|stored?|recorded|note) (?:that|it|this|your?)\b|"
+    r"add(?:ed)? .*\bto (?:your|the|my) (?:notes|list|memory)\b|"
+    r"remember (?:your|where)\b|remember (?:that|it|this)(?:[.,!]|$| (?:for|you|your|he|she|it|the)\b|"
+    r" (?:\w+ ){1,2}(?:is|are|has|have|needs?|likes?)\b))|"
     r"\bI (?:won['’]t|will not) forget\b|^(?:okay, |ok, )?noted\b",
     re.IGNORECASE,
 )
