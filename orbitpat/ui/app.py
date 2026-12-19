@@ -7,7 +7,6 @@ on is dropped.
 
 import queue
 import threading
-import time
 import tkinter as tk
 from pathlib import Path
 
@@ -87,7 +86,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.policy = "auto"
         self.last_tier = self.turn_tier = None
         self.route_reason = ""
-        self.checking = False
+        self.checking = self.first = False  # The sound and microphone test is on, and it started by itself.
+        self.step = 0
         self.saved_view = None
         self.push_to_talk = config.push_to_talk
         self.auto = False  # A conversation is going on.
@@ -125,6 +125,10 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.set_mode("hermes")
         self.pump()
         self.animate()
+        if self.is_new():
+            self.audio_check(first=True)
+        else:
+            self.not_new()
 
     def work(self, key, function):
         turn = self.turn
@@ -154,25 +158,9 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.timers["pump"] = self.root.after(70, self.pump)
 
     def handle(self, key, data):
-        if key == "test_voice" and self.checking:
-            if self.muted():
-                self.show("error", "The speakers are muted", "Unmute them and choose Play test again.")
-                return
-            self.levels, self.voice_start = audio.envelope(data), time.monotonic()
-            self.show("playing", "Playing a test", f"{SCREEN_NAME} is ready.")
-            self.player = audio.Player()
-            self.player.add(data)
-            self.player.finish()
-            self.work("test_played", self.player.run)
-        elif key == "test_played" and self.checking:
-            advice = (
-                f"If you heard “{SCREEN_NAME} is ready”, hold the button and say “What is the capital of China?” "
-                "Otherwise choose another output in the sound settings of your device."
-            )
-            self.show("idle", f"Did you hear {SCREEN_NAME}?", advice)
-        elif key == "fail" and data in ("test_voice", "test_played"):
-            self.show("error", "Sound test failed", "Choose another output in the sound settings of your device.")
-        elif key == "pcm":
+        if self.checking and self.check_event(key, data):
+            return
+        if key == "pcm":
             if len(data) < 9600 or max(memoryview(data).cast("h"), default=0) < 140:
                 self.show(
                     "error", "I didn’t catch that", "Hold the button until you have said everything.\nThen try again."
@@ -240,7 +228,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         elif len(words) > MAX_QUESTION:
             self.show("error", "That was too long", "Please ask a shorter question.")
         elif self.checking:
-            self.show("idle", "It works. I heard you say:", words)
+            self.check_heard(words)
         else:
             self.words = words
             self.show("review", "You asked", words)

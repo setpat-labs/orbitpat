@@ -20,6 +20,9 @@ class Talk:
     def action(self):
         if self.reading:
             self.stop_reading()
+        if self.checking:
+            self.check_action()
+            return
         if self.auto:
             self.stop_auto()
             return
@@ -118,7 +121,7 @@ class Talk:
         if self.auto:
             return
         if self.checking:
-            self.check_speakers()
+            self.check_secondary()
         elif self.state in ("idle", "error"):
             self.sample_start()
         elif self.state == "review":

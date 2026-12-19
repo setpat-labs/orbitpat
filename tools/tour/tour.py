@@ -70,8 +70,14 @@ class Tour:
 
     # What a scene can do
 
-    def open(self, push=False):
-        """Opens the window and tells the rest of the scene where it is. With `push`, Hermes waits for the button."""
+    def open(self, push=False, first=False):
+        """Opens the window and tells the rest of the scene where it is.
+
+        With `push`, Hermes waits for the button. With `first`, nobody has used Orbit here before.
+        """
+        self.config.file.unlink(missing_ok=True)
+        if not first:
+            config.start_file(self.config.file)
         with mock.patch("orbitpat.ui.app.names", return_value={"A": "A", "B": "B"}):  # As on a Steam Deck.
             app = self.app = ui.App(self.config)
         app.push_to_talk = push
