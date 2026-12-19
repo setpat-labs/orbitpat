@@ -192,8 +192,21 @@ class SkinWindowTest(unittest.TestCase):
                     self.check_drawing(app, skin)
                     app.audio_check()
                     self.check_drawing(app, skin)
+                    app.audio_check()
+                    self.check_settings(app, skin)
                 finally:
                     app.close()
+
+    def check_settings(self, app, skin):
+        """Every row of every page, also in the state where most of it cannot be changed."""
+        for mode in ("creative", "hermes"):
+            app.set_mode(mode)
+            for page in ("settings", "advanced", "clear"):
+                app.open_settings(page)
+                for row in range(len(app.rows())):
+                    app.choose_row(row)
+                    self.check_drawing(app, skin)
+            app.close_settings()
 
     def test_a_choice_applies_at_once_and_is_remembered(self):
         app = self.open()
@@ -216,27 +229,10 @@ class SkinWindowTest(unittest.TestCase):
     def test_a_failed_save_is_shown(self):
         app = self.open()
         self.addCleanup(app.close)
-        with mock.patch("orbitpat.ui.menus.save_skin", side_effect=PermissionError):
+        with mock.patch("orbitpat.ui.settings.save_skin", side_effect=PermissionError):
             app.select_skin("paper")
         self.assertEqual(app.skin_name, "paper")
         self.assertIn("could not be saved", app.cv.itemcget(app.topline, "text"))
-
-    def test_the_menu_opens_clear_of_the_pointer(self):
-        app = self.open()
-        self.addCleanup(app.close)
-        left, top, right, bottom = map(round, app.cv.at(*app.menu_button.frame))
-        # Where the pointer is when somebody opens the Menu. A line can make the Menu wide: "Hears with".
-        app.cv.event_generate("<Motion>", warp=True, x=(left + right) // 2, y=(top + bottom) // 2)
-        app.root.update()
-        app.open_menu()
-        app.root.update()
-        self.assertGreater(app.menu.winfo_reqwidth(), 300, "wide enough to reach the middle of a small screen")
-        menu = app.skin_menu
-        self.assertEqual(menu.index("end"), len(SKINS) - 1)
-        self.assertTrue(menu.entrycget(0, "accelerator"))
-        self.assertGreaterEqual(app.menu.winfo_rooty() - app.root.winfo_rooty(), bottom)
-        self.assertIsNone(app.menu.index("active"), "letting go of the button must not choose anything")
-        app.menu.unpost()
 
 
 if __name__ == "__main__":
