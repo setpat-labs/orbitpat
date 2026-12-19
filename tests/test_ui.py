@@ -17,7 +17,7 @@ from orbitpat.config import Config, load
 from orbitpat.notes import facts
 from orbitpat.skins import SKINS
 
-from .fakes import clip, fake_mic, fake_paplay
+from .fakes import clip, fake_mic, fake_paplay, open_window
 
 TURNS = (
     ("fast", "What is the capital of China?"),
@@ -48,12 +48,10 @@ class WindowTest(unittest.TestCase):
         gc.collect()
 
     def open(self, config):
-        app = self.app = ui.App(config)
+        app = self.app = open_window(config)
         self.windows = [*getattr(self, "windows", []), app]
         self.addCleanup(self.close_windows)
         app.root.report_callback_exception = lambda kind, error, trace: self.broken.append(repr(error))
-        app.muted = lambda: False
-        app.mic_status = lambda: ("microphone", "")
         app.speech = False
         self.asked = []
 
