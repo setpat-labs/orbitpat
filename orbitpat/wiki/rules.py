@@ -16,7 +16,16 @@ FACT = (
 PERSONAL = (
     r"i|i'm|me|my|mine|we|our|you|your|yours|it|this|these|those|they|them|he|she|his|her|"
     r"(?:is|was|are|about|did|does) that|today|tonight|tomorrow|yesterday|weather|the time$|"
-    r"plus|minus|times|divided by|percent of"
+    r"plus|minus|times|divided by|percent of|which one|the (?:first|second|last|other) one"
+)
+# Stands for what the exchange before was about: "And how tall is it?"
+THEIRS = r"his|her|its|their"
+MEANT = rf"it|he|she|him|they|them|there|{THEIRS}"
+LINK = r"^(?:(?:and|but|so|okay|ok|then|um|uh) )+"
+NAME = r"(?:[A-Z][\w'-]*\.?(?: (?:of|the|de|van|von|da) (?=[A-Z]))? ?)+"
+SMALL = (
+    "The|A|An|It|He|She|They|In|On|At|There|This|That|These|Those|Its|His|Her|Yes|No|I|You|We|"
+    "What|Who|When|Where|How|Which|Why|Is|Are|Do|Does|Did|Tell|Most|About"
 )
 
 
@@ -32,6 +41,47 @@ def for_model(words):
     return words if subject == words.strip() else f"Tell me about {subject}"
 
 
+def names(text):
+    """Runs of words with capitals, such as "J. R. R. Tolkien".
+
+    Every sentence begins with a capital. A lone word there is a name only if it does something: "Ottawa is".
+    """
+    found = []
+    for match in re.finditer(NAME, text.replace("’", "'")):
+        name = re.sub(rf"^(?:(?:{SMALL}) )+", "", match[0].strip() + " ").strip()
+        first = not match.start() or text[: match.start()].rstrip()[-1:] in (".", "!", "?")
+        if first and " " not in name and not re.match(r"(?:is|was|has|had|\w+ed)\b|\W*$", text[match.end() :]):
+            continue
+        if len(name) > 2 and not re.fullmatch(SMALL, name):
+            found.append(name if re.search(r"\b[A-Z]\.$", name) else name.rstrip("."))
+    return found
+
+
+def subject_before(history, word):
+    """What "it", "he" or "there" means after the last exchange, or None."""
+    if len(history) < 2:
+        return None
+    question, answer = history[-2]["content"], history[-1]["content"]
+    asked = names(question)
+    said = names(answer)
+    # The one that the answer begins with, or else the one that it adds: "The capital of Canada is Ottawa."
+    new = [name for name in said if answer.startswith(name) or name.lower() not in question.lower()]
+    # "Who wrote The Hobbit?" makes a person of the new name, and "it" is still the book.
+    if word in ("it", "its") and re.match(r"who", question, re.I):
+        new = []
+    return new[0] if new else asked[-1] if asked else None
+
+
+def complete(text, history):
+    """ "And how tall is it?" as a question that can be looked up: "how tall is Mount Everest"."""
+    text = re.sub(LINK, "", text, flags=re.I)
+    found = re.search(rf"\b({MEANT})\b", text, re.I)
+    if not found or not re.match(FACT, text, re.I):
+        return text
+    subject = subject_before(history, found[1].lower())
+    return f"{text[: found.start()]}{subject}{text[found.end() :]}" if subject else text
+
+
 def search_words(words, history=()):
     """What to search for, or None when Wikipedia is not needed.
 
@@ -44,8 +94,9 @@ def search_words(words, history=()):
             return rest
         earlier = [turn["content"] for turn in history if turn["role"] == "user"]
         return plain(earlier[-1]) if earlier else None
-    if not re.match(FACT, text, re.I):
-        return None
+    text = complete(re.sub(r"\b(?:um|uh|erm)\b", "", text).strip(), history)
+    if not re.match(FACT, text, re.I) or re.search(r"\b(?:a|an|the|of|in|is|did|does)$", text, re.I):
+        return None  # The second kind broke off: "What is the".
     subject = re.sub(r"^tell me about ", "", text, flags=re.I)
     if re.search(rf"\b(?:{PERSONAL})(?!\w)", subject, re.I) or re.search(r"\d\s*[-+*/×÷]\s*\d", words):
         return None

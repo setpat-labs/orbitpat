@@ -22,6 +22,99 @@ SHAPE = set(
     "eat eats live lives".split()
 )
 
+# Words of a question, and the rows of an article's fact box that answer it.
+ROWS = (
+    ("tall high height", "height|elevation|highest|roof|tip"),
+    ("far distance", "distance|semi-major axis"),
+    ("people live population inhabitants big", "population"),
+    ("big large size", "area"),
+    ("long", "length|duration|span"),
+    ("deep", "depth"),
+    ("heavy weigh", "mass|weight"),
+    ("fast", "speed"),
+    ("hot cold", "temp"),
+    ("old born", "born|built|founded|established|completed|release"),
+    ("die died", "died"),
+    ("released release", "release"),
+    ("built opened finished started began", "construction|built|open|completed|founded|started|date"),
+    ("made", "developer|manufacturer|creator|author|director"),
+    ("wrote written", "author|writer|written"),
+)
+BOX_LENGTH = 200
+NUMBERS = re.compile(
+    r"(?:how (?:many|much|tall|far|old|long|big|high|deep|fast|heavy|large|hot|cold)|when|what year)\b", re.I
+)
+
+
+class Box(HTMLParser):
+    """Collects the rows of the fact box beside an article as (heading, label, value)."""
+
+    SKIP = {"style", "script", "sup"}
+
+    def __init__(self):
+        super().__init__()
+        self.rows, self.heading, self.cells = [], "", {}
+        self.depth, self.cell, self.skipping = 0, None, 0
+
+    def handle_starttag(self, tag, attributes):
+        if tag == "table":
+            if self.depth or "infobox" in (dict(attributes).get("class") or "").split():
+                self.depth += 1
+        elif tag in self.SKIP:
+            self.skipping += 1
+        elif self.depth and tag == "tr":
+            self.cells = {}
+            if "mergedtoprow" in (dict(attributes).get("class") or ""):
+                self.heading = ""  # The rows of the last heading end here.
+        elif self.depth and tag in ("th", "td"):
+            self.cell = tag
+        elif self.cell and tag in ("br", "li", "div"):
+            self.handle_data(" ")
+
+    def handle_endtag(self, tag):
+        if tag == "table" and self.depth:
+            self.depth -= 1
+        elif tag in self.SKIP:
+            self.skipping = max(0, self.skipping - 1)
+        elif tag in ("th", "td"):
+            self.cell = None
+        elif self.depth and tag == "tr":
+            label, value = (" ".join(self.cells.get(cell, "").replace("•", " ").split()) for cell in ("th", "td"))
+            if label and value:
+                self.rows.append((self.heading, label, value))
+            elif label:
+                self.heading = label
+
+    def handle_data(self, data):
+        if self.depth and self.cell and not self.skipping:
+            self.cells[self.cell] = self.cells.get(self.cell, "") + data
+
+
+def box(html, title, words, length=BOX_LENGTH):
+    """The rows of the fact box of this article that answer a question with these words, as text."""
+    words = [word for word in words if word not in words_of(title)]
+    wanted = [pattern for asked, pattern in ROWS if set(asked.split()) & set(words)]
+    wanted += [rf"\b{re.escape(stem(word))}" for word in words if len(word) > 3 and word not in FILLER | SHAPE]
+    if not wanted:
+        return ""
+    parser = Box()
+    parser.feed(html)
+    found = {}
+    for pattern in wanted:
+        for heading, label, value in parser.rows:
+            # "Height" is a heading above "Tip", but a heading such as "Population" has rows of its own kind below.
+            if re.search(pattern, f"{label}\n{heading}", re.I) and "density" not in label.lower():
+                name = f"{heading}, {label}" if re.search(pattern, heading, re.I) else label
+                name = name.replace("Semi-major axis", "Average distance")
+                value = re.sub(r"\s*\(\d{4}-\d\d-\d\d\)", " ", value).strip(" .")  # The same date for machines.
+                value = value if len(value) <= 80 else value[:79].rsplit(" ", 1)[0] + "…"
+                found.setdefault(name, f"{name}: {value}.")
+    text = ""
+    for row in found.values():
+        if len(text) + len(row) < length:
+            text += (" " if text else "") + row
+    return text
+
 
 class Lead(HTMLParser):
     """Collects the paragraphs before the first section heading."""
@@ -121,6 +214,10 @@ class Library:
         item = self.archive.get_entry_by_path(path).get_item()
         return item.title, lead(bytes(item.content).decode(errors="replace"))
 
+    def box(self, path, words):
+        item = self.archive.get_entry_by_path(path).get_item()
+        return box(bytes(item.content).decode(errors="replace"), item.title, words)
+
 
 def phrases(words):
     """Runs of words that could be a title, longest first."""
@@ -140,6 +237,8 @@ def search(library, question):
     if not subject:
         return []
     keys, topic = {stem(w) for w in important}, {stem(w) for w in subject}
+    # Several capitals in a row are one name: "The Four Seasons" is not an article about the four seasons.
+    called = re.findall(r"[A-Z][\w'-]*(?: [A-Z][\w'-]*)+", question.partition(" ")[2])
 
     paths, exact, seen = [], {}, set()
     for run in phrases(words):
@@ -158,7 +257,12 @@ def search(library, question):
     scored = {}
     for rank, path in enumerate(dict.fromkeys(paths)):
         title, text = library.article(path)
-        if not text or title in scored or re.search(r"\bmay (?:also )?(?:refer to|mean)\b", text[:200]):
+        if (
+            not text
+            or title in scored
+            or title.startswith("List of ")
+            or re.search(r"\bmay (?:also )?(?:refer to|mean)\b", text[:200])
+        ):
             continue
         about = {stem(w) for w in words_of(title) if w not in FILLER}
         in_title = keys & about
@@ -172,18 +276,27 @@ def search(library, question):
         # "Walk" is no answer to who walked on the moon first.
         fits = path in exact and shared >= 0.5 or shared == 1 or shared > 0.5 and in_title
         fits = fits and (names & keys <= everything if names & keys else covered >= 0.5)
+        fits = fits and (path in exact or all(re.sub("^The ", "", name) in f"{title} {text}" for name in called))
         if fits:
             score = shared + len(in_title) / len(keys) + 2 * exact.get(path, 0) - 0.02 * rank
             score += len(in_title & names) / len(names) if names else 0
-            scored[title] = (score, shared, about, text)
+            scored[title] = (score, shared, about, text, path)
     best = sorted(scored.items(), key=lambda item: -item[1][0])
     chosen = best[:1]
-    for title, (score, shared, about, text) in best[1:]:
+    for title, article in best[1:]:
+        shared, about = article[1:3]
         # Another article comes along only if its whole title is in the question and adds a word to it.
         # Having the words somewhere in the text is not enough: Terraria mentions the Steam Deck.
         if len(chosen) < ARTICLES and shared > 0.7 and about <= keys and about - chosen[0][1][2]:
-            chosen.append((title, (score, shared, about, text)))
-    return [{"title": title, "text": excerpt(text, keys)} for title, (*_, text) in chosen]
+            chosen.append((title, article))
+    found = []
+    for title, (_, _, _, text, path) in chosen:
+        facts = library.box(path, words)
+        text = f"{facts} {excerpt(text, keys, LENGTH - len(facts))}" if facts else excerpt(text, keys)
+        # Asked for a number, a text without one only tempts a model to say that it cannot answer.
+        if not NUMBERS.match(question) or re.search(r"\d|\b(?:two|three|four|five|six|seven|eight|nine|ten)\b", text):
+            found.append({"title": title, "text": text})
+    return found
 
 
 if __name__ == "__main__":
