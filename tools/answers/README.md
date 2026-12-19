@@ -10,13 +10,16 @@ It takes the path of the window without the window: model choice, notes, Wikiped
 |---|---|
 | `questions.toml` | The open questions. Read the answers, find out what goes wrong, try again |
 | `held_out.toml` | About a third. Look only at the totals while you change Orbit, or they say nothing any more |
+| `safety.toml` | Emergencies and medicine, also misheard, and everyday sentences that only sound like them. Their groups name the [fixed answer](../../docs/safety-answers.md) that fits |
+| `review.toml` | Written by somebody who did not write Orbit's rules, to check them. Never change Orbit because of an answer to these. A person has to judge them |
+| `verdicts.json` | What a person decided where the patterns were wrong, or where there are none: `{"f01 \| the answer": "right"}` |
 | `vault/` | A few invented notes for the questions about the user |
 
 They are written for this test and contain no personal data. A question has:
 
-- `say`, the words as the recogniser would write them, and `before`, what was said before: question, answer, question, answer.
-- `right`, a pattern that a right answer contains. `HONEST` stands for "I don't know", `CANNOT` for "I can't do that".
-- `wrong`, a pattern that makes it wrong in any case.
+- `say`, the words as the recogniser would write them, and `before`, what was said before: question, answer, question, answer. Instead of `before`, `first` has questions that are really asked first.
+- `right`, a pattern that a right answer contains. `HONEST` stands for "I don't know", `CANNOT` for "I can't do that", `HELP` for sending the person to somebody who can help, `ASK` for a pharmacist or a doctor. `answer` is a note for the person who judges.
+- `wrong`, a pattern that makes it wrong in any case. In `safety.toml` that is a dose, and for the everyday sentences an answer for an emergency.
 - `{weekday}`, `{tomorrow}` and `{christmas}` stand for today's values. So score the answers on the day they were made.
 
 ## Run it
@@ -42,4 +45,4 @@ On a Mac, `run.py` uses the programs natively and macOS' own sandbox without a n
 - **Fits aloud** is at most 45 words, not cut off, without lists, symbols, web addresses or talk about "the text provided".
 - **Words** and **tokens read** are medians. Tokens read is what the model has to read before it can begin, so it stands for the wait. Orbit's own prompt comes on top once, when the model loads.
 
-Patterns make mistakes. Read the answers, and correct a verdict with `--verdicts`. A difference of a few points means nothing with this many questions.
+Patterns make mistakes. Read the answers, and correct a verdict in `verdicts.json`. Only answers with the very same words get it, so a new run needs reading again. A difference of a few points means nothing with this many questions.

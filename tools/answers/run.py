@@ -1,6 +1,6 @@
 """Asks Orbit the questions of this folder and saves the answers. See README.md.
 
-    PYTHONPATH=. python3 tools/answers/run.py ANSWERS.jsonl [--models fast,balanced,deep] [--only f01,c02] [--times 1]
+    PYTHONPATH=. python3 tools/answers/run.py ANSWERS.jsonl [--models fast,balanced] [--sets open,safety] [--times 1]
 
 This is the path of the window without the window: notes, Wikipedia, prompt, conversation history, Hermes with
 the real model, and the text as it goes to the voice. Every model gets every question. score.py then works out
@@ -25,7 +25,12 @@ from orbitpat.wiki import Wiki
 from orbitpat.wiki.rules import for_model
 
 HERE = Path(__file__).resolve().parent
-SETS = {"open": HERE / "questions.toml", "held-out": HERE / "held_out.toml"}
+SETS = {
+    "open": HERE / "questions.toml",
+    "held-out": HERE / "held_out.toml",
+    "safety": HERE / "safety.toml",
+    "review": HERE / "review.toml",
+}
 
 
 def questions(name):
@@ -63,6 +68,9 @@ class Orbit:
         earlier = question["before"][::2]
         for said, answer in zip(earlier, question["before"][1::2], strict=True):
             transcript.add(Turn(said, "Hermes", answer=answer))
+        for said in question.get("first", []):
+            transcript.add(Turn(said, "Hermes", answer=self.answer(said, transcript, tier)["spoken"]))
+        earlier += question.get("first", [])
         history = transcript.history()
         record = {
             **{key: question[key] for key in ("id", "set", "group", "say")},
@@ -71,13 +79,17 @@ class Orbit:
         }
         if note_in(words) or facts.request(words):
             return {**record, "found": [], "prompt": "", "answer": "", "spoken": "", "note": True}
+        return {**record, **self.answer(words, transcript, tier)}
+
+    def answer(self, words, transcript, tier):
+        history = transcript.history()
         snippets = context.gather([self.notes.find, lambda text: self.wiki.find(text, history)], words)
         prompt = context.prompt(for_model(words) if snippets else words, snippets)
         start = self.log.stat().st_size
         answer = self.hermes.reply(prompt, transcript.messages(words), tier)
         spoken = " ".join(cut(clean(answer), finished=True))
-        record |= {"found": [s.label for s in snippets], "prompt": prompt, "read": tokens_read(self.log, start)}
-        return {**record, "answer": answer, "spoken": spoken}
+        found = {"found": [s.label for s in snippets], "prompt": prompt, "read": tokens_read(self.log, start)}
+        return {**found, "answer": answer, "spoken": spoken}
 
     def stop(self):
         self.hermes.stop()
@@ -89,7 +101,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out", type=Path)
     parser.add_argument("--models", default=",".join(TIERS))
-    parser.add_argument("--sets", default=",".join(SETS))
+    parser.add_argument("--sets", default="open,held-out", help=", ".join(SETS))
     parser.add_argument("--only", default="", help="ids, separated by commas")
     parser.add_argument("--times", type=int, default=1)
     options = parser.parse_args()

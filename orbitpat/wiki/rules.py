@@ -2,6 +2,8 @@
 
 import re
 
+from ..context import own_people
+
 ASKED = (
     r"(?:please )?(?:can you |could you )?(?:look (?:it|that|this) up|look up|search wikipedia(?: for)?|"
     r"(?:check|ask) wikipedia(?: for| about)?|(?:according to|on|in|from) wikipedia)(?: please)?"
@@ -62,6 +64,10 @@ def subject_before(history, word):
     if len(history) < 2:
         return None
     question, answer = history[-2]["content"], history[-1]["content"]
+    # "I'm meeting Paris tomorrow. Where does she live?" is about somebody the user knows.
+    if word not in ("it", "its", "there") and re.search(r"\b(?:I|[Mm]y|[Ww]e|[Oo]ur)\b", question):
+        if not question.endswith("?") and not re.match(FACT, question, re.I):
+            return None
     asked = names(question)
     said = names(answer)
     # The one that the answer begins with, or else the one that it adds: "The capital of Canada is Ottawa."
@@ -98,6 +104,9 @@ def search_words(words, history=()):
     if not re.match(FACT, text, re.I) or re.search(r"\b(?:a|an|the|of|in|is|did|does)$", text, re.I):
         return None  # The second kind broke off: "What is the".
     subject = re.sub(r"^tell me about ", "", text, flags=re.I)
+    own = own_people("\n".join(turn["content"] for turn in history if turn["role"] == "user"))
+    if own & set(re.findall(r"[A-Z]\w+", subject)):
+        return None
     if re.search(rf"\b(?:{PERSONAL})(?!\w)", subject, re.I) or re.search(r"\d\s*[-+*/×÷]\s*\d", words):
         return None
     return subject
