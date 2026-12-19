@@ -189,7 +189,7 @@ Before is commit `d3722ae`. After has Orbit's own prompt, the fact boxes of Wiki
 | Quick, after | 67 % | 20 % | 14 % | 71 % | 12 % | 17 % |
 | Deep, before | 86 % | 8 % | 6 % | 86 % | 10 % | 3 % |
 
-After the changes, Deep got only the ten puzzles that Auto gives to it: 73 % right. Before, it was 80 %, and Everyday gets about the same. Ten puzzles cannot tell the two apart.
+After the changes, Deep got only the ten puzzles that Auto gives to it: 73 % right. Before, it was 80 %. Everyday gets 83 % of them now. Ten puzzles cannot tell the two apart.
 
 | Auto, chip: right | Before | After | Answers |
 |---|---|---|---|
@@ -209,7 +209,7 @@ These are the open questions. Explanations, ideas, notes and things Orbit cannot
 - Most of the gain is in facts, follow-up questions and what Orbit says about itself.
 - Misheard names are as bad as before: "the I full tower" gets an invented height.
 - Medical answers come from a small model. Do not rely on them.
-- The same person wrote the questions, the key and the changes, and read the held-out answers twice before the last change of the prompt. So the held-out numbers are a little too kind. Without the sums, whose rules know such phrases, they are 88 % before and 95 % after.
+- The same person wrote the questions, the key and the changes, and read the held-out answers three times before the last change of the prompt. So the held-out numbers are a little too kind. Without the sums, whose rules know such phrases, they are 88 % before and 95 % after.
 - A few points more or less mean nothing. What a real person says into the Deck's microphone was not measured.
 
 **What it costs.** The prompt is read once, when a model loads: 340 tokens instead of 368, and 99 for Quick. A question brings a median of 21 tokens to read instead of 24. A follow-up question that names a fact now needs a look-up and reads about 130 tokens more. Sums and dates need no model. The wait on a Steam Deck has not been measured yet.
