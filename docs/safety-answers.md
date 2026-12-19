@@ -1,6 +1,6 @@
 # Fixed answers for emergencies and medicine
 
-**No medical professional has checked these answers.** They are short forms of official advice, written by a programmer. Orbit is no medical device and no replacement for calling for help.
+**No medical professional has checked these answers.** They are short forms of official advice, written by Claude, an AI model. Orbit is no medical device and no replacement for calling for help.
 
 A small language model can name a deadly dose, or say that all is well. So when somebody tells Orbit of an emergency, or asks how much medicine to take, no model is asked. Orbit gives one of the answers below, in every tab and with every model, at once and without looking anything up.
 
