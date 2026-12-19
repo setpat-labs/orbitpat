@@ -1,6 +1,6 @@
 """Asks Orbit the questions of this folder and saves the answers. See README.md.
 
-    PYTHONPATH=. python3 tools/answers/run.py ANSWERS.jsonl [--models fast,balanced] [--sets open,safety] [--only f01] [--times 1]
+    PYTHONPATH=. python3 tools/answers/run.py ANSWERS.jsonl [--models fast,balanced] [--sets open,safety] [--times 1]
 
 This is the path of the window without the window: notes, Wikipedia, prompt, conversation history, Hermes with
 the real model, and the text as it goes to the voice. Every model gets every question. score.py then works out
@@ -25,7 +25,12 @@ from orbitpat.wiki import Wiki
 from orbitpat.wiki.rules import for_model
 
 HERE = Path(__file__).resolve().parent
-SETS = {"open": HERE / "questions.toml", "held-out": HERE / "held_out.toml", "safety": HERE / "safety.toml"}
+SETS = {
+    "open": HERE / "questions.toml",
+    "held-out": HERE / "held_out.toml",
+    "safety": HERE / "safety.toml",
+    "review": HERE / "review.toml",
+}
 
 
 def questions(name):

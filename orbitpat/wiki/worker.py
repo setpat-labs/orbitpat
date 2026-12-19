@@ -40,23 +40,66 @@ ROWS = (
     ("made", "developer|manufacturer|creator|author|director"),
     ("wrote written", "author|writer|written"),
 )
+# Titles such as "Jaws (movie)", and the questions that mean this one.
+KINDS = (("directed starred stars film movie", "movie|film"), ("wrote written author book", "novel|book|play"),
+         ("sang sings sung song band", "song|album|band|singer"), ("game developed", "game"))  # fmt: skip
 BOX_LENGTH = 200
+# "(923 – 955)" or "was": somebody of the past.
+FORMER = re.compile(r"\([^()]*\d{3,4}[^()]*[–—-][^()]*\d{3,4}\)|^(?!.*\bis\b).*\bwas\b")
 NUMBERS = re.compile(
     r"(?:how (?:many|much|tall|far|old|long|big|high|deep|fast|heavy|large|hot|cold)|when|what year)\b", re.I
 )
 
 
-class Box(HTMLParser):
+RAISED = str.maketrans("0123456789+-−", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻")
+
+
+def raised(text):
+    """Raised text as plain text: nothing for a footnote such as [1], and "10²²" for a power."""
+    text = text.strip()
+    if re.search(r"[\[\]]", text) or not re.fullmatch(r"[-+−]?\d+|st|nd|rd|th", text):
+        return ""
+    return text.translate(RAISED)
+
+
+class Page(HTMLParser):
+    """Gives the text of an article to add(), with raised numbers as such."""
+
+    def __init__(self):
+        super().__init__()
+        self.sup = None
+
+    def handle_starttag(self, tag, attributes):
+        if tag == "sup":
+            self.sup = ""
+        else:
+            self.start(tag, attributes)
+
+    def handle_endtag(self, tag):
+        if tag == "sup":
+            text, self.sup = raised(self.sup or ""), None
+            self.add(text)
+        else:
+            self.end(tag)
+
+    def handle_data(self, data):
+        if self.sup is None:
+            self.add(data)
+        else:
+            self.sup += data
+
+
+class Box(Page):
     """Collects the rows of the fact box beside an article as (heading, label, value)."""
 
-    SKIP = {"style", "script", "sup"}
+    SKIP = {"style", "script"}
 
     def __init__(self):
         super().__init__()
         self.rows, self.heading, self.cells = [], "", {}
         self.depth, self.cell, self.skipping = 0, None, 0
 
-    def handle_starttag(self, tag, attributes):
+    def start(self, tag, attributes):
         if tag == "table":
             if self.depth or "infobox" in (dict(attributes).get("class") or "").split():
                 self.depth += 1
@@ -69,9 +112,9 @@ class Box(HTMLParser):
         elif self.depth and tag in ("th", "td"):
             self.cell = tag
         elif self.cell and tag in ("br", "li", "div"):
-            self.handle_data(" ")
+            self.add(" ")
 
-    def handle_endtag(self, tag):
+    def end(self, tag):
         if tag == "table" and self.depth:
             self.depth -= 1
         elif tag in self.SKIP:
@@ -85,7 +128,7 @@ class Box(HTMLParser):
             elif label:
                 self.heading = label
 
-    def handle_data(self, data):
+    def add(self, data):
         if self.depth and self.cell and not self.skipping:
             self.cells[self.cell] = self.cells.get(self.cell, "") + data
 
@@ -107,6 +150,7 @@ def box(html, title, words, length=BOX_LENGTH):
                 name = f"{heading}, {label}" if re.search(pattern, heading, re.I) else label
                 name = name.replace("Semi-major axis", "Average distance")
                 value = re.sub(r"\s*\(\d{4}-\d\d-\d\d\)", " ", value).strip(" .")  # The same date for machines.
+                value = whole(value)
                 value = value if len(value) <= 80 else value[:79].rsplit(" ", 1)[0] + "…"
                 found.setdefault(name, f"{name}: {value}.")
     text = ""
@@ -116,17 +160,17 @@ def box(html, title, words, length=BOX_LENGTH):
     return text
 
 
-class Lead(HTMLParser):
+class Lead(Page):
     """Collects the paragraphs before the first section heading."""
 
     VOID = {"br", "img", "meta", "link", "hr", "wbr", "input", "source", "area", "col", "embed", "track"}
-    SKIP = {"style", "script", "sup", "table", "figure", "math"}
+    SKIP = {"style", "script", "table", "figure", "math"}
 
     def __init__(self):
         super().__init__()
         self.parts, self.skipping, self.inside, self.done = [], [], False, False
 
-    def handle_starttag(self, tag, attributes):
+    def start(self, tag, attributes):
         if tag in self.VOID:
             return
         if self.skipping:
@@ -138,7 +182,7 @@ class Lead(HTMLParser):
         elif tag == "p":
             self.inside = True
 
-    def handle_endtag(self, tag):
+    def end(self, tag):
         if self.skipping:
             if tag in self.skipping:
                 while self.skipping.pop() != tag:
@@ -147,7 +191,7 @@ class Lead(HTMLParser):
             self.inside = False
             self.parts.append("\n")
 
-    def handle_data(self, data):
+    def add(self, data):
         if self.inside and not self.skipping and not self.done:
             self.parts.append(data)
 
@@ -159,7 +203,12 @@ def lead(html):
     # Pronunciations and names in other scripts: noise for a voice, and many tokens for a model.
     text = re.sub(r"\([^()]*(?:[\u0250-\u1eff\u2c00-\ud7ff]|pronunciation)[^()]*\)", "", text)
     text = re.sub(r"\(\s*[;,]?\s*\)", "", text)
-    return re.sub(r"\s+([,.;:)])", r"\1", " ".join(text.split()))
+    return whole(re.sub(r"\s+([,.;:)])", r"\1", " ".join(text.split())))
+
+
+def whole(text):
+    """With "7.347 7" as one number."""
+    return re.sub(r"(\.\d{3})\s(?=\d)", r"\1", text)
 
 
 def words_of(text):
@@ -232,6 +281,9 @@ def search(library, question):
     words = words_of(question)
     # The first word always has a capital. Later ones that do are names, which matter most.
     names = {stem(w.lower()) for w in question.split()[1:] if w[:1].isupper()}
+    # "Jaws" is a film and no "Jaw", so a name with an s needs an article with that s.
+    plurals = {w.strip("?.,!") for w in question.split()[1:] if w[:1].isupper()}
+    plurals = {w for w in plurals if stem(w) != w}
     important = [w for w in words if w not in FILLER]
     subject = [w for w in important if w not in SHAPE] or important
     if not subject:
@@ -240,7 +292,12 @@ def search(library, question):
     # Several capitals in a row are one name: "The Four Seasons" is not an article about the four seasons.
     called = re.findall(r"[A-Z][\w'-]*(?: [A-Z][\w'-]*)+", question.partition(" ")[2])
 
+    now = re.match(r"who(?:'s| is) (?:the|currently|now)\b", question, re.I)
     paths, exact, seen = [], {}, set()
+    kinds = [kind for asked, found in KINDS if set(asked.split()) & set(words) for kind in found.split("|")]
+    for run in phrases(subject) if kinds else ():
+        for kind in kinds:
+            paths += list(library.titles(f"{' '.join(run)} {kind}"))[:1]
     for run in phrases(words):
         if not set(run) <= seen:
             found = list(library.titles(" ".join(run)))
@@ -264,7 +321,21 @@ def search(library, question):
             or re.search(r"\bmay (?:also )?(?:refer to|mean)\b", text[:200])
         ):
             continue
-        about = {stem(w) for w in words_of(title) if w not in FILLER}
+        # "Who is the king of England?" is not about one who was king a thousand years ago.
+        if now and path not in exact and FORMER.search(text[:250]):
+            continue
+        if any(stem(w.lower()) in words_of(title) and w not in f"{title} {text}" for w in plurals):
+            continue
+        sequel = re.search(r" (\d+|II|III|IV)$", title)
+        if sequel and sequel[1].lower() not in words:
+            continue
+        name, _, kind = title.partition(" (")
+        meant = any(kind.endswith(f"{wanted})") for wanted in kinds)
+        if meant and any(stem(w) in names and w not in words for w in words_of(name)):
+            continue  # "Aliens (movie)" is another one than "Alien".
+        about = {stem(w) for w in words_of(name if meant else title) if w not in FILLER}
+        if meant and about and about <= keys:
+            exact[path] = len(about) / len(keys)
         in_title = keys & about
         if len(in_title) > 1 and about <= keys and not {"from", "to", "for", "with"} & set(words_of(title)):
             exact[path] = max(exact.get(path, 0), len(in_title) / len(keys))
