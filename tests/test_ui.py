@@ -87,6 +87,10 @@ class WindowTest(unittest.TestCase):
             self.app.root.update()
             time.sleep(0.005)
 
+    def run_for(self, seconds):
+        end = time.monotonic() + seconds
+        self.wait_for(lambda: time.monotonic() >= end, "a pause")
+
     def line(self):
         """The line at the bottom."""
         return self.app.cv.itemcget(self.app.topline, "text")
@@ -306,7 +310,8 @@ class WindowTest(unittest.TestCase):
     def test_the_first_start_tests_the_sound_and_the_microphone(self):
         file = self.data / "orbitpat/config.toml"
         config = Config(data_dir=self.data, vault=self.data / "vault", file=file)
-        with mock.patch.object(audio, "muted", return_value=False), mock.patch.object(audio, "play"):
+        fake_paplay(self, self.data)
+        with mock.patch.object(audio, "muted", return_value=False):
             with mock.patch("orbitpat.speech.Speech.voice", return_value=clip(bytes(8820))):
                 self.reopen_with(config)
                 app = self.app
@@ -355,8 +360,13 @@ class WindowTest(unittest.TestCase):
         app = self.app
         self.assertIn("The speakers are muted", self.seen())
         self.assertEqual((self.button(), app.right.text), ("Play it again", "Go on"))
+        closed = []
+        app.close, close = lambda: closed.append(True), app.close
+        self.addCleanup(setattr, app, "close", close)
+        self.press("Escape")
         self.press("Escape")
         self.assertEqual((app.checking, app.page, self.button()), (False, "", "Hold to talk"))
+        self.assertEqual(closed, [], "skipping never closes the window")
         self.assertTrue(file.exists())
 
     def test_nobody_who_knows_orbit_gets_the_first_start(self):
@@ -370,6 +380,27 @@ class WindowTest(unittest.TestCase):
         file.touch()
         self.assertFalse(self.app.is_new(), "there are settings")
 
+    def test_the_first_start_never_comes_back(self):
+        file = self.data / "config.toml"
+        config = Config(data_dir=self.data, vault=self.data / "vault", file=file)
+        self.ask("My dog is called Biscuit.")  # Somebody from before there was a first start.
+        self.assertFalse(file.exists())
+        self.reopen_with(config)
+        self.assertFalse(self.app.checking)
+        self.clear_chat()
+        self.assertFalse((self.data / "conversation.json").exists())
+        self.reopen_with(config)
+        self.assertFalse(self.app.checking, "after Clear chat")
+        file.unlink()
+        with mock.patch.object(audio, "muted", return_value=True):
+            self.reopen_with(config)
+        self.assertTrue(self.app.checking)
+        self.press("Escape")
+        self.app.set_mode("quick")
+        self.ask("How many moons does Mars have?")
+        self.reopen_with(config)
+        self.assertFalse(self.app.checking, "after one question, which is not saved")
+
     def test_the_settings_can_run_the_test_again(self):
         app = self.app
         self.ask("What is Mars?")
@@ -380,15 +411,30 @@ class WindowTest(unittest.TestCase):
         self.wait_for(lambda: app.state == "error", "a voice that fails")
         self.assertIn("The sound test did not work", self.seen())
         app.speech_engine.voice = lambda text, name: clip(bytes(8820))
-        with mock.patch.object(audio, "play", lambda wav: time.sleep(0.3)):
-            self.press()
-            self.wait_for(lambda: app.state == "playing", "the test sentence")
-            self.wait_for(lambda: app.state == "idle", "its end")
+        sounds = fake_paplay(self, self.data)
+        self.press()
+        self.wait_for(lambda: app.state == "playing", "the test sentence")
+        self.wait_for(lambda: app.state == "idle", "its end")
+        self.assertEqual(sounds(), [bytes(8820)])
         self.press("Escape")
         self.assertEqual((app.page, app.rows()[app.row].title), ("settings", "Test sound and microphone"))
         self.press("Escape")
         self.assertEqual((app.state, app.words), ("done", "What is Mars?"), "the answer is still there")
         self.assertIn("Synthetic turn 1", self.seen())
+
+    def test_leaving_the_audio_check_stops_its_sound(self):
+        app = self.app
+        fake_paplay(self, self.data)
+        (self.data / "paplay").write_text("#!/bin/sh\ncat >/dev/null\nexec sleep 60\n")
+        app.speech_engine.voice = lambda text, name: clip(bytes(8820))
+        app.audio_check(first=True)
+        playing = lambda: [child for child in processes.children if child.args[0] == "paplay"]  # noqa: E731
+        self.wait_for(playing, "the sound")
+        (sound,) = playing()
+        self.press("Escape")
+        self.assertIsNotNone(sound.wait(1), "silent before the microphone can open")
+        self.run_for(0.1)
+        self.assertEqual((app.checking, app.state), (False, "idle"), "and nothing has failed")
 
     def test_hands_free_turn_and_spoken_stop(self):
         app = self.app
@@ -436,7 +482,8 @@ class WindowTest(unittest.TestCase):
     def press(self, key="Return"):
         self.app.root.event_generate(f"<{key}>")
         self.app.root.event_generate(f"<KeyRelease-{key}>")
-        self.wait_for(lambda: not self.app.held, "the end of the key press")  # Sooner, it counts as a held key.
+        # Sooner, it counts as a held key.
+        self.wait_for(lambda: not (self.app.held or self.app.back_held), "the end of the key press")
 
     def listening(self, note="I’m listening"):
         """Waits until the microphone is open, and checks that the screen says so."""
@@ -483,7 +530,58 @@ class WindowTest(unittest.TestCase):
         self.assertFalse(closed)
         self.mic_is_off("Conversation over")
         self.press("Escape")
+        self.assertFalse(closed, "a second press that comes at once was meant for the conversation")
+        self.wait_for(lambda: time.monotonic() > app.close_from, "a moment")
+        self.press("Escape")
         self.assertTrue(closed)
+
+    def test_closing_never_comes_as_a_surprise(self):
+        app, closed = self.app, []
+        app.close, close = lambda: closed.append(app.state), app.close
+        self.addCleanup(setattr, app, "close", close)
+
+        def hold(seconds):
+            """B, held down. Every repeat comes as a quick pair of "up" and "down"."""
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                app.root.event_generate("<Escape>")
+                self.run_for(0.02)
+                app.root.event_generate("<KeyRelease-Escape>")
+            self.wait_for(lambda: not app.back_held, "the end of the key press")
+
+        self.ask("What is Mars?")
+        app.read()
+        hold(1.5)
+        self.assertEqual((app.reading, closed), (False, []), "one step for one press")
+        app.auto = True
+        app.show("recording", "", "")
+        hold(1.5)
+        self.assertEqual((app.auto, closed), (False, []))
+        app.auto = True
+        app.show("recording", "", "")
+        self.run_for(0.1)
+        app.stop_auto("The microphone changed", "", "error")  # Just when somebody wants to stop it.
+        self.press("Escape")
+        self.assertEqual(closed, [])
+        self.review("What is Mars?")
+        for _ in range(3):
+            left, top, right, bottom = app.cv.bbox("hint3")
+            app.cv.event_generate("<Motion>", x=(left + right) // 2, y=(top + bottom) // 2)
+            app.cv.event_generate("<ButtonPress-1>", x=(left + right) // 2, y=(top + bottom) // 2)
+            self.run_for(0.1)
+        self.assertEqual((app.state, closed), ("idle", []), "a double click on the hint")
+        app.open_settings("advanced")
+        hold(1.5)
+        self.assertEqual(app.page, "settings")
+        hold(1.5)
+        self.assertEqual((app.page, closed), ("", []))
+        app.open_settings()
+        self.press("Escape")
+        self.press("Escape")
+        self.assertEqual(closed, [], "B has only just left the settings")
+        self.run_for(1.1)
+        self.press("Escape")
+        self.assertEqual(closed, ["idle"])
 
     def test_a_conversation_goes_on_after_silence_and_after_turns_that_come_to_nothing(self):
         app, checks = self.app, []
@@ -1028,6 +1126,38 @@ class WindowTest(unittest.TestCase):
         (quote,) = [item for item in texts if app.cv.itemcget(item, "fill") == app.cv.skin.accent]
         self.assertEqual(app.cv.itemcget(quote, "text"), "“I have a dog”")
 
+    def test_a_fact_is_offered_with_undo_after_a_problem_too(self):
+        app, dog, cat = self.app, "2026-12-17: I have a dog", "2026-12-18: I have a cat"
+        app.notes.unlearn = undone = mock.Mock()
+
+        def problem():
+            app.auto = True
+            app.show("recording", "", "")
+            app.stop_auto("I can’t find a microphone", "Choose a microphone.", "error")
+
+        problem()
+        app.learned(None, [], [dog])
+        for words in ("I can’t find a microphone", "I’ll remember: “I have a dog”", "Undo"):
+            self.assertIn(words, self.seen())
+        self.assertEqual((self.button(), app.undo_button.visible), ("Hold to talk", True))
+        app.show("recording", "", "")  # Try again.
+        app.show("idle", "Conversation over", "")
+        self.assertIn("“I have a dog”", self.seen(), "still there")
+        self.assertTrue(app.undo_button.visible)
+        app.show("recording", "", "")
+        self.assertEqual(app.remembered, [], "it has been on screen by itself, and the user has gone on")
+        problem()
+        app.learned(None, [], [dog])
+        app.auto = True
+        app.show("recording", "", "")
+        app.learned(None, [], [cat])  # During a conversation there is no room for it.
+        app.show("recording", "", "")
+        app.stop_auto()
+        self.assertIn("“I have a dog • I have a cat”", self.seen())
+        app.undo()
+        self.wait_for(lambda: undone.called, "Undo")
+        undone.assert_called_once_with([dog, cat])
+
     def test_remembering_never_gets_in_the_way(self):
         app = self.app
         self.learn("My name is Ana.")
@@ -1523,7 +1653,7 @@ class WindowTest(unittest.TestCase):
             self.ask(f"Question {i}: " + "why is the sky blue " * 8)
         self.assertEqual(self.walk(), {"left", "undo_button", "menu_button", "chat"})
         app.show("error", "That did not work", "Try again.")
-        self.assertEqual(self.walk(), {"left", "menu_button", "chat"})
+        self.assertEqual(self.walk(), {"left", "undo_button", "menu_button", "chat"})
         app.audio_check()
         app.check_heard("What is the capital of China?")
         self.assertEqual(self.walk(), {"left", "right"})
@@ -1625,7 +1755,8 @@ class WindowTest(unittest.TestCase):
         self.assertIn("More", self.seen())
         app.root.event_generate("<Down>")
         self.assertGreater(view.canvasy(0), 0)
-        words.follow(0)
+        self.ask("Why is the sky blue?")
+        self.assertEqual(view.canvasy(0), 0)
         app.said, app.clips, app.levels = ["a"] * 4, [b"", b""], [0] * 30
         app.response, app.voice_start = "a" * 4, time.monotonic() - 60
         self.assertEqual(app.spoken_part(), 0.5, "two of four sentences")
@@ -1635,6 +1766,74 @@ class WindowTest(unittest.TestCase):
         self.assertTrue(0 < middle < view.canvasy(0))
         self.assertFalse(words.more())
         self.assertNotIn("More", self.seen())
+
+    def test_who_scrolls_is_not_pulled_back_by_the_voice(self):
+        app, long = self.app, "The sky is blue because of the air. " * 14
+        app.select_skin("contrast")
+        app.sources[:] = [lambda words: [context.Snippet("Note", "Sky", "x")]]
+        app.hermes_reply = lambda *_, **__: long
+        self.ask("Why is the sky blue?")
+        view = app.words_view.view
+
+        def speaks():
+            app.said, app.clips, app.levels = [long], [b""], [0] * 9000
+            app.response, app.voice_start = long, time.monotonic()
+            app.show("playing", "", long)
+            self.run_for(0.2)
+
+        speaks()
+        self.assertEqual(view.canvasy(0), 0)
+        app.root.event_generate("<Down>")
+        place = view.canvasy(0)
+        self.assertGreater(place, 0)
+        self.run_for(0.3)
+        self.assertEqual(view.canvasy(0), place, "it stays while Orbit speaks")
+        app.read()
+        app.stop_reading()
+        self.run_for(0.2)
+        self.assertEqual(view.canvasy(0), place, "also after a look at the earlier chat")
+        self.ask("And at night?")
+        self.assertEqual(view.canvasy(0), 0, "the next answer begins at its start")
+        speaks()
+        app.voice_start -= 290
+        self.run_for(0.2)
+        self.assertGreater(view.canvasy(0), 0, "and is followed again")
+
+    def test_a_warning_stays_readable(self):
+        app = self.app
+        app.speech = True
+        for skin in ("orbit", "contrast"):
+            app.select_skin(skin)
+            app.hermes_reply = lambda *_, **__: "The sky is blue because of the air. " * 14
+            app.speech = False
+            self.ask("Why is the sky blue?")
+            app.speech, app.wav, app.was_muted = True, b"sound", True
+            app._offer(["2026-12-17: My name is Ana"])
+            size = app.cv.font(22)[1]
+            for warning in (ui.layout.MUTED, ui.layout.NOT_SAVED):
+                app.advise(warning)
+                app.root.update()
+                self.assertEqual(self.line(), warning)
+                self.assertEqual(app.cv.itemcget(app.topline, "state"), "normal")
+                self.assertEqual(app.cv.itemcget(app.topline, "font").split()[-2], str(size), "in its full size")
+                left, _, right, _ = app.cv.bbox(app.topline)
+                for tag in ("hint0", "hint1", "hint2", "hint3"):
+                    box = app.cv.bbox(tag)
+                    self.assertTrue(not box or box[2] <= left or right <= box[0], f"{warning} and {tag}")
+                self.assertIn("Close Esc", self.seen())
+            app.read()
+            self.assertEqual(app.cv.itemcget(app.topline, "state"), "normal")
+            app.stop_reading()
+            app.clear()
+            app.open_settings()
+            app.config = dataclasses.replace(app.config, file=self.data / "config.toml")
+            with mock.patch.object(ui.settings, "save_setting", side_effect=PermissionError):
+                app.toggle_push()
+            app.root.update()
+            self.assertIn("could not be saved", self.line())
+            self.assertEqual(app.cv.itemcget(app.topline, "state"), "normal", "in the settings too")
+            self.assertEqual(app.cv.itemcget(app.topline, "font").split()[-2], str(size))
+            app.close_settings()
 
     def test_the_window_can_have_any_size(self):
         app = self.app

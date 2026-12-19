@@ -36,6 +36,7 @@ class Settings:
     def reset_chat(self):
         if self.state not in RESTING or self.auto or self.checking:
             return
+        self.not_new()  # The chat was the other sign of it.
         try:
             self.transcript.clear()
         except OSError as error:

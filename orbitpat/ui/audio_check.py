@@ -31,18 +31,22 @@ class AudioCheck:
         self.words, self.wav, self.source = "", b"", "check"
         self.check_speakers()
 
-    def end_check(self):
-        """Back to what was on screen before. It does not start by itself again."""
-        self.turn += 1
-        self.release()
-        self.checking = False
-        state, title, body, self.words, self.wav, self.source = self.saved_view
-        self.saved_view = None
-        if self.first:
+    def not_new(self):
+        """Keeps in mind that Orbit has been used, also when the chat is cleared or was never saved."""
+        if self.config.file:
             try:
                 start_file(self.config.file)
             except OSError as error:
                 processes.note(f"config file not started: {error}")
+
+    def end_check(self):
+        """Back to what was on screen before. It does not start by itself again."""
+        self.hush()  # Also the test sentence, or the microphone could open while it is still heard.
+        self.release()
+        self.checking = False
+        state, title, body, self.words, self.wav, self.source = self.saved_view
+        self.saved_view = None
+        self.not_new()
         self.show(state, title, body)
 
     def leave_check(self):
@@ -67,7 +71,10 @@ class AudioCheck:
         if key == "test_voice":
             self.levels, self.voice_start = audio.envelope(data), time.monotonic()
             self.show("playing", *self.view)
-            self.work("test_played", lambda: audio.play(data))
+            self.player = audio.Player()
+            self.player.add(data)
+            self.player.finish()
+            self.work("test_played", self.player.run)
         elif key == "test_played":
             advice = f"I said: “{HEARD_ME}” If you heard nothing, turn up the volume,\nor choose another output in the "
             self.show("idle", "Did you hear me?", advice + "sound settings of your device.")

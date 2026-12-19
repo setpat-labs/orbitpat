@@ -8,15 +8,18 @@ drawing, see Stage.
 import time
 
 from .. import SCREEN_NAME, processes
-from ..scene import SMALL, Scene, W, fit, label, measure, roundbox
+from ..scene import SMALL, Scene, W, label, measure, roundbox
 from ..skins import SKINS
 from .chat import Chat
 from .common import MIC_SECONDS, RESTING, STEP, TURN_SECONDS, Button, badge, badge_width
 from .page import Page
+from .remember import QUIET
 from .words import Moment, Words
 
 MIC = {"live": "Mic live", "starting": "Mic starting", "off": "Mic off"}
 DOUBT = "I can be wrong. Check what matters."
+WRONG_WORDS = "Wrong words? Discard them and try again."
+CAPTIONS = ("", DOUBT, WRONG_WORDS)  # Everything else in the bottom line is a warning.
 NOT_SAVED = "This chat could not be saved. Check the free storage."
 MUTED = "The speakers are muted. Unmute them to hear me."
 LISTENING = Moment(
@@ -28,6 +31,7 @@ STARTING = Moment("One moment", text="The microphone is starting.\nSpeak when yo
 WORKING = Moment("One moment", text="I’m turning your words into text.")
 WRONG_WORD = "Wrong word? Say “No, I said …” and the right word."
 TITLES = {"settings": "Settings", "advanced": "Advanced settings", "clear": "Clear chat"}
+CLOSE_AFTER = 1  # Seconds that "Close" has to be on offer before it works.
 ROW = 686  # The middle of the row with the main button.
 FOOT = 760  # The middle of the bottom line.
 
@@ -60,7 +64,7 @@ class Layout:
             x = cv.box(name)[2] + 22
             label(cv, x, 50, TITLES[self.page], 28, skin.text, True, room=540 - x)
         self.words_view = Words(cv)
-        self.topline = label(cv, 640, FOOT, "", SMALL, skin.dim, anchor="center", room=640)
+        self.topline = label(cv, 640, FOOT, "", SMALL, skin.dim, anchor="center")
         self.left = Button(cv, self.action, self.keys["A"])
         self.right = Button(cv, self.secondary, self.keys["A"])
         self.undo_button = Button(cv, self.undo, self.keys["A"])
@@ -87,7 +91,6 @@ class Layout:
 
     def _bind(self):
         root = self.root
-        root.bind("<Escape>", lambda event: self.way_back()[1]())
         root.bind("<ButtonRelease-1>", lambda event: self.release())
         root.bind("<FocusOut>", lambda event: self.on_blur())
         root.bind("<Unmap>", lambda event: self.on_blur() if event.widget == root else None)
@@ -98,14 +101,10 @@ class Layout:
         root.bind("<MouseWheel>", lambda event: self.wheel(-STEP if event.delta > 0 else STEP))
         self._bind_keys()
 
-    def text(self, item, value):
-        self.cv.itemconfig(item, text=value)
-        fit(self.cv, item)
-
     def advise(self, text):
         """The line at the bottom."""
         self.advice = text
-        self.text(self.topline, text)
+        self.hints()
 
     def show(self, state, title, body):
         self.state = state
@@ -149,11 +148,11 @@ class Layout:
             return self.exchange("One moment") if self.answered() and not self.note else STARTING
         if state == "review":
             return Moment(status="Is this what you said?", answer=f"“{self.words}”")
+        kept = f"I’ll remember: “{self.memory_text}”" if self.remembered else ""
         if state == "error":
-            return Moment(title, text=body)
+            return Moment(title, text=body, help=kept)
         if state in ("thinking", "talking", "playing", "done") and self.turns:
             names = {"thinking": "Answering" if self.response else "Thinking", "talking": "Answering"}
-            kept = f"I’ll remember: “{self.memory_text}”" if self.remembered else ""
             names |= {"playing": "Speaking", "done": "One moment" if self.auto else "Answered"}
             return self.exchange(names[state], kept if state == "done" and not self.auto else "")
         if self.remembered:
@@ -282,6 +281,15 @@ class Layout:
             return "Discard", self.clear
         return "Close", self.close
 
+    def step_back(self):
+        """One step, for B and Escape. Closing has to have been on offer for a moment, or a second press,
+        or one that comes just after a conversation has ended by itself, would close the window by surprise."""
+        action = self.way_back()[1]
+        if action == self.close and time.monotonic() < self.close_from:
+            return
+        action()
+        self.close_from = time.monotonic() + CLOSE_AFTER
+
     def hints(self):
         """The bottom line: what the D-pad and B do. A finger or the pointer can press it too."""
         menu, found = self.menu_button.visible, []
@@ -307,13 +315,20 @@ class Layout:
             elif menu:
                 found += [("u", "Settings", self.open_settings)]
         text, action = self.way_back()
-        self.hint_actions = [action for _, _, action in found] + [None] * (3 - len(found)) + [action]
-        shown = [hint[:2] for hint in found] + [text]
+        if action != self.close:
+            self.close_from = time.monotonic() + CLOSE_AFTER
+        shown = [hint[:2] for hint in found] + [text, self.advice]
         if shown == self.hints_shown:
             return
         self.hints_shown = shown
-        cv, ink, x = self.cv, self.cv.skin.text, 40
+        cv, ink = self.cv, self.cv.skin.text
         cv.delete("hints")
+        key = self.keys["B"]
+        end = W - 40 - measure(cv, text, 24)
+        start = end - badge_width(cv, key) - 12
+        found = self.bottom_line(found, start - 24)
+        self.hint_actions = [action for _, _, action in found] + [None] * (3 - len(found)) + [self.step_back]
+        x = 40
         for i, (arms, name, _) in enumerate(found):
             tags = ("hints", f"hint{i}")
             wide = measure(cv, name, 24)
@@ -321,16 +336,30 @@ class Layout:
             self._pad(x + 20, FOOT, arms, tags)
             label(cv, x + 52, FOOT, name, 24, ink, tags=tags)
             x += wide + 92
-        tags, key, end = ("hints", "hint3"), self.keys["B"], W - 40 - measure(cv, text, 24)
-        start = end - badge_width(cv, key) - 12
+        tags = ("hints", "hint3")
         cv.create_rectangle(*cv.at(start - 8, FOOT - 26, W - 32, FOOT + 26), fill=cv.skin.bg, width=0, tags=tags)
         label(cv, end, FOOT, text, 24, ink, tags=tags)
-        end = start
-        badge(cv, end, FOOT, key, cv.skin.bg, ink, tags=tags)
-        room = 2 * min(640 - x, end - 680)
-        cv.rooms[self.topline] = (SMALL, False, room)
-        cv.itemconfig(self.topline, state="hidden" if self.reading or room < 120 else "normal")
-        fit(cv, self.topline)
+        badge(cv, start, FOOT, key, cv.skin.bg, ink, tags=tags)
+
+    def bottom_line(self, found, end):
+        """Places the text between the hints, in its full size. Returns the hints that there is room for.
+
+        A caption gives way to them. A warning does not: they go instead, first the one for the button
+        that is on screen anyway.
+        """
+        cv, warning = self.cv, self.advice not in CAPTIONS
+        wide, found = measure(cv, self.advice, SMALL), list(found)
+        while True:
+            x = 40 + sum(measure(cv, name, 24) + 92 for _, name, _ in found)
+            if wide <= end - x or not (warning and found):
+                break
+            found.remove(next((hint for hint in found if hint[1] == "Undo"), found[-1]))
+        fits = wide <= end - x or warning
+        middle = min(max(640, x + wide / 2), end - wide / 2)  # In the middle of the window if it can be.
+        cv.coords(self.topline, *cv.at(middle, FOOT))
+        state = "normal" if fits and (warning or not self.reading) else "hidden"
+        cv.itemconfig(self.topline, text=self.advice, state=state, fill=cv.skin.text if warning else cv.skin.dim)
+        return found
 
     def _pad(self, x, y, arms, tags):
         """A D-pad. The arms that do something are filled, the others are only outlined."""
@@ -363,7 +392,7 @@ class Layout:
             if self.focus is self.menu_button:
                 self.focus = None
         left, right, advice = self.left, self.right, ""
-        undo = [(self.undo_button, "Undo")] * bool(self.remembered and state in ("idle", "done") and not self.checking)
+        undo = [(self.undo_button, "Undo")] * bool(self.remembered and state in QUIET and not self.checking)
         if self.auto:
             self.dock((left, "Stop"), low=True)
             advice = NOT_SAVED if self.transcript.failed else ""
@@ -380,7 +409,7 @@ class Layout:
         elif state == "review":
             wish = self.wish()
             self.dock((left, wish.button if wish else "Ask Orbit"), (right, "Discard"))
-            advice = "Wrong words? Discard them and try again."
+            advice = WRONG_WORDS
         elif state == "done":
             sample = self.source == "sample" and self.second_sample()
             again = "Next example" if sample else "Go on talking" if self.converses() else "Hold to reply"
@@ -398,6 +427,8 @@ class Layout:
             and self.muted()
         ):
             advice = MUTED
+        if undo and state != "error" and not self.auto and not self.reading:
+            self.offered = True
         self.advise(advice)
         self.update_view()
         self.chat.draw(self.conversation())
