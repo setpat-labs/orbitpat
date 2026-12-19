@@ -41,7 +41,7 @@ class Picture:
         self.chart, self.look = chart, colours(parent.skin)
         cv = self.cv = Stage(parent, bg=self.look["sea"]).like(parent)
         size = dict(width=round(WIDTH * cv.k), height=round(HEIGHT * cv.k))
-        self.item = parent.create_window(*parent.at(*CARD), window=cv, anchor="nw", tags="map", **size)
+        parent.create_window(*parent.at(*CARD), window=cv, anchor="nw", tags="map", **size)
         self.lakes, self.signs = [], []  # Boxes that names keep clear of. The signs only mind each other.
         self._land()
         self._places()
@@ -88,7 +88,7 @@ class Picture:
             sides = ("s", "n", "se", "sw", "ne", "nw", "e", "w")
             self._sign(*chart.way[len(chart.way) // 2], chart.way_text, sides, (17, 17), 22, line)
             self.signs += line
-        if chart.span < 150:
+        if chart.small:
             self._world()
 
     def _dot(self, x, y, r, number):
@@ -130,7 +130,7 @@ class Picture:
         cv = Stage(self.cv, bg=look["plate"]).like(self.cv)
         size = dict(width=round(w * cv.k), height=round(h * cv.k))
         self.cv.create_window(*self.cv.at(*spot), window=cv, anchor="nw", tags="world", **size)
-        for points in self.chart.world.small:
+        for points in self.chart.small:
             cv.create_polygon(*cv.at(*points), fill=look["small"], outline=look["small"])
         west, south, east, north = self.chart.edges
         scale = w / 360

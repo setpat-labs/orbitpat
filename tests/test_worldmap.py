@@ -1,0 +1,347 @@
+"""The map on the screen: what is on it, where, when it comes and when it goes. The world in here is made up."""
+
+import gc
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+from itertools import combinations
+from pathlib import Path
+from unittest import mock
+
+from orbitpat import chart, context
+from orbitpat.chart import HEIGHT, WIDTH, Chart, World
+from orbitpat.config import Config
+from orbitpat.places import Atlas, Found, Place
+from orbitpat.skins import SKINS
+from orbitpat.ui import worldmap
+
+from .fakes import open_window
+from .test_places import map_file
+from .test_skins import contrast
+
+
+def line(kind, *degrees):
+    """Corners in degrees, as steps of a hundredth, the way the file has them."""
+    steps = [round(100 * v) for v in degrees]
+    return [kind, *steps[:2], *(b - a for a, b in zip(steps, steps[2:], strict=False))]
+
+
+# Westland and Eastland share a border. Edgeland lies between them and is disputed. Middleland lies inside Eastland.
+# The edge of the map, 180 degrees east, cuts through Twinland.
+SHAPES = {
+    "lines": [
+        line("c", 10, 0, 0, 0, 0, 10, 10, 10),
+        line("b", 10, 0, 10, 3),
+        line("d", 10, 3, 10, 6),
+        line("b", 10, 6, 10, 10),
+        line("c", 10, 0, 20, 0, 20, 10, 10, 10),
+        line("d", 10, 3, 13, 3, 13, 6, 10, 6),
+        line("b", 15, 4, 17, 4, 17, 6, 15, 6, 15, 4),
+        line("c", 180, -16, 178, -16, 178, -18, 180, -18),
+        line("x", 180, -18, 180, -16),
+        line("c", -180, -16, -179, -16, -179, -18, -180, -18),
+        line("x", -180, -18, -180, -16),
+    ],
+    "countries": [
+        ["WE", ["", "Westland"], "the West", [[1, 2, 3, ~0]]],
+        ["EA", ["", "Eastland"], "the East", [[4, ~3, ~5, ~1], [6]]],
+        ["MI", ["", "Middleland"], "the East", [[6]]],
+        ["TW", ["", "Twinland"], "the Far East", [[7, 8], [9, 10]]],
+    ],
+    "areas": [["Edgeland", [[5, ~2]]]],
+    "lakes": [[100, 800, 300, 800, 300, 900, 100, 900]],
+    "others": {"IS": "Island"},
+}
+TOWNS = """
+edgeville|Edgeville|||4.5|11.5|50000|
+farpoint|Farpoint|TW||-17|178.5|60000|c
+oversea|Oversea|IS||-14|-171|40000|c
+twinport|Twinport|EA|North|8|18|90000|
+twinport|Twinport|WE|South|1.5|1.5|30000|
+westport|Westport|WE|West|5|5|70000|c
+"""
+FILE = "\n".join([json.dumps(SHAPES), *(town.replace("|", "\t") for town in TOWNS.split("\n") if town), "end", ""])
+
+
+def is_in(rings, x, y):
+    return any(a < x < b for a, b in chart.crossings(rings, y))
+
+
+class ChartTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        map_file(Path(folder.name), FILE)
+        self.atlas = Atlas(Config(data_dir=Path(folder.name)))
+
+    def chart(self, words):
+        found = self.atlas.find(words)
+        return Chart(self.atlas.world(), found)
+
+    def drawn(self, chart, key):
+        return [points for owner, points in chart.land if owner == key]
+
+    def test_a_dot_is_where_the_data_says(self):
+        single = [f"Where is {name}?" for name in ("Westport", "Twinport", "Farpoint")]
+        for words in (*single, "How far is Oversea from Farpoint?", "How far is Westport from Oversea?"):
+            shown = self.chart(words)
+            for place, dot in zip(shown.places, shown.dots, strict=True):
+                with self.subTest(words, place=place.name):
+                    self.assertTrue(0 < dot[0] < WIDTH and 0 < dot[1] < HEIGHT)
+                    for got, wanted in zip(shown.at(*dot), (place.lon, place.lat), strict=True):
+                        self.assertAlmostEqual(got, wanted, places=6)
+        west = self.chart("Where is Westport?")
+        self.assertTrue(is_in(self.drawn(west, ("country", 0)), *west.dots[0]), "the dot is inside its country")
+        self.assertEqual(west.chosen, ("country", 0))
+
+    def test_a_country_on_the_edge_of_the_map_is_whole(self):
+        shown = self.chart("Where is Twinland?")
+        parts = sorted(chart.box_of(points) for points in self.drawn(shown, ("country", 3)))
+        self.assertEqual(len(parts), 2)
+        self.assertAlmostEqual(parts[0][2], parts[1][0], places=6, msg="both parts touch")
+        self.assertTrue(parts[0][0] > 0 and parts[1][2] < WIDTH)
+        self.assertLess(shown.span, 20, "not the whole way around the world")
+        self.assertNotIn("x", {kind for kind, _, _ in shown.lines}, "the end of the map is not a border")
+
+    def test_the_way_goes_over_the_edge_of_the_map(self):
+        shown = self.chart("How far is Oversea from Farpoint?")
+        self.assertLess(shown.span, 60)
+        self.assertEqual(shown.way_text, "1,200 km, straight line")
+        for (a, b), (c, d) in zip(shown.way, shown.way[1:], strict=False):
+            self.assertLess(abs(a - c) + abs(b - d), 20)
+        for end, dot in ((shown.way[0], shown.dots[0]), (shown.way[-1], shown.dots[1])):
+            self.assertAlmostEqual(end[0], dot[0], places=3)
+            self.assertAlmostEqual(end[1], dot[1], places=3)
+
+    def test_a_disputed_area_belongs_to_no_country(self):
+        for words, number in (("Where is Westland?", 0), ("Where is Eastland?", 1), ("Where is Edgeland?", None)):
+            with self.subTest(words):
+                shown = self.chart(words)
+                x, y = shown.to(11.5, 4.5)
+                owners = [key for key, points in shown.land if is_in([points], x, y)]
+                self.assertEqual(owners, [("area", 0)])
+                dashed = [mine for kind, mine, _ in shown.lines if kind == "d"]
+                self.assertEqual(sorted(dashed), {0: [False, True], 1: [False, True], None: [True, True]}[number])
+
+    def test_names_stand_inside_their_country(self):
+        shown = self.chart("Where is Westport?")
+        for number, hole in ((0, None), (1, (("area", 0), ("country", 2)))):
+            key = "country", number
+            x, y = shown.place(key, 40, 20)
+            for corner in ((x - 20, y - 10), (x + 20, y - 10), (x - 20, y + 10), (x + 20, y + 10)):
+                self.assertTrue(is_in(self.drawn(shown, key), *corner))
+                for other in hole or ():
+                    self.assertFalse(is_in(self.drawn(shown, other), *corner))
+        self.assertIsNone(shown.place(("country", 2), 400, 20), "no room")
+        self.assertIsNone(shown.place(("country", 0), 40, 20, [(0, 0, WIDTH, HEIGHT)]), "something else is there")
+
+    def test_any_place_and_any_distance_fits(self):
+        world = World(SHAPES)
+        towns = [(lat, lon) for lat in (-78, -30, 0, 47, 78) for lon in (-180, -90, 0, 100, 179.9)]
+        for a, b in combinations([Place("town", "A", lat=lat, lon=lon) for lat, lon in towns], 2):
+            shown = Chart(world, Found((a, b), line="far"))
+            for x, y in (*shown.dots, *shown.way):
+                self.assertTrue(-1 <= x <= WIDTH + 1 and -1 <= y <= HEIGHT + 1, (a, b, x, y))
+
+
+@unittest.skipUnless(os.environ.get("DISPLAY"), "needs a display, use tests/run.sh")
+class MapWindowTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(gc.collect)  # Frees the closed windows in this thread. Tcl aborts if another one does.
+        self.data, self.broken, self.asked = Path(folder.name), [], []
+        map_file(self.data, FILE)
+        self.addCleanup(lambda: self.assertEqual(self.broken, []))
+        self.open()
+
+    def open(self, skin="orbit", size="1280x800"):
+        app = self.app = open_window(Config(data_dir=self.data, vault=self.data / "vault", skin=skin))
+        self.addCleanup(self.close, app)
+        app.root.report_callback_exception = lambda kind, error, trace: self.broken.append(repr(error))
+        app.speech = False
+        app.hermes_reply = lambda words, *_: self.asked.append(words) or "It is there."
+        app.root.attributes("-fullscreen", False)
+        app.root.geometry(size + "+0+0")
+        wide, high = map(int, size.split("x"))
+        self.wait_for(lambda: app.size == (wide, high), "the size")
+        app.clear()
+
+    def close(self, app):
+        if self.app is app:
+            self.app = None
+            app.close()
+
+    def wait_for(self, condition, what, seconds=20):
+        deadline = time.monotonic() + seconds
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, f"timed out waiting for {what}")
+            self.app.root.update()
+            time.sleep(0.005)
+
+    def ask(self, words, shown=True):
+        app = self.app
+        app.words = words
+        app.show("review", "You asked", words)
+        app.ask()
+        self.wait_for(lambda: app.state == "done", "the answer")
+        if shown:
+            self.wait_for(lambda: app.picture, "the map")
+        return app.turns[-1].answer
+
+    def texts(self, tag):
+        cv = self.app.picture.cv
+        return [cv.itemcget(i, "text") for i in cv.find_withtag(tag) if cv.type(i) == "text"]
+
+    def test_a_question_about_a_place_brings_the_map_and_the_next_one_takes_it_away(self):
+        app = self.app
+        self.assertEqual(self.ask("Where is Westport?"), "It is there.")
+        self.assertIn("[Map]\nWestport is in Westland, region West.", self.asked[0])
+        self.assertEqual(app.turns[-1].found, "map (GeoNames CC BY 4.0, Natural Earth)")
+        self.assertEqual(self.texts("sign"), ["Westport, Westland"])
+        self.assertIn("Eastland", self.texts("name"))
+        self.assertEqual((app.scene.x, app.scene.y), worldmap.BESIDE[:2])
+        # The dot on the screen, turned back into degrees.
+        left, top, right, bottom = app.picture.cv.box("dot")
+        lon, lat = app.chart.at((left + right) / 2, (top + bottom) / 2)
+        self.assertAlmostEqual(lon, 5, delta=0.1)
+        self.assertAlmostEqual(lat, 5, delta=0.1)
+        card, mic = app.cv.box("map"), app.cv.box("mic")
+        self.assertLess(mic[3], card[1], "the state of the microphone stays in sight")
+        self.assertLess(card[3], app.cv.box("words")[1])
+        self.ask("Why is it there?", shown=False)
+        self.assertIsNone(app.picture)
+        self.assertEqual((app.scene.x, app.cv.find_withtag("map")), (worldmap.MIDDLE[0], ()))
+        self.assertEqual(self.asked[-1], "Why is it there?")
+
+    def test_anything_else_gets_no_map(self):
+        for words in (
+            "Where is Nemo?",
+            "Where is my phone?",
+            "Where is the bathroom?",
+            "How far is Nemo from Westport?",
+        ):
+            self.ask(words, shown=False)
+            self.assertEqual((self.app.picture, self.app.turns[-1].found, self.asked[-1]), (None, "", words))
+
+    def test_code_answers_a_distance(self):
+        answer = self.ask("How far is Oversea from Farpoint?")
+        self.assertEqual(
+            answer, "Oversea is about 1,200 kilometres from Farpoint in a straight line. Any real route is longer."
+        )
+        self.assertEqual(self.asked, [], "no model is asked")
+        self.assertEqual(self.texts("sign"), ["Oversea", "Farpoint", "1,200 km, straight line"])
+
+    def test_several_places_with_one_name(self):
+        self.ask("Where is Twinport?")
+        self.assertEqual(self.texts("sign"), ["Twinport, Eastland", "Twinport, Westland"])
+        self.assertEqual(self.texts("number"), ["1", "2"])
+
+    def test_a_disputed_area_gets_no_country_from_anyone(self):
+        app = self.app
+        app.wiki.find = lambda *_: [context.Snippet("Wikipedia", "Edgeville", "Edgeville is in Westland.")]
+        self.assertEqual(self.ask("Where is Edgeville?"), "Edgeville is in a disputed area. The map shows where it is.")
+        self.assertEqual((self.asked, self.texts("sign")), ([], ["Edgeville, disputed area"]))
+        self.assertTrue(app.picture.cv.itemcget("disputed", "dash"))
+        for words in ("Where is Eastland?", "Where is Westland?"):
+            self.ask(words)
+            cv = app.picture.cv
+            x, y = cv.at(*app.chart.to(11.5, 4.5))
+            fills = [cv.itemcget(i, "fill") for i in cv.find_overlapping(x, y, x, y) if cv.type(i) == "polygon"]
+            self.assertEqual([f for f in fills if f], [app.picture.look["land"]], "not filled as part of the country")
+
+    def test_the_credit_stays_complete_next_to_wikipedia(self):
+        self.app.wiki.find = lambda *_: [context.Snippet("Wikipedia (CC BY-SA 4.0)", "Westport " * 9, "A town.")]
+        for skin in SKINS:
+            self.app.select_skin(skin)
+            self.ask("Where is Westport?")
+            cv = self.app.cv
+            (line,) = [cv.itemcget(i, "text") for i in cv.find_withtag("found") if cv.type(i) == "text"]
+            self.assertIn("map (GeoNames CC BY 4.0), Wikipedia (CC BY-SA 4.0) “W", line, skin)
+
+    def test_what_comes_before_the_lookup_takes_the_map_away_too(self):
+        with mock.patch.object(context, "gather", return_value=[]):
+            self.ask("Where is Westport?", shown=False)
+        self.assertEqual((self.app.picture, self.asked), (None, ["Where is Westport?"]))
+
+    def test_neither_the_answer_nor_the_window_waits_for_the_map(self):
+        app, gate, threads = self.app, threading.Event(), []
+        self.addCleanup(gate.set)
+
+        def slow(*args):
+            threads.append(threading.current_thread())
+            gate.wait(20)
+            return Chart(*args)
+
+        with mock.patch.object(worldmap, "Chart", slow):
+            self.ask("Where is Westport?", shown=False)
+            self.assertIsNone(app.picture)
+            self.assertNotIn(threading.main_thread(), threads)
+            gate.set()
+            self.wait_for(lambda: app.picture, "the map")
+
+    def test_a_map_that_fails_leaves_the_answer_alone(self):
+        for name in ("Chart", "Picture"):
+            with mock.patch.object(worldmap, name, side_effect=ValueError("broken")) as made:
+                self.ask("Where is Westport?", shown=False)
+                self.wait_for(lambda made=made: made.called, name)
+                self.app.update_view()
+                self.assertEqual((self.app.state, self.app.picture), ("done", None))
+        self.assertEqual(self.app.scene.x, worldmap.MIDDLE[0])
+
+    def test_the_chat_and_the_settings_cover_the_map_for_a_while(self):
+        app = self.app
+        self.ask("Where is Westport?")
+        for there, back in ((app.read, app.stop_reading), (app.open_settings, app.close_settings)):
+            there()
+            app.root.update()
+            self.assertEqual((app.picture, app.cv.find_withtag("map")), (None, ()))
+            back()
+            app.root.update()
+            self.assertEqual(self.texts("sign"), ["Westport, Westland"])
+            self.assertEqual(app.scene.x, worldmap.BESIDE[0])
+        app.audio_check()
+        app.root.update()
+        self.assertIsNone(app.picture)
+
+    def test_every_skin_and_size_has_room_for_the_names(self):
+        for skin, size in [(skin, "1280x800") for skin in SKINS] + [("contrast", "960x600"), ("terminal", "1184x680")]:
+            self.close(self.app)
+            self.open(skin, size)
+            for words in (
+                "Where is Westport?",
+                "Where is Twinport?",
+                "Where is Twinland?",
+                "How far is Westport from Edgeville?",
+            ):
+                with self.subTest(skin=skin, size=size, words=words):
+                    self.ask(words)
+                    cv = self.app.picture.cv
+                    boxes = [
+                        cv.box(i) for tag in ("sign", "name") for i in cv.find_withtag(tag) if cv.type(i) == "text"
+                    ]
+                    boxes += [cv.box(i) for i in cv.find_withtag("world")]
+                    for left, top, right, bottom in boxes:
+                        self.assertTrue(0 <= left and right <= WIDTH and 0 <= top and bottom <= HEIGHT)
+                    for a, b in combinations(boxes, 2):
+                        self.assertTrue(chart.apart(a, b, -1), (a, b))
+
+
+class ColourTest(unittest.TestCase):
+    def test_the_map_is_readable_in_every_skin(self):
+        for name, skin in SKINS.items():
+            look = worldmap.colours(skin)
+            text = (("name", "land"), ("ink", "plate"), ("plate", "dot"))
+            lines = [(a, b) for a in ("coast", "ink", "edge") for b in ("land", "sea")]
+            lines += [("border", "land"), ("dot", "plate"), ("small", "plate")]
+            for least, pairs in ((4.5, text), (3, lines)):
+                for a, b in pairs:
+                    with self.subTest(skin=name, pair=(a, b)):
+                        self.assertGreaterEqual(contrast(look[a], look[b]), least)
+
+
+if __name__ == "__main__":
+    unittest.main()

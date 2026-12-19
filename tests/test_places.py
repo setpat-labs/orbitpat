@@ -92,7 +92,7 @@ FOUND = {
     "United States.",
     "Where is Simferopol?": "Simferopol is in a disputed area.",
     "Where is Crimea?": "Crimea is a disputed area.",
-    "Where is Gibraltar?": "",
+    "Where is Gibraltar?": "Gibraltar is on the map.",
     "Where is Paris?": "There are several places called Paris. The largest is in France, region Île-de-France. "
     "Another one is in the United States, region Texas.",
 }
@@ -121,7 +121,9 @@ class PlacesTest(unittest.TestCase):
             with self.subTest(words):
                 found = self.atlas.find(words)
                 self.assertIsNotNone(found)
-                self.assertEqual((found.facts, found.answer), (facts, ""))
+                disputed = "disputed" in facts  # Then code answers, because a model would name a country.
+                answer = f"{facts} The map shows where it is." if disputed else ""
+                self.assertEqual((found.facts, found.answer), (facts, answer))
 
     def test_everything_else_is_left_alone(self):
         questions = [words for line in NOTHING.strip().split("\n") for words in line.split("|")]
@@ -157,6 +159,8 @@ class PlacesTest(unittest.TestCase):
         ):
             found = self.atlas.find(words)
             self.assertEqual((found.answer, found.facts, len(found.places)), (answer, "", 2))
+        self.assertEqual(self.atlas.find("How far is Madrid from Lisbon?").line, "500 km, straight line")
+        self.assertEqual(self.atlas.find("How far is Madrid from Lisbon in miles?").line, "310 miles, straight line")
 
     def test_a_doubtful_distance_says_which_places_it_means(self):
         near = self.atlas.find("How far is Cambridge from Los Angeles?")

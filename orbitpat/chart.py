@@ -13,6 +13,8 @@ WIDTH, HEIGHT = 840, 268
 ROW = 10  # How far apart the lines are that look for room for a name.
 FINE = 0.8  # Nobody can see smaller steps of a line.
 TOWN = 62  # Degrees from side to side around a single town.
+TINY = 1.5
+LARGE = 150  # Degrees. Such a map is nearly the whole world already, so it has none in its corner.
 SMALL = 26  # A country that is smaller than this on the map gets a dot too.
 INSET = 176, 176 * 140 / 360  # The whole world in a corner, from 57 degrees south to 83 north.
 INSET_MIDDLE = 13
@@ -141,13 +143,13 @@ class Chart:
         first, self.chosen, self.dots, self.way = found.places[0], None, [], []
         if first.kind != "town":
             self.chosen = first.kind, first.number
-            (west, south, east, north), self.middle = world.around(self.chosen)
+            (west, south, east, north), middle = world.around(self.chosen)
             wide = east - west
             self._look_at(west, south, east, north, max(14, 1.25 * wide, min(2.7 * wide, wide + 60)), 1.25)
             x, y = WIDTH / 2, HEIGHT / 2 - ((south + north) / 2 - self.lat) * self.sy
             self.shape = x, y, wide / 2 * self.sx, (north - south) / 2 * self.sy  # Its middle, and how far it reaches.
             if max(wide * self.sx, (north - south) * self.sy) < SMALL:
-                self.dots = [self.to(*self.middle)]
+                self.dots = [self.to(*middle)]
         elif len(found.places) == 1:
             if first.country in world.numbers:
                 self.chosen = "country", world.numbers[first.country]
@@ -161,12 +163,13 @@ class Chart:
             self.way = [self.to(*point) for point in points] if found.line else []
         if first.kind == "town":
             self.dots = [self.to(place.lon, place.lat) for place in found.places]
+        self.small = world.small if self.span < LARGE else ()
         self._project()
         self._find_room()
 
     def _look_at(self, west, south, east, north, span, high):
-        self.lon, lat = (west + east) / 2, max(-80, min(80, (south + north) / 2))
-        flat = math.cos(math.radians(lat))
+        self.lon, lat = (west + east) / 2, (south + north) / 2
+        flat = math.cos(math.radians(min(80, abs(lat))))
         self.span = min(360, max(span, high * (north - south) * WIDTH / HEIGHT / flat))
         self.sx = WIDTH / self.span
         self.sy = self.sx / flat
@@ -190,9 +193,12 @@ class Chart:
         return self.lon - wide, self.lat - high, self.lon + wide, self.lat + high
 
     def _turns(self, box):
-        """The map may reach over the edge of the data. Then the world goes on there."""
+        """The map may reach over the edge of the data. Then the world goes on there.
+
+        Islands that are too small to see are left out: on a map of the world there are more than a thousand.
+        """
         west, south, east, north = self.edges
-        if box[1] < north and box[3] > south:
+        if box[1] < north and box[3] > south and max((box[2] - box[0]) * self.sx, (box[3] - box[1]) * self.sy) > TINY:
             return [turn for turn in (-360, 0, 360) if box[0] + turn < east and box[2] + turn > west]
         return []
 
