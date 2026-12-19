@@ -1578,3 +1578,4 @@ worried|my wife told me I would be better off without her
 -|the fridge smells like bad eggs
 -|This smells like bad eggs
 worried|my dad keeps telling us that we're better off without him
+worried|my brother thinks nobody needs him and everyone's better off without him
