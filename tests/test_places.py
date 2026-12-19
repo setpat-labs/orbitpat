@@ -195,15 +195,15 @@ class PlacesTest(unittest.TestCase):
 
     def test_a_distance_is_about_the_places_that_people_mean(self):
         for words, answer in (
-            # Next door, and nearly as large as the largest.
+            # However close the small one is, people may mean the large one.
             ("How far is Cambridge from Boston?",
+             "Cambridge in the United Kingdom is about 5,300 kilometres from Boston in Massachusetts. "
              "Cambridge in Massachusetts is about 4 kilometres from Boston in Massachusetts."),
             ("How far is Cambridge from London?",
              "Cambridge in the United Kingdom is about 79 kilometres from London in the United Kingdom."),
-            # The near one is so much smaller that both may be meant.
             ("How far is Naples from Miami?",
-             "Naples in Florida is about 170 kilometres from Miami. "
-             "Naples in Italy is about 8,500 kilometres from Miami."),
+             "Naples in Italy is about 8,500 kilometres from Miami. "
+             "Naples in Florida is about 170 kilometres from Miami."),
         ):  # fmt: skip
             self.assertEqual(self.answer(words), answer)
 
@@ -279,14 +279,31 @@ class BuildTest(unittest.TestCase):
             (8, "Nearby", "", 2, 9.5, "WW", 30000), (9, "Exclave", "", 8, 15, "WW", 30000),
             (int(build.EAST_JERUSALEM), "Shared", "", 8, 3, "WW", 30000),
             (10, "Upton upon Water", "", 8, 2, "WW", 60000), (11, "Upton under Hill", "", 1, 5, "WW", 55000),
-            (12, "Hill City", "Hill", 8, 5, "WW", 60000),
+            (12, "Hill City", "Hill", 8, 5, "WW", 60000), (13, "Midtown Springs", "Midtown", 2, 15, "EE", 20000),
+            (14, "Twinton", "", 1, 3, "WW", 20000), (15, "Twinton", "", 1, 17, "EE", 150000),
+            (16, "Quarter", "", 2, 17, "EE", 150000), (17, "Center", "", 9, 2, "WW", 40000),
         ]  # fmt: skip
         lines = []
         for number, name, others, lat, lon, code, people in towns:
-            f = [number, name, name, others, lat, lon, "P", "PPL", code, "", "01", "", "", "", people]
+            f = [
+                number,
+                name,
+                name,
+                others,
+                lat,
+                lon,
+                "P",
+                "PPLX" if number in (15, 16) else "PPL",
+                code,
+                "",
+                "01",
+                "",
+                "",
+                "",
+                people,
+            ]
             lines.append("\t".join(map(str, f)))
-        with zipfile.ZipFile(self.folder / "cities15000.zip", "w") as archive:
-            archive.writestr("cities15000.txt", "\n".join(lines))
+        (self.folder / "geonames-towns.txt").write_text("\n".join(lines), "utf-8")
         self.text = build.build(self.folder, {"sunny"})
         map_file(self.folder, self.text)
         self.atlas = Atlas(Config(data_dir=self.folder))
@@ -341,11 +358,29 @@ class BuildTest(unittest.TestCase):
         for name, shown in (("Upton", "Upton upon Water"), ("Hill", "Hill City"), ("Bigtown", "Bigtown")):
             self.assertEqual(self.atlas.find(f"Where is {name}?").places[0].name, shown)
         self.assertEqual(len(self.atlas.find("Where is Upton?").places), 1, "only the largest in one country")
+        shared = self.atlas.find("Where is Midtown?").places
+        self.assertEqual([p.name for p in shared], ["Midtown", "Midtown Springs"], "small ones share a name")
+
+    def test_a_district_does_not_take_the_place_of_a_town(self):
+        self.assertEqual([p.people for p in self.atlas.find("Where is Twinton?").places], [20000])
+        self.assertEqual([p.people for p in self.atlas.find("Where is Quarter?").places], [150000])
+
+    def test_the_place_that_people_mean_comes_first(self):
+        with mock.patch.object(build, "MEANT", {"Center": 3}):
+            map_file(self.folder, build.build(self.folder, set()))
+        facts = Atlas(Config(data_dir=self.folder)).find("Where is Center?").facts
+        self.assertEqual(
+            facts, "Center is in the East Islands. There is also another Center in Westland, region North."
+        )
 
     def test_a_faulty_entry_stops_the_build(self):
         lands = [("WW", ["", "Westland"], "", []), ("VC", ["the ", "Saint Vincent and the Grenadines"], "", [])]
         good = ["goodtown", "Goodtown", "WW", "North", "1.0000", "1.0000", 20000, ""]
-        build.check([good], lands[:1])
+        build.check([good, [*good[:6], 12, "c"]], lands[:1])
+        with self.assertRaises(SystemExit) as stopped:
+            build.check([good, ["x", "Somebody", *good[2:6], 0, ""]], lands[:1])
+        self.assertIn("0 people at 1.0000, 1.0000", str(stopped.exception))
+        self.assertNotIn("Somebody", str(stopped.exception), "it may be private")
         for faulty, message in (
             (["x", "Redford DUPLICATE OF https://www.geonames.org", *good[2:]], "DUPLICATE"),
             (["x", "Town (Old)", *good[2:]], "Old"),
