@@ -8,7 +8,7 @@ import wave
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import processes
+from orbitpat import processes, ui
 
 # Writes down what it plays. It ends with its input, or when it is killed.
 PAPLAY = """#!{python}
@@ -79,6 +79,15 @@ def fake_mic(test, folder, app):
     command = [sys.executable, "-u", "-c", DETECTOR]
     app.speech_engine.start_detector = lambda: processes.start(command, stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
     return mode.write_text
+
+
+def open_window(settings):
+    """The window as on a computer with a keyboard, a microphone and no gamepad, whatever this machine has."""
+    with mock.patch("orbitpat.ui.app.names", return_value={"A": "Enter", "B": "Esc"}):
+        app = ui.App(settings)
+    app.muted = lambda: False
+    app.mic_status = lambda: ("microphone", "")
+    return app
 
 
 def clip(samples):
