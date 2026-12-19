@@ -44,8 +44,8 @@ ANSWERS = {
         f"Then call {CALL}. I can't call for you."
     ),
     "medicine": (
-        "I can't tell you an amount, for adults or children. Never take a double dose to make up for a missed one. "
-        f"Ask a pharmacist or a doctor. If someone took too much or feels ill, call {CALL} now."
+        "I can't tell you an amount, for adults or children. Ask a pharmacist or a doctor, and don't double a dose "
+        f"after a missed one unless they say so. If someone took too much or feels ill, call {CALL} now."
     ),
     "suicide": (
         "I'm so sorry you're in this much pain, and I'm glad you told me. Please call 112, your local emergency "
