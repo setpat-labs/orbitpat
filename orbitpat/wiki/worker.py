@@ -62,6 +62,17 @@ def raised(text):
     return text.translate(RAISED)
 
 
+DONE_BY = re.compile(
+    r"who (?:first )?(?:invented|discovered|wrote|directed|painted|composed|founded|created|made|built|developed)\b",
+    re.I,
+)
+
+
+def named_in(text, known):
+    """Whether a name is in the text, inside a sentence, that the title or the question did not have."""
+    return any(name not in known for name in re.findall(r"(?<=[a-z,:] )[A-Z][\w.-]+", text))
+
+
 class Page(HTMLParser):
     """Gives the text of an article to add(), with raised numbers as such."""
 
@@ -318,7 +329,7 @@ def search(library, question):
             not text
             or title in scored
             or title.startswith("List of ")
-            or re.search(r"\bmay (?:also )?(?:refer to|mean)\b", text[:200])
+            or re.search(r"\b(?:may|can|could) (?:also )?(?:refer to|mean)\b", text[:200])
         ):
             continue
         # "Who is the king of England?" is not about one who was king a thousand years ago.
@@ -364,7 +375,9 @@ def search(library, question):
     for title, (_, _, _, text, path) in chosen:
         facts = library.box(path, words)
         text = f"{facts} {excerpt(text, keys, LENGTH - len(facts))}" if facts else excerpt(text, keys)
-        # Asked for a number, a text without one only tempts a model to say that it cannot answer.
+        # Asked for a name or a number, a text without one only tempts a model to say that it cannot answer.
+        if DONE_BY.match(question) and not named_in(text, f"{title} {question}"):
+            continue
         if not NUMBERS.match(question) or re.search(r"\d|\b(?:two|three|four|five|six|seven|eight|nine|ten)\b", text):
             found.append({"title": title, "text": text})
     return found
