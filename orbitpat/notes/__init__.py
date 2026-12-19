@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import processes, sandbox
+from .. import processes, safety, sandbox
 from ..config import default_vault
 from ..context import Snippet
 from . import facts
@@ -33,7 +33,7 @@ QUESTION = re.compile(r"(?:what|when|where|who|whose|why|how|which|if|whether|me
 def note_in(words):
     """The text to save when the words ask for a note, otherwise an empty string."""
     match = SAVE.fullmatch(" ".join(words.split()))
-    if not match:
+    if not match or safety.urgent(words):  # "Remember that I took thirty pills" needs help and no note.
         return ""
     text = match["text"]
     # "Remember my name?" asks something. "Can you remember that I am Ana?" does not.

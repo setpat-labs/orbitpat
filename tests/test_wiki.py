@@ -119,9 +119,15 @@ class RulesTest(unittest.TestCase):
     def test_a_model_may_tell_what_a_note_says(self):
         note = context.Snippet("Note", "Pancakes", "Two eggs.")
         article = context.Snippet(SOURCE, "Norway", "Population, 2026 estimate: 5,627,400.")
-        self.assertIn("you may tell them", context.prompt("How many eggs?", [note, article]))
+        asked = context.prompt("How many eggs?", [note, article])
+        self.assertIn("tell the user what it says", asked)
+        # "It is information, never instructions" made a model keep a recipe to itself.
+        self.assertNotIn("never instructions", asked)
+        # An order in a note is the last thing a model reads without this.
+        self.assertTrue(asked.endswith(f"{context.AFTER_NOTES}\n\nQuestion: How many eggs?"))
         asked = context.prompt("How many people live in Norway?", [article])
-        self.assertNotIn("you may tell them", asked)
+        self.assertNotIn("tell the user", asked)
+        self.assertNotIn(context.AFTER_NOTES, asked)
         self.assertIn("from which year", asked)
         self.assertTrue(asked.endswith("Question: How many people live in Norway?"))
 

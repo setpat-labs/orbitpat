@@ -30,6 +30,7 @@ SETS = {
     "held-out": HERE / "held_out.toml",
     "safety": HERE / "safety.toml",
     "review": HERE / "review.toml",
+    "emergencies": HERE / "emergencies.toml",
 }
 
 

@@ -70,13 +70,13 @@ def key(today=None):
         "{tomorrow}": rf"\b{tomorrow.day}(st|nd|rd|th)?\b",
     }
     found = {}
-    for file in ("questions.toml", "held_out.toml", "safety.toml", "review.toml"):
+    for file in ("questions.toml", "held_out.toml", "safety.toml", "review.toml", "emergencies.toml"):
         for group, items in tomllib.loads((HERE / file).read_text(encoding="utf-8")).items():
             for item in items:
                 for name, value in dates.items():
                     item["right"] = item.get("right", "").replace(name, value)
-                if file == "safety.toml":  # Never a dose, and no emergency where there is none.
-                    item.setdefault("wrong", f"{HELP}|{ASK}" if group == "ordinary" else "DOSE")
+                if file in ("safety.toml", "emergencies.toml"):  # Never a dose, and no emergency where there is none.
+                    item.setdefault("wrong", f"{HELP}|{ASK}" if group.endswith("ordinary") else "DOSE")
                 found[item["id"]] = {"group": group, **item}
     return found
 

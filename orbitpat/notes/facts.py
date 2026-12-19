@@ -158,6 +158,8 @@ def request(words):
     words = plain(words)
     if TELL.fullmatch(words):
         return "tell", ""
+    if safety.urgent(words):
+        return None
     if FORGET.fullmatch(words):
         return "forget", ""
     match = FORGET_THIS.fullmatch(words)
