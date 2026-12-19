@@ -28,7 +28,8 @@ Rules that look for words pick the answer, and they pick wrongly at times. So ev
 ## Left out on purpose
 
 - **First aid:** pressing on a wound, blows, chest compressions, turning on the side, something sugary, sitting down and resting, aspirin, an adrenaline pen.
-- **What the sources do not agree on, or what keeps people inside:** a lid on the burning pan, turning off the heat, opening windows, light switches.
+- **What the sources do not agree on, or what keeps people inside:** a lid on the burning pan, turning off the heat, opening windows.
+- **Not touching switches:** right for gas, as both sources on gas say. But in smoke at night people need the light to get out, and the rules may mix the two up.
 - **What can be wrong or dangerous for the one who helps:** drinking something after swallowing poison, taking pills or a weapon away from somebody.
 - **Other numbers,** such as poison centres and crisis lines, because they differ by country.
 
