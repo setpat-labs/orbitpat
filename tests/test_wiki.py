@@ -173,6 +173,10 @@ class TextTest(unittest.TestCase):
         text = '<p>It has 5 km<sup>2</sup><sup class="reference"><a>[2]</a></sup> and a charge of 10<sup>−19</sup>.</p>'
         self.assertEqual(worker.lead(text), "It has 5 km² and a charge of 10⁻¹⁹.")
 
+    def test_who_did_it_needs_a_name(self):
+        self.assertFalse(worker.named_in("Insulin is a hormone. It controls sugar.", "Insulin Who invented insulin"))
+        self.assertTrue(worker.named_in("Directed by: Steven Spielberg. Jaws is a movie.", "Jaws Who directed Jaws"))
+
     def test_an_excerpt_keeps_the_sentence_that_answers(self):
         text = "Mars is a planet. " + "It is very dusty there. " * 40 + "It has two moons."
         short = worker.excerpt(text, {"mar", "moon"}, 100)
@@ -243,6 +247,7 @@ class WikiTest(unittest.TestCase):
         self.assertTrue(self.wiki.find("Who was the king of England in 960?"))
         self.assertEqual(self.wiki.find("How tall is the Steam Deck?")[0].title, "Steam Deck", "2022 is a number")
         self.assertEqual(self.wiki.find("How old is a tower?"), [], "a text without a number is no answer")
+        self.assertEqual(self.wiki.find("Who invented the tower?"), [], "a text without a name neither")
         # Terraria has every word of the question, but it is not what the question is about.
         titles = [snippet.title for snippet in self.wiki.find("When was the Steam Deck released?")]
         self.assertEqual(titles, ["Steam Deck"])
