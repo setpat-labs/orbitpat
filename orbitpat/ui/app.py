@@ -151,6 +151,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 self.learned(*data)
             elif key == "forgot":
                 self.forgot(*data)
+            elif (key, data) == ("fail", "map"):
+                pass  # The answer does without it, in a conversation too.
             elif turn == self.turn and not (self.auto and self.auto_event(key, data)):
                 self.handle(key, data)
         self.show_draft()
@@ -176,8 +178,6 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.find_map(data)
         elif key == "map":
             self.chart_of, self.chart = data
-        elif key == "fail" and data == "map":
-            pass  # The answer does without it.
         elif key == "part":
             self.draft += data
         elif key in ("answer", "note") and not self.checking:

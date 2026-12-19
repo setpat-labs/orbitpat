@@ -183,10 +183,6 @@ class Chart:
         lon = (lon - self.lon + 180) % 360 - 180
         return WIDTH / 2 + lon * self.sx, HEIGHT / 2 - (lat - self.lat) * self.sy
 
-    def at(self, x, y):
-        """The longitude and latitude of a point on the card."""
-        return (self.lon + (x - WIDTH / 2) / self.sx + 180) % 360 - 180, self.lat - (y - HEIGHT / 2) / self.sy
-
     @property
     def edges(self):
         wide, high = self.span / 2, HEIGHT / self.sy / 2

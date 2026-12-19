@@ -25,11 +25,12 @@ SHAPES = {
         ["US", ["the ", "United States", "USA", "US"], "Northern America", [[0]]],
         ["FR", ["", "France"], "Western Europe", [[0]]],
         ["SG", ["", "Singapore"], "South-Eastern Asia", [[0]]],
+        ["AQ", ["", "Antarctica"], "", [[0]]],
     ],
-    "areas": [["Crimea", [[0]]], ["", [[0]]]],
+    "areas": [["Crimea", [[0]]], ["Golan Heights", [[0]]], ["", [[0]]]],
     "lakes": [],
     "others": {"GB": "the United Kingdom", "ES": "Spain", "FJ": "Fiji", "WS": "Samoa", "AU": "Australia",
-               "GI": "Gibraltar", "BR": "Brazil"},
+               "GI": "Gibraltar", "BR": "Brazil", "IT": "Italy", "DE": "Germany"},
 }  # fmt: skip
 TOWNS = """
 atlanta|Atlanta|US|Georgia|33.7490|-84.3880|510823|
@@ -40,20 +41,31 @@ cambridge|Cambridge|GB|England|52.2000|0.1167|145674|
 cambridge|Cambridge|US|Massachusetts|42.3751|-71.1056|118403|
 florida|Florida|US|Elsewhere|21.5246|-78.2258|63007|!
 gibraltar|Gibraltar|GI||36.1447|-5.3526|26544|c
+halle|Halle|DE|Saxony-Anhalt|51.4820|11.9697|237865|
+halle|Halle|DE|North Rhine-Westphalia|52.0607|8.3609|21393|
 jupiter|Jupiter|US|Florida|26.9342|-80.0942|62707|?
+leipzig|Leipzig|DE|Saxony|51.3396|12.3713|504971|
 lisbon|Lisbon|PT|Lisbon|38.7251|-9.1498|517802|c
 london|London|GB|England|51.5085|-0.1257|8961989|c
+london|London|US|Kentucky|37.1290|-84.0833|18000|
 los angeles|Los Angeles|US|California|34.0522|-118.2437|3820914|
 madrid|Madrid|ES|Madrid|40.4165|-3.7026|3255944|c
+miami|Miami|US|Florida|25.7743|-80.1937|441003|
+naples|Naples|IT|Campania|40.8522|14.2681|909048|
+naples|Naples|US|Florida|26.1420|-81.7948|21512|
 new york|New York|US|New York|40.7143|-74.0060|8804190|
 paris|Paris|FR|Île-de-France|48.8534|2.3488|2138551|c
 paris|Paris|US|Texas|33.6609|-95.5555|24782|
 paris|Paris 1|FR|Île-de-France|48.8600|2.3400|16000|
+portugal|Portugal|US|Elsewhere|40.0000|-80.0000|20000|
 reading|Reading|GB|England|51.4563|-0.9711|318014|?
 saint louis|St. Louis|US|Missouri|38.6273|-90.1979|279695|
 sao paulo|São Paulo|BR|São Paulo|-23.5475|-46.6361|12400232|
 simferopol|Simferopol|||44.9572|34.1108|336460|
 singapore|Singapore|SG||1.2897|103.8501|5638700|c
+springfield|Springfield|US|Missouri|37.2153|-93.2982|170188|
+springfield|Springfield|US|Massachusetts|42.1015|-72.5898|155929|
+springfield|Springfield|US|Illinois|39.8017|-89.6437|114394|
 suva|Suva|FJ|Central|-18.1416|178.4415|77366|c
 sydney|Sydney|AU|New South Wales|-33.8678|151.2073|5638830|
 the hague|The Hague|FR|Elsewhere|52.0767|4.2986|474292|
@@ -67,7 +79,8 @@ Where do penguins live?|Where is
 Where is Paris, Canada?|Where is the city of Georgia?|Where is the country of Lisbon?|Show me the bathroom on the map.
 Show me a joke.|How far is the Moon from Earth?|How far is Jupiter from Reading?|How far is Lisbon from here?
 How far is my house from London?|How far is Madrid from Lisbon by car?|How far is Paris from Paris?|How far is Lisbon?
-How far is Georgia from Portugal?|How far is Florida from London?|How far can you count?|How far along are we?
+How far is Georgia from Portugal?|How far is Portugal from Lisbon?
+How far is Florida from London?|How far can you count?|How far along are we?
 Tell me about Lisbon.|I was in Lisbon.|lisbon
 """
 FOUND = {
@@ -92,6 +105,8 @@ FOUND = {
     "United States.",
     "Where is Simferopol?": "Simferopol is in a disputed area.",
     "Where is Crimea?": "Crimea is a disputed area.",
+    "Where are the Golan Heights?": "The Golan Heights are a disputed area.",
+    "Where is Antarctica?": "Antarctica: on the map.",
     "Where is Gibraltar?": "Gibraltar is on the map.",
     "Where is Paris?": "Paris is in France, region Île-de-France. "
     "There is also a smaller Paris in the United States, region Texas.",
@@ -122,7 +137,8 @@ class PlacesTest(unittest.TestCase):
                 found = self.atlas.find(words)
                 self.assertIsNotNone(found)
                 disputed = "disputed" in facts  # Then code answers, because a model would name a country.
-                answer = f"{facts} The map shows where it is." if disputed else ""
+                they = "they are" if " are " in facts else "it is"
+                answer = f"{facts} The map shows where {they}." if disputed else ""
                 self.assertEqual((found.facts, found.answer), (facts, answer))
 
     def test_everything_else_is_left_alone(self):
@@ -147,26 +163,60 @@ class PlacesTest(unittest.TestCase):
                             ("Suva", "Apia", 1150)):  # fmt: skip
             self.assertAlmostEqual(distance(town(a), town(b)), known, delta=known * 0.005, msg=f"{a}, {b}")
 
+    def answer(self, words):
+        found = self.atlas.find(words)
+        self.assertEqual((found.facts, len(found.places)), ("", 2), words)
+        return found.answer.removeprefix("In a straight line, ").removesuffix(" Any real route is longer.")
+
     def test_the_answer_about_a_distance_is_complete(self):
-        line = "in a straight line. Any real route is longer."
+        self.assertEqual(
+            self.atlas.find("How far is Madrid from Lisbon?").answer,
+            "In a straight line, Madrid is about 500 kilometres from Lisbon. Any real route is longer.",
+        )
         for words, answer in (
-            ("How far is Madrid from Lisbon?", f"Madrid is about 500 kilometres from Lisbon {line}"),
-            ("How far is it from Lisbon to Madrid in miles?", f"Lisbon is about 310 miles from Madrid {line}"),
-            ("What's the distance between London and Sydney?", f"London is about 17,000 kilometres from Sydney {line}"),
-            ("How many miles is it from London to Paris?", f"London is about 210 miles from Paris {line}"),
-            ("How far is Singapore from Sydney?", f"Singapore is about 6,300 kilometres from Sydney {line}"),
-            ("How far is Jupiter from London?", f"Jupiter is about 7,000 kilometres from London {line}"),
+            ("How far is it from Lisbon to Madrid in miles?", "Lisbon is about 310 miles from Madrid."),
+            ("What's the distance between Madrid and Sydney?", "Madrid is about 17,700 kilometres from Sydney."),
+            ("How many miles is it from Lisbon to Miami?", "Lisbon is about 4,100 miles from Miami."),
+            ("How far is Singapore from Sydney?", "Singapore is about 6,300 kilometres from Sydney."),
+            ("How far is Jupiter from Lisbon?", "Jupiter is about 6,600 kilometres from Lisbon."),
         ):
-            found = self.atlas.find(words)
-            self.assertEqual((found.answer, found.facts, len(found.places)), (answer, "", 2))
+            self.assertEqual(self.answer(words), answer)
         self.assertEqual(self.atlas.find("How far is Madrid from Lisbon?").line, "500 km, straight line")
         self.assertEqual(self.atlas.find("How far is Madrid from Lisbon in miles?").line, "310 miles, straight line")
 
-    def test_a_doubtful_distance_says_which_places_it_means(self):
-        near = self.atlas.find("How far is Cambridge from Los Angeles?")
-        self.assertTrue(near.answer.startswith("Cambridge in Massachusetts is about 4,2"), near.answer)
-        self.assertIn("Cambridge in the United Kingdom", self.atlas.find("How far is Cambridge from London?").answer)
-        self.assertEqual(self.atlas.find("How far is Cambridge from Boston?").places[0].region, "Massachusetts")
+    def test_a_distance_names_the_country_or_the_region_if_there_are_several_places(self):
+        for words, answer in (
+            ("How far is London from Paris?",
+             "London in the United Kingdom is about 340 kilometres from Paris in France."),
+            ("How far is Leipzig from Halle?", "Leipzig is about 32 kilometres from Halle in Saxony-Anhalt."),
+            ("How far is Paris, Texas from Paris?", "Paris in Texas is about 7,800 kilometres from Paris in France."),
+        ):  # fmt: skip
+            self.assertEqual(self.answer(words), answer)
+
+    def test_a_distance_is_about_the_places_that_people_mean(self):
+        for words, answer in (
+            # Next door, and nearly as large as the largest.
+            ("How far is Cambridge from Boston?",
+             "Cambridge in Massachusetts is about 4 kilometres from Boston in Massachusetts."),
+            ("How far is Cambridge from London?",
+             "Cambridge in the United Kingdom is about 79 kilometres from London in the United Kingdom."),
+            # The near one is so much smaller that both may be meant.
+            ("How far is Naples from Miami?",
+             "Naples in Florida is about 170 kilometres from Miami. "
+             "Naples in Italy is about 8,500 kilometres from Miami."),
+        ):  # fmt: skip
+            self.assertEqual(self.answer(words), answer)
+
+    def test_no_distance_if_too_many_places_may_be_meant(self):
+        found = self.atlas.find("How far is Springfield from Paris?")
+        places = "Springfield in Missouri and Springfield in Massachusetts"
+        self.assertEqual(
+            found.answer,
+            f"There are several places called Springfield, such as {places}. "
+            "Please ask again with the country or the region.",
+        )
+        self.assertEqual([place.region for place in found.places], ["Missouri", "Massachusetts"])
+        self.assertTrue(self.answer("How far is Springfield, Illinois from Paris?").startswith("Springfield in Ill"))
 
     def test_without_a_whole_file_nothing_is_found(self):
         whole = self.file.read_text("utf-8")
@@ -228,6 +278,8 @@ class BuildTest(unittest.TestCase):
             (6, "Claimed", "", 2, 10.5, "WW", 30000), (7, "Rounded", "", 8, 10.05, "WW", 30000),
             (8, "Nearby", "", 2, 9.5, "WW", 30000), (9, "Exclave", "", 8, 15, "WW", 30000),
             (int(build.EAST_JERUSALEM), "Shared", "", 8, 3, "WW", 30000),
+            (10, "Upton upon Water", "", 8, 2, "WW", 60000), (11, "Upton under Hill", "", 1, 5, "WW", 55000),
+            (12, "Hill City", "Hill", 8, 5, "WW", 60000),
         ]  # fmt: skip
         lines = []
         for number, name, others, lat, lon, code, people in towns:
@@ -284,6 +336,43 @@ class BuildTest(unittest.TestCase):
         self.assertIsNone(self.atlas.find("Where is Sunny?"), "it is a word")
         self.assertEqual(self.atlas.find("Show me Sunny on the map").places[0].country, "the East Islands")
         self.assertEqual(self.atlas.find("Where is Cologne?").facts, "Cologne is in Westland, region North.")
+
+    def test_short_names(self):
+        for name, shown in (("Upton", "Upton upon Water"), ("Hill", "Hill City"), ("Bigtown", "Bigtown")):
+            self.assertEqual(self.atlas.find(f"Where is {name}?").places[0].name, shown)
+        self.assertEqual(len(self.atlas.find("Where is Upton?").places), 1, "only the largest in one country")
+
+    def test_a_faulty_entry_stops_the_build(self):
+        lands = [("WW", ["", "Westland"], "", []), ("VC", ["the ", "Saint Vincent and the Grenadines"], "", [])]
+        good = ["goodtown", "Goodtown", "WW", "North", "1.0000", "1.0000", 20000, ""]
+        build.check([good], lands[:1])
+        for faulty, message in (
+            (["x", "Redford DUPLICATE OF https://www.geonames.org", *good[2:]], "DUPLICATE"),
+            (["x", "Town (Old)", *good[2:]], "Old"),
+            ([*good[:3], "North/South", *good[4:]], "North/South"),
+            ([*good[:7], "c!"], "a capital"),
+        ):
+            with self.assertRaisesRegex(SystemExit, message):
+                build.check([good, faulty], lands[:1])
+        with self.assertRaisesRegex(SystemExit, "the Saint Vincent.*article"):
+            build.check([good], lands)
+
+    def test_every_disputed_area_is_a_choice(self):
+        with mock.patch.object(build, "AREAS", {}), self.assertRaises(KeyError):
+            build.build(self.folder, set())
+        with mock.patch.object(build, "NOT_DISPUTED", {"Crimea"}):
+            map_file(self.folder, build.build(self.folder, set()))
+        atlas = Atlas(Config(data_dir=self.folder))
+        self.assertEqual(atlas.find("Where is Midtown?").places[0].country, "Westland")
+        self.assertEqual(atlas.shapes["areas"], [])
+
+    def test_a_border_can_be_dashed_by_decision(self):
+        def kinds(text):
+            return {line[0] for line in json.loads(text.split("\n")[len(build.NOTES.split("\n")) - 1])["lines"]}
+
+        self.assertIn("b", kinds(self.text))
+        with mock.patch.object(build, "ALSO_DISPUTED", {("WW", "EE")}):
+            self.assertNotIn("b", kinds(build.build(self.folder, set())))
 
     def test_changed_sources_are_refused(self):
         with self.assertRaisesRegex(SystemExit, "has changed"):

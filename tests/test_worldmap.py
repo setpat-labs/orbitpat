@@ -66,6 +66,12 @@ westport|Westport|WE|West|5|5|70000|c
 FILE = "\n".join([json.dumps(SHAPES), *(town.replace("|", "\t") for town in TOWNS.split("\n") if town), "end", ""])
 
 
+def degrees(chart, x, y):
+    """The longitude and latitude of a point on the card."""
+    lon = chart.lon + (x - WIDTH / 2) / chart.sx
+    return (lon + 180) % 360 - 180, chart.lat - (y - HEIGHT / 2) / chart.sy
+
+
 def is_in(rings, x, y):
     return any(a < x < b for a, b in chart.crossings(rings, y))
 
@@ -91,7 +97,7 @@ class ChartTest(unittest.TestCase):
             for place, dot in zip(shown.places, shown.dots, strict=True):
                 with self.subTest(words, place=place.name):
                     self.assertTrue(0 < dot[0] < WIDTH and 0 < dot[1] < HEIGHT)
-                    for got, wanted in zip(shown.at(*dot), (place.lon, place.lat), strict=True):
+                    for got, wanted in zip(degrees(shown, *dot), (place.lon, place.lat), strict=True):
                         self.assertAlmostEqual(got, wanted, places=6)
         west = self.chart("Where is Westport?")
         self.assertTrue(is_in(self.drawn(west, ("country", 0)), *west.dots[0]), "the dot is inside its country")
@@ -206,7 +212,7 @@ class MapWindowTest(unittest.TestCase):
         self.assertEqual((app.scene.x, app.scene.y), worldmap.BESIDE[:2])
         # The dot on the screen, turned back into degrees.
         left, top, right, bottom = app.picture.cv.box("dot")
-        lon, lat = app.chart.at((left + right) / 2, (top + bottom) / 2)
+        lon, lat = degrees(app.chart, (left + right) / 2, (top + bottom) / 2)
         self.assertAlmostEqual(lon, 5, delta=0.1)
         self.assertAlmostEqual(lat, 5, delta=0.1)
         card, mic = app.cv.box("map"), app.cv.box("mic")
@@ -230,7 +236,7 @@ class MapWindowTest(unittest.TestCase):
     def test_code_answers_a_distance(self):
         answer = self.ask("How far is Oversea from Farpoint?")
         self.assertEqual(
-            answer, "Oversea is about 1,200 kilometres from Farpoint in a straight line. Any real route is longer."
+            answer, "In a straight line, Oversea is about 1,200 kilometres from Farpoint. Any real route is longer."
         )
         self.assertEqual(self.asked, [], "no model is asked")
         self.assertEqual(self.texts("sign"), ["Oversea", "Farpoint", "1,200 km, straight line"])
@@ -294,6 +300,23 @@ class MapWindowTest(unittest.TestCase):
                 self.app.update_view()
                 self.assertEqual((self.app.state, self.app.picture), ("done", None))
         self.assertEqual(self.app.scene.x, worldmap.MIDDLE[0])
+
+    def test_a_map_that_fails_leaves_a_conversation_alone(self):
+        app, gate = self.app, threading.Event()
+        self.addCleanup(gate.set)
+        app.hermes_reply = lambda *_: gate.wait(20) and "It is there."
+        with mock.patch.object(worldmap, "Chart", side_effect=ValueError("broken")) as made:
+            app.auto = True
+            app.auto_event("heard", "Where is Westport?")
+            self.wait_for(lambda: made.called, "the map that fails")
+            for _ in range(30):  # Its failure arrives while the model still works on the answer.
+                app.root.update()
+                time.sleep(0.01)
+            self.assertEqual((app.auto, app.state, app.failures), (True, "thinking", 0))
+            gate.set()
+            self.wait_for(lambda: app.turns[-1].answer == "It is there.", "the answer")
+        app.stop_auto()
+        self.assertEqual((app.picture, app.failures, app.turns[-1].answer), (None, 0, "It is there."))
 
     def test_the_chat_and_the_settings_cover_the_map_for_a_while(self):
         app = self.app
