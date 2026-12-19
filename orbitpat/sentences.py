@@ -11,8 +11,18 @@ BEFORE_NUMBERS = MONTHS | {"no", "nos", "fig", "approx", "vol", "ca"}  # "No." a
 
 
 def clean(text):
-    """An answer as it is shown: on one line, without bold marks, and not too long."""
-    return textwrap.shorten(text.replace("**", ""), width=LONGEST, placeholder="…")
+    """An answer as it is shown: on one line, without marks for bold or italics, and not too long."""
+    text = re.sub(r"(?<![\w*])\*(?=\w)|(?<=[\w.!?])\*(?![\w*])", "", text.replace("**", "")).replace("`", "")
+    text = " ".join(text.split())
+    if len(text) > LONGEST:
+        kept = 0
+        for sentence in cut(text):
+            if kept + len(sentence) > LONGEST:
+                break
+            kept += len(sentence) + 1
+        if kept:
+            return text[: kept - 1]  # Whole sentences. Half a one is of no use to a listener.
+    return textwrap.shorten(text, width=LONGEST, placeholder="…")
 
 
 def ends(word, following):
