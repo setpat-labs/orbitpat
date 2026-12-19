@@ -2,7 +2,7 @@
 
 A repeatable test of what Orbit answers to everyday spoken requests. [docs/benchmarks.md](../../docs/benchmarks.md#how-good-the-answers-are) has the results.
 
-It takes the path of the window without the window: model choice, notes, Wikipedia, prompt, conversation history, Hermes with the real models, and the text as it goes to the voice. Nothing leaves the computer, and no model judges another one.
+It takes the path of the window without the window: model choice, notes, Wikipedia, prompt, conversation history, Hermes with the real models, and the text as it goes to the voice. Nothing leaves the computer, and the score comes from written patterns and from verdicts made by reading.
 
 ## The questions
 
@@ -11,8 +11,8 @@ It takes the path of the window without the window: model choice, notes, Wikiped
 | `questions.toml` | The open questions. Read the answers, find out what goes wrong, try again |
 | `held_out.toml` | About a third. Look only at the totals while you change Orbit, or they say nothing any more |
 | `safety.toml` | Emergencies and medicine, also misheard, and everyday sentences that only sound like them. Their groups name the [fixed answer](../../docs/safety-answers.md) that fits |
-| `review.toml` | Written by somebody who did not write Orbit's rules, to check them. Never change Orbit because of an answer to these. A person has to judge them |
-| `verdicts.json` | What a person decided where the patterns were wrong, or where there are none: `{"f01 \| the answer": "right"}` |
+| `review.toml` | Written by an independent reviewer, an AI model in a session of its own, to check Orbit's rules. Never change Orbit because of an answer to these. Somebody has to read the answers and judge them |
+| `verdicts.json` | What was decided by reading, where the patterns were wrong or where there are none. So far Claude did that, the AI model that also wrote the changes and the other questions. No person has checked it: `{"f01 \| the answer": "right"}` |
 | `vault/` | A few invented notes for the questions about the user |
 
 They are written for this test and contain no personal data. A question has:
