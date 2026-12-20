@@ -154,12 +154,11 @@ class Talk:
         self.start_reply()
         self.new_exchange()
         wish = self.wish()
-        # Stop may clear the transcript before this learner's result reaches Tk.
-        self.forget_learner = self.stop_learning if wish and wish.forget else None
         if wish:
+            job = self.track_forget(wish.job) if wish.forget else wish.job
             self.turn_tier = None
             self.show("thinking", wish.title, words)
-            self.work("note", wish.job)
+            self.work("note", job)
             return
         asked = self.turn
 

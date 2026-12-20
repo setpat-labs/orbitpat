@@ -99,7 +99,7 @@ class Notes:
         # an independent Undo, nor can a late Stop reach the worker's next caller.
         with processes.using(process):
             if not wanted() or not self.on:
-                raise RuntimeError("the note request was stopped")
+                raise processes.Cancelled("the note request was stopped")
             answer = self._exchange(process, request, seconds)
         answer = json.loads(answer)
         if answer.get("changed"):
@@ -220,7 +220,7 @@ class Notes:
         with self.lock:
             processes.check_request()
             if not self.on or not wanted():
-                raise RuntimeError("the note request was stopped")
+                raise processes.Cancelled("the note request was stopped")
             message = {"from": facts.NOTE}
             if receipt is not None:
                 if self.saved_in is not receipt or self.saved_revision is None:

@@ -51,6 +51,17 @@ class UnconfirmedWrite:
     action: str
 
 
+@dataclass
+class PendingOffer:
+    """Wait for any Forget commands overlapping one learner before offering its facts."""
+
+    learner: threading.Event
+    pending: int = 0
+    fresh: bool = True
+    uncertain: bool = False
+    lines: list[str] | None = None
+
+
 class Remember:
     def set_up_memory(self):
         self.learns = self.config.remember
@@ -69,7 +80,7 @@ class Remember:
         # only what its own turn caused.
         self.said_in = {}
         self.stop_learning = None
-        self.forget_learner = None
+        self.pending_offer = None
         self.learner = None
         self.saving = threading.Lock()  # Held while facts are written, and to call that off.
         self.called_off = threading.Event()
@@ -98,6 +109,12 @@ class Remember:
         elif current:
             if key == "learned":
                 self.learned(*data)
+            elif key == "forget_finished":
+                offer, outcome = data
+                offer.pending -= 1
+                offer.fresh &= outcome == "cancelled"
+                offer.uncertain |= outcome == "unknown"
+                self.release_offer(offer)
             elif key == "undo_changed":
                 self.undo_changed(data)
             elif key == "fail":
@@ -163,20 +180,62 @@ class Remember:
             return self.unconfirmed_write(memory, "save")
         return "I saved that in today’s note."
 
+    def track_forget(self, job):
+        """Only a cancellation before dispatch leaves a fresh voice target."""
+        if self.pending_offer is None:
+            if not self.stop_learning:
+                return job
+            self.pending_offer = PendingOffer(self.stop_learning)
+        offer, memory = self.pending_offer, self.memory
+        offer.pending += 1
+
+        def run():
+            outcome = "unknown"
+            try:
+                result = job()
+                if not isinstance(result, UnconfirmedWrite):
+                    outcome = "answered"
+                return result
+            except processes.Cancelled:
+                outcome = "cancelled"
+                raise
+            finally:
+                self.events.put((memory, "forget_finished", (offer, outcome)))
+
+        return run
+
+    def release_offer(self, offer):
+        if offer.pending or offer.lines is None:
+            return
+        self.pending_offer = None
+        if offer.uncertain:
+            return  # The worker may have removed these facts even though it never replied.
+        # A completed deletion may already have removed some of the original lines.
+        lines = [line for line in offer.lines if any(line is added for added in self.added)]
+        self.offer_learned(lines, fresh=offer.fresh)
+
     def _forget(self, thing, that, waiting, learner, turn, owners, memory, retry):
         def wanted():
             return turn == self.turn and memory is self.memory
 
+        def read_facts():
+            try:
+                return self.notes.facts()
+            finally:
+                # Stop can kill the worker during a lookup, before any deletion.
+                processes.check_request()
+
         if learner:
             learner.join(10)  # It was stopped. What it had found is in the note then.
         if not wanted():
-            raise RuntimeError("the note request was stopped")
+            raise processes.Cancelled("the note request was stopped")
         try:
             saved = None if thing else self.notes.saved_for(that.receipt)
         except Unconfirmed:
             return "I couldn’t confirm that save. Please check the note. I left it unchanged."
+        processes.check_request()
         if thing:
-            lines = self.notes.facts()
+            lines = read_facts()
             gone, maybe = facts.choose(lines, thing)
             never = facts.choose(waiting, thing)[0]
         elif saved and that.fact_shown:
@@ -190,14 +249,14 @@ class Remember:
             gone, maybe = list(that.offered), []
             never = [words for words in waiting if words in map(facts.bare, gone)]
         else:
-            lines = self.notes.facts()
+            lines = read_facts()
             gone = [line for line in lines if not facts.CLOCK.match(line) and facts.bare(line) in that.said]
             maybe = []
             never = [words for words in waiting if words in that.said]
         if gone or never:
             previous = (*self.added, *self.offering, *self.retry_undo, *(self.undoing or ()))
             if not wanted():
-                raise RuntimeError("the note request was stopped")
+                raise processes.Cancelled("the note request was stopped")
             if gone:
                 try:
                     if saved:
@@ -361,10 +420,15 @@ class Remember:
         self.waiting = [words for words in self.waiting if words not in statements]
         self.mind_memory()
         self.fold_later()  # It waited, so that only one of them uses the processor.
-        if lines:  # Also when the user has gone on already. Then it shows after the next answer.
-            # A learner winding down during a note command must not redirect
-            # a second "Forget that" to the facts the first command left alone.
-            if stop is None or stop is not self.forget_learner:
+        if self.pending_offer and stop is self.pending_offer.learner:
+            self.pending_offer.lines = lines
+            self.release_offer(self.pending_offer)
+        else:
+            self.offer_learned(lines, fresh=True)
+
+    def offer_learned(self, lines, *, fresh):
+        if lines:
+            if fresh:
                 self.deferred.extend(lines)
             self._offer([*([] if self.offered else self.offering), *lines])
 
@@ -433,14 +497,17 @@ class Remember:
         self.offered = False
         if self.stop_learning:
             self.picker.stop()
-        self.stop_learning = self.learner = self.forget_learner = None
+        self.stop_learning = self.learner = self.pending_offer = None
 
     def undo(self):
         if self.undoing is not None or not self.remembered:
             return
         if not self.offer_visible():
-            self.note_problem = "What should I forget? Please say the whole sentence."
-            self.refresh()
+            if self.unconfirmed or RECOVERY in self.note_problem:
+                self.show("error", "What should I forget?", "Please say the whole sentence.")
+            else:
+                self.note_problem = "What should I forget? Please say the whole sentence."
+                self.refresh()
             return
         lines = self.undoing = self.remembered
         memory, retry = self.memory, bool(self.retry_undo)

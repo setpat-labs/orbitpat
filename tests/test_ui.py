@@ -2159,6 +2159,114 @@ signal.pause()
             self.wait_for(lambda: not app.waiting, "idle learning")
         self.assertEqual(list(map(facts.bare, notes.facts())), ["I like tea", "I like coffee"])
 
+    def test_stopping_forget_preserves_only_the_new_visible_offer(self):
+        app, notes = self.app, self.notes_worker()
+        notes.learn(["My cat is named Moss"])
+        path = notes.vault / "Orbitpat" / "About me.md"
+        original = path.read_bytes()
+        for auto in (False, True):
+            for first in ("learner", "stop"):
+                with self.subTest(auto=auto, first=first):
+                    app.reset_chat()
+                    fact = f"I like tea number {len(notes.facts())}"
+                    lines = notes.learn([fact])
+                    before = path.read_bytes()
+                    app.added.extend(lines)
+                    stop = app.stop_learning = threading.Event()
+                    entered, release = threading.Event(), threading.Event()
+                    self.addCleanup(release.set)
+                    app.learner = mock.Mock(join=lambda seconds, e=entered, r=release: e.set() or r.wait(seconds))
+                    app.just_said = (fact,)
+                    self.review("Forget that." if auto else "Forget that I like coffee.")
+                    app.auto = auto
+                    app.ask()
+                    self.wait_for(entered.is_set, "Forget waiting for the learner")
+                    if first == "learner":
+                        app.learned(stop, [], lines)
+                    app.step_back()
+                    release.set()
+                    self.wait_for(lambda: not app.note_jobs, "cancellation before dispatch")
+                    if first == "stop":
+                        app.learned(stop, [], lines)
+                    self.assertTrue(app.offer_visible())
+                    self.assertIn(fact, self.seen())
+                    self.ask("Forget that.")
+                    self.assertEqual(path.read_bytes(), before.replace(f"- {lines[0]}\n".encode(), b""))
+                    self.assertTrue(path.read_bytes().startswith(original))
+
+    def test_stop_during_lookup_respects_the_next_offer_and_privacy_boundaries(self):
+        app, notes = self.app, self.notes_worker()
+        for change in ("none", "clipped", "second forget", "clear", "notes off"):
+            with self.subTest(change=change):
+                app.reset_chat()
+                notes.learn(["I like coffee"])
+                facts = ["I like tea"] if change != "clipped" else ["I like " + "hiking " * 20, "I like violet"]
+                lines = notes.learn(facts)
+                app.added.extend(lines)
+                stop = app.stop_learning = threading.Event()
+                entered, release = threading.Event(), threading.Event()
+                self.addCleanup(release.set)
+
+                def interrupted(entered=entered, release=release):
+                    entered.set()
+                    release.wait(5)
+                    raise Unconfirmed  # The worker died during the read, before any deletion.
+
+                with mock.patch.object(notes, "facts", interrupted):
+                    self.review("Forget that I like coffee.")
+                    app.ask()
+                    self.wait_for(entered.is_set, "the lookup")
+                app.learned(stop, [], lines)
+                app.step_back()
+                if change == "clear":
+                    app.reset_chat()
+                elif change == "notes off":
+                    app.toggle_notes()
+                    app.toggle_notes()
+                elif change == "second forget":
+                    self.ask("Forget that I like coffee.")
+                release.set()
+                self.wait_for(lambda: not app.note_jobs, "the interrupted lookup")
+                if change in ("clear", "notes off"):
+                    self.assertFalse(app.remembered or app.undo_button.visible)
+                if change == "clipped":
+                    self.assertNotIn("violet", self.seen())
+                before = notes.facts()
+                self.ask("Forget that.")
+                expected = [line for line in before if line not in lines] if change == "none" else before
+                self.assertEqual(notes.facts(), expected)
+                notes.unlearn(notes.facts())
+
+    def test_a_completed_or_unconfirmed_forget_cannot_redirect_the_next_one(self):
+        app, notes = self.app, self.notes_worker()
+        exchange = notes._exchange
+
+        def lose_deletion(process, request, seconds):
+            reply = exchange(process, request, seconds)
+            if b'"drop"' in request:
+                raise Unconfirmed
+            return reply
+
+        for uncertain in (False, True):
+            with self.subTest(uncertain=uncertain):
+                app.reset_chat()
+                notes.learn(["I like coffee"])
+                lines = notes.learn(["I like tea" if not uncertain else "I like pears"])
+                app.added.extend(lines)
+                stop = app.stop_learning = threading.Event()
+                self.review("Forget that I like coffee.")
+                with mock.patch.object(notes, "_exchange", lose_deletion if uncertain else exchange):
+                    app.ask()
+                    self.wait_for(lambda: not app.note_jobs, "the first removal")
+                app.learned(stop, [], lines)
+                path = notes.vault / "Orbitpat" / "About me.md"
+                before = path.read_bytes()
+                self.assertNotIn(b"coffee", before)
+                self.assertIn(lines[0].encode(), before)
+                self.ask("Forget that.")
+                self.assertIn("What should I forget", app.response)
+                self.assertEqual(path.read_bytes(), before)
+
     def test_a_deferred_offer_becomes_a_target_only_when_shown(self):
         app, notes = self.app, self.notes_worker()
         for cover, uncover in ((app.read, app.stop_reading), (app.open_settings, app.close_settings)):
@@ -2222,6 +2330,40 @@ signal.pause()
         self.ask("Forget that.")
         self.assertIn("What should I forget", app.response)
         self.assertEqual(path.read_bytes(), before)
+
+    def test_undo_on_a_clipped_correction_keeps_recovery_advice_visible(self):
+        app, notes = self.app, self.notes_worker()
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda words, stop: (words, len(words))
+        with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+            self.ask(
+                "I live in Paris near the neighborhood library on the quiet little street "
+                "around the corner from the flower market."
+            )
+            self.wait_for(lambda: app.remembered, "the first offer")
+            path = notes.vault / "Orbitpat" / "About me.md"
+            original = path.read_bytes()
+            backup = path.with_name(".orbitpat-copy-other")
+
+            def conflict(*args, **kwargs):
+                backup.write_bytes(original)
+                raise ui.remember.NoteChanged(recovery=True)
+
+            with mock.patch.object(notes, "unlearn", conflict):
+                self.ask("No, I said Perris.")
+                self.wait_for(lambda: "Perris" in app.memory_text and ".orbitpat-copy-" in self.line(), "recovery")
+        before = path.read_bytes()
+        self.assertFalse(app.offer_visible())
+        for _ in range(2):
+            app.set_focus(app.undo_button)
+            self.press()
+            app.refresh()
+            self.assertIn("whole sentence", self.seen())
+            self.assertIn(".orbitpat-copy-", self.line())
+            self.assertEqual(app.cv.itemcget(app.topline, "state"), "normal")
+            self.assertEqual((path.read_bytes(), backup.read_bytes()), (before, original))
+        app.reset_chat()
+        self.assertNotIn(".orbitpat-copy-", self.seen())
 
     def test_forget_that_cannot_target_a_replacement_of_the_displayed_offer(self):
         app, notes = self.app, self.notes_worker()
