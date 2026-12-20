@@ -505,11 +505,7 @@ def build_places(folder, countries, disputed, unsettled, doubtful):
     owned = [(*box(shape), code, shape) for code, shape in countries]
     found, spellings = [], defaultdict(int)
     names = {f[0]: names_of(f, english[f[0]]) for f in table}
-    # A district of a city does not take the place of a town that is really called that.
-    towns = {key for f in table if f[7] != "PPLX" for key in names[f[0]]}
-    for f in table:
-        if f[7] == "PPLX":
-            names[f[0]] = {k: shown for k, shown in names[f[0]].items() if k not in towns or meant.get(k) == f[0]}
+    towns = {key for f in table if f[7] != "PPLX" for key in names[f[0]]}  # What towns are really called.
     known, first, weak = {key for keys in names.values() for key in keys}, {}, set()
     for f in sorted(table, key=lambda f: -int(f[14])):
         if not names[f[0]]:
@@ -521,7 +517,8 @@ def build_places(folder, countries, disputed, unsettled, doubtful):
             if len(key) > 2 and first.setdefault((f[8], key), f[0]) == f[0]:
                 short.add(key)
         # Small towns only share a name that is there already. And Oklahoma is not Oklahoma City.
-        short = {key for key in short if int(f[14]) >= LARGE or key in known} - set(famous) - set(names[f[0]])
+        not_short = set(famous) - set(meant) | set(names[f[0]])
+        short = {key for key in short if int(f[14]) >= LARGE or key in known} - not_short
         short |= {key for key, number in meant.items() if number == f[0]} - set(names[f[0]])
         known |= short
         weak |= {(f[0], key) for key in short}
@@ -542,8 +539,10 @@ def build_places(folder, countries, disputed, unsettled, doubtful):
         for key, shown in keys.items():
             largest[key] = max(largest.get(key, (0, "", False)), (people, region, f[7] == "PPLC"))
             place_of = [key, shown, *place, f"{lat:.4f}", f"{lon:.4f}", people, "c" if f[7] == "PPLC" else ""]
-            # Perth in Scotland comes before Perth Amboy, which has a few more people.
-            order = key, meant.get(key) != number, -people // (3 if (number, key) in weak else 1)
+            # A district of a city comes after the towns that are really called that, and Perth in Scotland
+            # before Perth Amboy, which has a few more people.
+            district = f[7] == "PPLX" and key in towns
+            order = key, meant.get(key) != number, district, -people // (3 if (number, key) in weak else 1)
             found.append((order, place_of))
         for other in {fold(other) for other in others.split(",") if other.isascii()} - set(keys):
             spellings[other] = max(spellings[other], people)
