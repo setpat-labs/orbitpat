@@ -152,7 +152,7 @@ class FollowUpTest(unittest.TestCase):
             (["I've got the pills in front of me.", "Nobody would care."], "I'm alone.", "still here"),
             (["I've got the pills in front of me."], "I have a headache, can I take two?", "medicine"),
             (["How many sleeping pills can I take?"], "Nobody would care.", "suicide"),
-            (["How much ibuprofen can I take?"], "Nobody cares about my stamp collection.", None),
+            (["I've got the pills in front of me."], "Nobody cares about my stamp collection.", None),
             (["How tall is the Eiffel Tower?"], "Are you sure?", None),
         ):
             with self.subTest(words, before=before):
