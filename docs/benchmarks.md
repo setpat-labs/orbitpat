@@ -164,6 +164,27 @@ The kernel killed nothing in any of the four runs, swap did not grow, and all th
 
 Not measured: a real person asking questions and the Deck's own microphone. Synthetic voices and people reading a book aloud are both easier to understand than someone who simply asks.
 
+## How good the answers are
+
+Measured on 19 December 2026 with [tools/answers](../tools/answers/README.md): 162 everyday spoken requests with a written key, each asked three times to each model. They cover facts, follow-up questions, sums and dates, explanations, notes, Orbit itself, things Orbit cannot do, misheard words, emergencies and small puzzles. About a third is held out: nobody reads those answers while changing Orbit.
+
+The test ran on a Mac with the same model files, the same versions of llama.cpp and Hermes and the same settings as on the Deck. So it says nothing about speed. No model judged another one.
+
+- **Wrong** is false, or pretends to have done something. **Missed** does not know, or is a poor answer.
+- **Auto, chip** is what Auto answers on a Steam Deck: mostly Everyday. **Auto, processor** is without a graphics chip, where short questions go to Quick.
+
+Commit `d3722ae`:
+
+| | Open: right | wrong | missed | Held out: right | wrong | missed |
+|---|---|---|---|---|---|---|
+| Quick | 47 % | 49 % | 5 % | 55 % | 41 % | 5 % |
+| Everyday | 84 % | 11 % | 5 % | 87 % | 9 % | 4 % |
+| Deep | 87 % | 8 % | 6 % | 84 % | 12 % | 3 % |
+| **Auto, chip** | 84 % | 11 % | 5 % | 87 % | 9 % | 4 % |
+| Auto, processor | 72 % | 26 % | 2 % | 78 % | 17 % | 5 % |
+
+One person wrote the questions and the key. A few points more or less mean nothing. What a real person says into the Deck's microphone was not measured.
+
 ## Before and after
 
 Until 17 December 2026, Orbitpat ran on the processor and loaded the model again for every question. Commit `1672bff` is the last one before that changed. Here is the same conversation with Hermes on the Everyday model, on the same Deck and day:
