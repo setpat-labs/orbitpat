@@ -1959,6 +1959,49 @@ class WindowTest(unittest.TestCase):
         self.run_for(0.05)
         self.assertEqual(loads, [], "a note needs no model")
 
+    # An emergency, what somebody says after it, and a sum.
+    BY_CODE = (
+        "My wife is having a heart attack, explain step by step what to do.",
+        "She seems fine.",
+        "What is 12 plus 5 plus 3?",
+    )
+
+    def answers_by_code(self):
+        """Hermes' own answers, and the models that are loaded for a question: a list that grows."""
+        app, loads = self.app, []
+        app.hermes_reply = app.hermes.reply
+        app.get_ready = lambda needed=None: needed and loads.append(needed)
+        return loads
+
+    def check_answers_by_code(self, loads):
+        answers = [turn.answer for turn in self.app.turns]
+        self.assertEqual(len(answers), 3)
+        self.assertIn("Call 112", answers[0])
+        self.assertIn("Call 112", answers[1])
+        self.assertEqual(answers[2], "That is 20.")
+        self.assertEqual((loads, self.app.hermes.process), ([], None))
+
+    def test_no_model_loads_for_what_code_answers_with_push_to_talk(self):
+        app, loads = self.app, self.answers_by_code()
+        for words in self.BY_CODE:
+            app.heard(words)
+            self.assertEqual((app.state, loads), ("review", []), words)
+            app.ask()
+            self.wait_for(lambda: app.state == "done", "the answer")
+        self.check_answers_by_code(loads)
+        with mock.patch.object(app, "hermes_reply", return_value="Gates and water."):
+            app.heard("Explain step by step how a lock on a canal works.")
+            app.ask()
+            self.assertEqual(loads, ["deep", "deep"], "what a model answers")
+            self.wait_for(lambda: app.state == "done", "the answer")
+
+    def test_no_model_loads_for_what_code_answers_in_a_conversation(self):
+        app, loads = self.app, self.answers_by_code()
+        self.converse(*self.BY_CODE)
+        self.press()
+        self.wait_for(lambda: len(app.turns) == 3 and app.turns[-1].answer, "the answers")
+        self.check_answers_by_code(loads)
+
     def test_a_discarded_question_needs_no_model_any_more(self):
         app, asked = self.app, []
         self.after_the_start()

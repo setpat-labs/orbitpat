@@ -174,7 +174,8 @@ class Talk:
         recent = self.transcript.messages(words)
         processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
         self.show("thinking", "", words)
-        self.get_ready(tier)  # It loads while the sources are searched.
+        if not self.hermes.known(words, recent):
+            self.get_ready(tier)  # It loads while the sources are searched.
         self.timers["wait"] = self.root.after(EXPLAIN_MS, self.explain_wait, self.turn)
         asked = self.turn
 
