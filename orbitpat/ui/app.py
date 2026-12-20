@@ -25,7 +25,7 @@ from .keys import Keys, names
 from .layout import Layout
 from .pointer import Pointer
 from .recap import Recap
-from .remember import QUIET, Memory, Remember
+from .remember import QUIET, Memory, Remember, UnconfirmedWrite
 from .reply import Reply
 from .settings import Settings
 from .talk import Talk
@@ -207,6 +207,14 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.find_map(data)
         elif key == "part":
             self.draft += data
+        elif key == "note" and isinstance(data, UnconfirmedWrite):
+            self.hush()
+            title = f"I couldn’t confirm the {data.action}"
+            detail = "The note may already have changed.\nCheck it before repeating the request."
+            if self.auto:
+                self.listen_next((title, detail))
+            else:
+                self.show("error", title, detail)
         elif key in ("answer", "note") and not self.checking:
             self.woken |= key == "answer"
             self.write(clean(data), finished=True)

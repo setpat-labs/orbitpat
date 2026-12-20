@@ -2576,6 +2576,45 @@ signal.pause()
                 self.ask("Forget that.")
                 self.assertEqual(path.read_text().count("locker is 42."), 1)
 
+    def test_a_lost_write_reply_never_invites_an_immediate_retry(self):
+        app, notes = self.app, self.notes_worker()
+        save, exchange = "Remember that my locker is 42.", notes._exchange
+
+        def lost(*args):
+            exchange(*args)  # The worker has committed the change.
+            raise Unconfirmed
+
+        for auto in (False, True):
+            for delete in (False, True):
+                with self.subTest(auto=auto, delete=delete):
+                    app.reset_chat()
+                    app.push_to_talk, app.speech = not auto, False
+                    if previous := notes.facts():
+                        notes.unlearn(previous)
+                    if delete:
+                        self.ask(save)
+                    words = "Forget that." if delete else save
+                    with mock.patch.object(notes, "_exchange", side_effect=lost) as send:
+                        if auto:
+                            self.converse(words)
+                            self.press()
+                            self.wait_for(lambda: app.state == "recording" and app.note, "the next recording", 5)
+                        else:
+                            self.review(words)
+                            app.ask()
+                            self.wait_for(lambda: app.state == "error", "the missing receipt", 5)
+                        self.assertEqual(send.call_count, 1)
+                    path = next((notes.vault / "Orbitpat").glob("*.md"))
+                    self.assertEqual(path.read_bytes().count(b"locker is 42."), int(not delete))
+                    title, detail = app.note if auto else app.view
+                    if auto:
+                        app.stop_auto()
+                    self.assertIn("couldn’t confirm", title)
+                    self.assertIn("deletion" if delete else "save", title)
+                    self.assertIn("Check", detail)
+                    self.assertNotIn("Please try again", detail)
+                    self.assertFalse(app.note_jobs)
+
     def test_a_lost_write_reply_warns_after_stop_only_in_the_retained_chat(self):
         app, notes = self.app, self.notes_worker()
         save = "Remember that my locker is 42."

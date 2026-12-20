@@ -140,7 +140,7 @@ class IndexTest(VaultFixture):
             self.open().save("text", "2026-12-17", "14:32")
         self.assertEqual(target.read_text(), "untouched")
 
-    def test_retry_restores_an_edit_after_the_last_revision_check(self):
+    def test_retry_refuses_an_edit_before_the_exchange(self):
         index = self.open()
         original = "- I like tea\n"
         edited = original + "## Added elsewhere\n- I like coffee\n"
@@ -150,7 +150,7 @@ class IndexTest(VaultFixture):
                 expected = worker.revision(path.stat())
                 exchange = worker.exchange
 
-                def edit(first, second, path=path, replace=replace, exchange=exchange):
+                def edit(first, second, *args, path=path, replace=replace, exchange=exchange):
                     if path.read_text() == original:
                         if replace:
                             other = path.with_suffix(".new")
@@ -159,7 +159,7 @@ class IndexTest(VaultFixture):
                         else:
                             with path.open("a") as out:
                                 out.write(edited[len(original) :])
-                    exchange(first, second)
+                    exchange(first, second, *args)
 
                 with mock.patch.object(worker, "exchange", edit), self.assertRaises(worker.Changed):
                     index.drop("About me", ["I like tea"], expected, retry=True)
@@ -207,11 +207,11 @@ class IndexTest(VaultFixture):
         path = self.write(f"{FOLDER}/About me.md", "- I like tea\n")
         before, exchange = path.stat(), worker.exchange
 
-        def edit(first, second):
+        def edit(first, second, *args):
             if path.stat().st_ino == before.st_ino:
                 path.write_bytes(b"- I like jam\n")
                 os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
-            exchange(first, second)
+            exchange(first, second, *args)
 
         with mock.patch.object(worker, "exchange", edit), self.assertRaises(worker.Changed):
             index.drop("About me", ["I like tea"], worker.revision(before), retry=True)
@@ -225,7 +225,7 @@ class IndexTest(VaultFixture):
             with self.subTest(change=change):
                 path = self.write(f"{FOLDER}/About me.md", original)
 
-                def swap(first, second, change=change):
+                def swap(first, second, *args, change=change):
                     scratch = Path(first)
                     before = scratch.stat()
                     if change == "other inode":
@@ -235,7 +235,7 @@ class IndexTest(VaultFixture):
                     else:
                         scratch.write_bytes(b"- I like toffee\n")
                     os.utime(scratch, ns=(before.st_atime_ns, before.st_mtime_ns))
-                    exchange(first, second)
+                    exchange(first, second, *args)
 
                 with mock.patch.object(worker, "exchange", swap), self.assertRaises(worker.Recovery):
                     index.drop("About me", ["I like tea"], worker.revision(path.stat()), retry=True)
@@ -261,15 +261,62 @@ class IndexTest(VaultFixture):
         path = self.write(f"{FOLDER}/About me.md", "- I like tea\n")
         exchange = worker.exchange
 
-        def edit(first, second):
-            path.write_bytes(b"- I like jam\n")
-            exchange(first, second)
+        def edit(first, second, *args):
+            exchange(first, second, *args)
+            Path(first).write_bytes(b"- I like jam\n")
             path.write_bytes(b"Second edit\n")
 
-        with mock.patch.object(worker, "exchange", edit), self.assertRaises(worker.Changed):
+        with mock.patch.object(worker, "exchange", edit), self.assertRaises(worker.Recovery):
             index.drop("About me", ["I like tea"], worker.revision(path.stat()), retry=True)
-        (backup,) = path.parent.glob(".orbitpat-copy-*")
-        self.assertEqual((backup.read_bytes(), path.read_bytes()), (b"- I like jam\n", b"Second edit\n"))
+        self.assertEqual(path.read_bytes(), b"Second edit\n")
+        copies = [copy.read_bytes() for copy in path.parent.glob(".orbitpat-copy-*")]
+        self.assertCountEqual(copies, [b"- I like jam\n", b"- I like tea\n"])
+
+    def test_retry_keeps_the_original_when_the_displaced_path_is_replaced(self):
+        index, exchange = self.open(), worker.exchange
+        original = "- I like tea\n- I like coffee\n- I have a dog\n"
+        path = self.write(f"{FOLDER}/About me.md", original)
+        edited = "OTHER FILE FROM SYNC\n"
+
+        def replace(first, second, *args):
+            exchange(first, second, *args)
+            other = path.with_suffix(".new")
+            other.write_text(edited)
+            other.replace(first)
+
+        with mock.patch.object(worker, "exchange", replace), self.assertRaises(worker.Recovery):
+            index.drop("About me", ["I like tea"], worker.revision(path.stat()), retry=True)
+        self.assertEqual(path.read_text(), "- I like coffee\n- I have a dog\n")
+        copies = [copy.read_text() for copy in path.parent.glob(".orbitpat-copy-*")]
+        self.assertCountEqual(copies, [original, edited])
+
+    def test_a_clean_retry_removes_only_the_requested_entry_and_its_scratch_file(self):
+        path = self.write(f"{FOLDER}/About me.md", "- I like tea\n- I have a dog\n")
+        before = worker.revision(path.stat())
+        result = self.open().drop("About me", ["I like tea"], before, retry=True)
+        self.assertEqual(path.read_text(), "- I have a dog\n")
+        self.assertEqual(result, (before, worker.revision(path.stat())))
+        self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_an_edit_at_the_exchange_survives_alongside_the_original(self):
+        index = self.open()
+        original = "- I like tea\n- I have a dog\n"
+        path = self.write(f"{FOLDER}/About me.md", original)
+        edited = "A concurrent editor saved this version\n"
+        rename = worker.ctypes.CDLL(None).renameat2
+
+        def replace(*args):
+            # The editor wins the gap after the last check and before the syscall.
+            other = path.with_suffix(".new")
+            other.write_text(edited)
+            other.replace(path)
+            return rename(*args)
+
+        libc = mock.Mock(renameat2=replace)
+        with mock.patch.object(worker.ctypes, "CDLL", return_value=libc), self.assertRaises(worker.Recovery):
+            index.drop("About me", ["I like tea"], worker.revision(path.stat()), retry=True)
+        self.assertEqual(path.read_text(), "- I have a dog\n")
+        self.assertCountEqual([copy.read_text() for copy in path.parent.glob(".orbitpat-copy-*")], [original, edited])
 
     def test_a_damaged_index_is_removed(self):
         database = self.home / "index.db"

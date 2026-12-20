@@ -98,20 +98,24 @@ def revision(info):
     return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
 
 
-def exchange(first, second):
+def exchange(first, second, before, original):
     """Linux RENAME_EXCHANGE keeps the displaced file available for verification."""
     rename = getattr(ctypes.CDLL(None), "renameat2", None)
+    # Refuse a busy or changed note before moving it. A writer can still
+    # arrive during the exchange, so check again before discarding anything.
+    if not verified(second, before, original, lease=True):
+        raise Changed
     if not rename or rename(-100, os.fsencode(first), -100, os.fsencode(second), 2):
         raise Changed  # No safe retry on this filesystem.
 
 
-def verified(path, expected, contents, *, discard=False, installed=None):
+def verified(path, expected, contents, *, lease=False, installed=None):
     """Renaming changes ctime. Check the actual bytes and protect any open writer before unlinking."""
     try:
         with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as note:
             if revision(os.fstat(note.fileno()))[:-1] != expected[:-1]:
                 return False
-            if discard:
+            if lease or installed:
                 # The displaced inode can still have an editor's writable descriptor.
                 # A Linux read lease fails in that case and blocks new writers until close.
                 fcntl.fcntl(note, fcntl.F_SETLEASE, fcntl.F_RDLCK)
@@ -120,10 +124,10 @@ def verified(path, expected, contents, *, discard=False, installed=None):
             # The exchange might have installed a substituted or edited scratch
             # file. Keep the original under lease until the live copy checks out.
             if installed and not verified(*installed):
-                raise Recovery
+                return False
             if revision(os.stat(path, follow_symlinks=False))[:-1] != expected[:-1]:
                 return False
-            if discard:
+            if installed:
                 os.remove(path)
             return True
     except (OSError, AttributeError):
@@ -141,25 +145,31 @@ def discard_scratch(path, created):
 
 
 def retry_drop(backup, full, before, written, original, replacement):
-    """Keep both versions if we cannot safely finish or roll back the exchange."""
+    """Exchange once. Neither path can be trusted as a source for rollback."""
     try:
-        exchange(backup, full)
+        exchange(backup, full, before, original)
     except Changed:
         discard_scratch(backup, written)
         raise
     written = revision(written)
-    if not verified(backup, before, original, discard=True, installed=(full, written, replacement)):
-        if not verified(full, written, replacement):
-            raise Recovery
+    if verified(backup, before, original, installed=(full, written, replacement)):
+        with contextlib.suppress(OSError):
+            after = revision(os.stat(full, follow_symlinks=False))
+            if written[:-1] == after[:-1]:
+                return before, after
+
+    # Keep both paths in place. If the displaced version is missing or
+    # changed, save the original bytes under a fresh, exclusive name.
+    if not verified(backup, before, original):
         try:
-            exchange(backup, full)
-        except Changed as error:
+            path = backup + "-" + os.urandom(12).hex()
+            with open(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as saved:
+                saved.write(original)
+                saved.flush()
+                os.fsync(saved.fileno())
+        except OSError as error:
             raise Recovery from error
-        if not verified(backup, written, replacement, discard=True):
-            raise Recovery
-        raise Changed
-    after = revision(os.stat(full, follow_symlinks=False))
-    return before, after if written[:-1] == after[:-1] else None
+    raise Recovery
 
 
 class Index:

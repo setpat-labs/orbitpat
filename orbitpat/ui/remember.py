@@ -44,6 +44,13 @@ class Wish:
     forget: bool = False
 
 
+@dataclass(frozen=True)
+class UnconfirmedWrite:
+    """The worker received a change but did not report its outcome."""
+
+    action: str
+
+
 class Remember:
     def set_up_memory(self):
         self.learns = self.config.remember
@@ -129,14 +136,17 @@ class Remember:
         if self.shown_warning == self.note_warning:
             self.note_warning = self.shown_warning = ""
 
+    def unconfirmed_write(self, memory, action):
+        # Stop can discard the turn. Keep the warning with its conversation.
+        warning = f"I couldn’t confirm the {action}. Check your notes before trying again."
+        self.events.put((memory, "note_warning", warning))
+        return UnconfirmedWrite(action)
+
     def _save(self, note, turn, receipt, memory):
         try:
             self.notes.save(note, wanted=lambda: turn == self.turn, receipt=receipt)
         except Unconfirmed:
-            self.events.put(
-                (memory, "note_warning", "I couldn’t confirm the save. Check your notes before trying again.")
-            )
-            raise
+            return self.unconfirmed_write(memory, "save")
         return "I saved that in today’s note."
 
     def _forget(self, thing, that, waiting, learner, turn, owners, memory, retry):
@@ -189,8 +199,7 @@ class Remember:
                     # statements that were never part of the write.
                     pending = [words for words in map(facts.bare, gone) if words in never]
                     self.events.put((memory, "forgot", ([], pending, owners, previous)))
-                    self.events.put((memory, "note_warning", "I couldn’t confirm the deletion. Check your notes."))
-                    raise
+                    return self.unconfirmed_write(memory, "deletion")
             self.events.put((memory, "forgot", (gone, never, owners, previous)))
             return facts.forgotten([*gone, *never])
         if maybe:

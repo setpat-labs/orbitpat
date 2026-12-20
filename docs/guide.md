@@ -208,7 +208,7 @@ Later, ask: "What is the number of my locker?" **Looked at**, below the answer, 
 
 Notes are Markdown files in `~/Documents/Orbitpat Vault`. **Advanced**, in **Settings**, shows the folder and can switch notes off until you close the window.
 
-If you press **Stop** while Orbit is saving or deleting a note, the change may already be on disk. If Orbit cannot confirm what happened, check the note before trying again.
+If Orbit cannot confirm a save or deletion, check the note before repeating the request. The change may already be on disk, even if you pressed **Stop**.
 
 ## Facts about you
 
@@ -227,7 +227,7 @@ The facts are in `Orbitpat/About me.md` in your notes folder, one line each with
 
 If **Undo** fails, check the note before choosing **Retry Undo**. Close other editors first. **Retry Undo** still applies to the original fact. If you then save a new daily note, Orbit shows that "Forget that" applies to the new note.
 
-If Orbit cannot verify the entry, it asks you to check your notes. If a retry was interrupted, open the `Orbitpat` folder, show hidden files and look for names starting with `.orbitpat-copy-`. These files may contain an earlier version or a change from another editor. Keep both versions until you have compared them with `About me.md` and copied over any missing edits.
+If Orbit cannot verify the entry, it asks you to check your notes. If a retry or correction was interrupted or another editor changed the file, open the `Orbitpat` folder, show hidden files and look for names starting with `.orbitpat-copy-`. These files may contain an earlier version or a change from another editor. Keep all versions until you have compared them with `About me.md` and copied over any missing edits.
 
 ## Wikipedia
 
