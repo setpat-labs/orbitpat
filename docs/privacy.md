@@ -8,7 +8,7 @@ Once installed, Orbitpat works without a network connection and sends nothing an
 - The parts outside the sandbox are the window, the tools that record and play sound, and `ffmpeg` for the sample questions. Orbitpat's code there opens no connections.
 - With the graphics chip, model processes can reach that chip, but still no network and none of your files.
 
-This is tested on every change. [One test](../tests/test_offline.py) uses the window, Hermes, the ask-once models, the notes, Wikipedia and speech on a system without any network, with small stand-ins for the models. It fails if any program involved even tries to reach one. Another check allows network code only in the installer and in the two small programs that talk to a model inside its sandbox.
+This is tested on every change. [One test](../tests/test_offline.py) uses the window, Hermes, the ask-once models, the notes, Wikipedia and speech on a system without any network, with small stand-ins for the models. It fails if any program involved even tries to reach one. Another check allows network code only in the installer and in the four small programs that talk to a model, or stand in for one, inside its sandbox.
 
 ## What is stored on the device
 

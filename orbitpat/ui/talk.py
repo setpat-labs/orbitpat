@@ -15,6 +15,9 @@ from ..transcript import Turn
 from ..wiki.rules import for_model
 from .common import MIC_SECONDS, credits
 
+# Auto's choice for this is what it loads ahead: Everyday on a graphics chip, and Quick without one.
+ORDINARY = "What is the capital of China?"
+
 
 class Talk:
     def action(self):
@@ -163,18 +166,23 @@ class Talk:
                 self.once_sources, words, lambda q, part: self.ask_model(slot, f"{q} {style}", temperature, part)
             )
             return
+        tier, self.route_reason = self.pick(words)
+        self.turn_tier = tier
+        turn.speaker += "  •  " + self.tier_names(tier)[0]
+        recent = self.transcript.messages(words)
+        processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
+        self.show("thinking", "", words)
+        self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part))
+
+    def pick(self, words):
+        """(model, reason) for a question to Hermes."""
         tier, reason = pick_tier(words, self.history, self.last_tier, self.policy)
         if self.policy == "auto" and not self._has_model(tier) and self._has_model("balanced"):
             tier, reason = "balanced", "Selected model unavailable"
         if self.policy == "auto" and tier == "fast" and self.config.gpu and self._has_model("balanced"):
             # There it answers in under two seconds, is right far more often, and needs no reload.
             tier, reason = "balanced", "Fast enough on the graphics chip"
-        self.turn_tier, self.route_reason = tier, reason
-        turn.speaker += "  •  " + self.tier_names(tier)[0]
-        recent = self.transcript.messages(words)
-        processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
-        self.show("thinking", "", words)
-        self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part))
+        return tier, reason
 
     def look_up(self, sources, words, ask):
         """Asks with whatever the sources found. The chat history keeps only the words themselves."""
@@ -182,6 +190,8 @@ class Talk:
 
         def answer():
             snippets = context.gather(sources, words)
+            if turn != self.turn:
+                raise RuntimeError("nobody waits for it any more")
             self.events.put((turn, "found", credits(snippets)))
             question = context.prompt(for_model(words) if snippets else words, snippets)
             return ask(question, lambda text: self.events.put((turn, "part", text)))
@@ -195,19 +205,20 @@ class Talk:
         """
         if self.mode != "hermes":
             return
-        auto, history = self.policy == "auto", self.transcript.messages("")
+        tier, keep = self.pick(ORDINARY)[0], self.policy == "auto"
+        chat, history = self.chats, self.transcript.messages("")
         voice, name = self.speech_engine.voice if self.speech else None, self.voice_name
 
         def load():
             try:
                 # Auto goes on with the model that is loaded: the next question may well be for it.
-                self.hermes.load(history, "balanced" if auto else self.policy, keep=auto)
+                self.hermes.load(history, tier, keep, wanted=lambda: chat == self.chats)
                 if voice:
                     voice("", name)
             except Exception as error:  # The question itself will report what is wrong.
                 processes.note(f"not loaded ahead: {type(error).__name__}: {error}")
 
-        threading.Thread(target=load, daemon=True).start()
+        threading.Thread(target=load, name="load ahead", daemon=True).start()
 
     def loading(self):
         """Whether the model is being loaded for this question. That takes much longer than answering."""

@@ -10,6 +10,9 @@ from .warm import WarmModel
 UNLOAD_AFTER = 300  # Seconds until a model that was loaded ahead leaves memory again, if nobody asks anything.
 # Memory that stays free for everything else when a model is loaded before anybody has asked, in GB.
 SPARE_GB = 3
+# What Hermes and a model take in addition to the model's file. Measured on the processor: 1.5 GB with Everyday, 0.9 GB
+# with Deep.
+BESIDES_GB = 1.6
 
 
 class Hermes(WarmModel):
@@ -61,22 +64,30 @@ class Hermes(WarmModel):
             raise FileNotFoundError(self.config.model_path(TIERS[tier]))
         return models, lambda: self.command(models)
 
-    def load(self, history, tier, keep=False):
+    def load(self, history, tier, keep=False, wanted=lambda: True):
         """Loads a model before the question is there, and has it read what every question starts with.
 
-        With `keep`, any model that is loaded will do. Does nothing when that would leave too little memory for
-        everything else on this computer.
+        With `keep`, any model that is loaded will do. Does nothing when wanted() says no by the time it is its turn,
+        or when that would leave too little memory for everything else on this computer.
         """
-        models, command = self._process(tier)
-        with self.lock:  # An answer that was just broken off ends first.
+
+        def choose():
+            if not wanted():
+                return None
             loaded = self.model if self.process and self.process.poll() is None else None
-        if keep and loaded:
-            tier = loaded
-        if tier != loaded:
-            free, size = config.memory_gb(kind="MemAvailable"), self.config.model_path(TIERS[tier]).stat().st_size / 1e9
-            if free is not None and free < size * 1.2 + SPARE_GB:
-                processes.note(f"{tier} not loaded ahead: {free:.1f} GB free")
-                return
-        # Only the words differ from a real question, and they come last.
-        message = self._message("Hello", history, tier) | {"only_load": True}
-        self.get_ready(models, command, message, UNLOAD_AFTER)
+            chosen = loaded if keep and loaded else tier
+            models, command = self._process(chosen)
+            if chosen != loaded and not self._fits(chosen):
+                return None
+            # Only the words differ from a real question, and they come last.
+            return models, command, self._message("Hello", history, chosen) | {"only_load": True}
+
+        self.get_ready(choose, UNLOAD_AFTER)
+
+    def _fits(self, tier):
+        free = config.memory_gb(kind="MemAvailable")
+        needed = self.config.model_path(TIERS[tier]).stat().st_size / 1e9 + BESIDES_GB
+        if free is None or free >= needed + SPARE_GB:
+            return True
+        processes.note(f"{tier} not loaded ahead: {free:.1f} GB free")
+        return False

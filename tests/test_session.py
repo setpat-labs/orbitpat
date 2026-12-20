@@ -1,6 +1,8 @@
 """Loading models ahead and exchanging them: the real session.py, with stand-ins for Hermes and llama.cpp."""
 
 import json
+import os
+import signal
 import sys
 import threading
 import time
@@ -42,7 +44,8 @@ import json, sys, urllib.request
 for line in sys.stdin:
     request = json.loads(line)
     if request.pop("rehearse", False):
-        print(json.dumps({"prompt": {"messages": [request["words"]], "max_tokens": 120, "stream": True}}), flush=True)
+        messages = [*request["history"], request["words"]]
+        print(json.dumps({"prompt": {"messages": messages, "max_tokens": 120, "stream": True}}), flush=True)
         continue
     print(json.dumps({"part": "An "}), flush=True)
     try:
@@ -52,25 +55,46 @@ for line in sys.stdin:
     print(json.dumps({"answer": "An answer."}), flush=True)
 """
 
+SILENT = HERMES.replace('    print(json.dumps({"part": "An "}), flush=True)\n', "")  # No word before the whole answer.
+
+
+def stand_in(folder, seconds=0, hermes=HERMES):
+    """Installs a llama.cpp that needs `seconds` to load and writes to folder/log. Returns Hermes.command()."""
+    (folder / "log").touch()
+    (folder / "log.seconds").write_text(str(seconds))
+    program = folder / "llama/llama-server"
+    program.parent.mkdir(exist_ok=True)
+    program.write_text(SERVER.format(python=sys.executable, log=str(folder / "log")))
+    program.chmod(0o755)
+    session = [sys.executable, "-u", str(speech.WORKERS / "session.py"), str(program.parent), "4", "0"]
+    return lambda models: [*session, json.dumps(models), sys.executable, "-u", "-c", hermes]
+
 
 class SessionTest(Fixture):
     def setUp(self):
         super().setUp()
         self.log = self.data / "log"
-        self.log.touch()
-        self.loading_takes(0)
-        program = self.data / "llama/llama-server"
-        program.write_text(SERVER.format(python=sys.executable, log=str(self.log)))
-        program.chmod(0o755)
         self.hermes = agent.Hermes(Config(data_dir=self.data))
-        self.hermes.command = lambda models: [
-            *(sys.executable, "-u", str(speech.WORKERS / "session.py"), str(program.parent), "4", "0"),
-            *(json.dumps(models), sys.executable, "-u", "-c", HERMES),
-        ]
+        self.hermes.command = stand_in(self.data)
         self.addCleanup(self.hermes.stop)
+        memory = mock.patch.object(agent.config, "memory_gb", return_value=99)  # Whatever this computer has free.
+        self.memory = memory.start()
+        self.addCleanup(memory.stop)
 
     def loading_takes(self, seconds):
         (self.data / "log.seconds").write_text(str(seconds))
+
+    def load(self, *what, **how):
+        """Loads in a thread, as the window does."""
+        thread = threading.Thread(target=self.hermes.load, args=what, kwargs=how)
+        thread.start()
+        self.addCleanup(thread.join, 20)
+        return thread
+
+    def end_server(self):
+        pid = int(self.log.read_text().split(" starts ")[-1].split()[0])
+        os.kill(pid, signal.SIGKILL)
+        return pid
 
     def wait(self, text, count=1):
         deadline = time.monotonic() + 20
@@ -99,8 +123,7 @@ class SessionTest(Fixture):
 
     def test_a_question_for_another_model_does_not_wait_for_the_first(self):
         self.loading_takes(60)
-        loading = threading.Thread(target=self.hermes.load, args=[[], "balanced"])
-        loading.start()
+        loading = self.load([], "balanced")
         self.wait("starts")
         self.assertTrue(self.hermes.loading)
         self.loading_takes(0)
@@ -112,12 +135,102 @@ class SessionTest(Fixture):
 
     def test_a_question_for_the_same_model_goes_on_with_it(self):
         self.loading_takes(1)
-        loading = threading.Thread(target=self.hermes.load, args=[[], "balanced"])
-        loading.start()
+        loading = self.load([], "balanced")
         self.wait("starts")
         self.assertEqual(self.hermes.reply("Hi", [], "balanced"), "An answer.")
         loading.join()
         self.assertEqual([did for _, did in self.seen()].count("starts"), 1)
+
+    def test_a_load_that_had_to_wait_does_not_undo_what_the_question_loaded(self):
+        self.loading_takes(60)
+        first = self.load([], "balanced")
+        self.wait("starts")
+        second = self.load([], "balanced", keep=True)  # The microphone opens while the first one goes on.
+        self.loading_takes(0)
+        self.assertEqual(self.hermes.reply("Hi", [], "deep"), "An answer.")
+        first.join(20)
+        second.join(20)
+        self.assertEqual(self.hermes.model, "deep")
+        self.assertEqual([model for model, did in self.seen() if did == "starts"], ["everyday.gguf", "deep.gguf"])
+
+    def test_a_load_for_an_earlier_chat_is_dropped(self):
+        self.loading_takes(60)
+        chat = ["old"]
+        loads = [self.load(["Biscuit"], "balanced", wanted=lambda: chat == ["old"])]
+        self.wait("starts")
+        loads += [self.load(["Biscuit"], "balanced", keep=True, wanted=lambda: chat == ["old"]) for _ in range(5)]
+        chat[0] = "new"
+        self.loading_takes(0)
+        self.hermes.forget()
+        for load in loads:
+            load.join(20)
+        self.assertIsNone(self.hermes.process)
+        self.hermes.load([], "balanced", keep=True)
+        self.wait("reads")
+        self.assertEqual([did for _, did in self.seen()].count("starts"), 2)
+        self.assertNotIn("Biscuit", self.log.read_text())
+
+    def test_forgetting_does_not_wait_for_an_answer(self):
+        self.hermes.command = stand_in(self.data, hermes="import sys; sys.stdin.read()")
+        failed = []
+
+        def ask():
+            try:
+                self.hermes.reply("Hi", [], "balanced")
+            except RuntimeError as error:
+                failed.append(str(error))
+
+        asking = threading.Thread(target=ask)
+        asking.start()
+        self.wait("starts")
+        self.hermes.forget()
+        asking.join(20)
+        self.assertEqual((failed, self.hermes.process), (["the model did not answer"], None))
+        self.end_server()  # Outside the sandbox it does not end with the others.
+
+    def test_a_model_that_was_ended_is_loaded_again_for_the_question(self):
+        self.hermes.command = stand_in(self.data, hermes=SILENT)
+        self.hermes.load([], "balanced")
+        self.wait("reads")
+        self.end_server()  # The question comes before session.py has noticed.
+        began = time.monotonic()
+        self.assertEqual(self.hermes.reply("Hi", [], "balanced"), "An answer.")
+        session = self.hermes.process
+        self.end_server()
+        self.assertEqual(session.wait(20), 75, "and here after it")
+        self.assertEqual(self.hermes.reply("Hi", [], "balanced"), "An answer.")
+        self.assertLess(time.monotonic() - began, 40)
+        self.assertEqual([did for _, did in self.seen()].count("starts"), 3)
+
+    def test_a_model_that_ends_at_every_question_is_tried_twice(self):
+        self.hermes.command = stand_in(self.data, hermes=SILENT)
+        (self.data / "log.broken").touch()
+        with self.assertRaisesRegex(RuntimeError, "did not answer"):
+            self.hermes.reply("Hi", [], "balanced")
+        self.assertEqual([did for _, did in self.seen()].count("starts"), 2)
+
+    def test_a_model_that_ends_while_it_answers_is_an_error_at_once(self):
+        tries_for_minutes = HERMES.replace("        pass\n", "        import time; time.sleep(60)\n")
+        self.assertNotEqual(tries_for_minutes, HERMES)
+        self.hermes.command = stand_in(self.data, hermes=tries_for_minutes)
+        (self.data / "log.broken").touch()
+        began = time.monotonic()
+        with self.assertRaisesRegex(RuntimeError, "did not answer"):
+            self.hermes.reply("Hi", [], "balanced")
+        self.assertLess(time.monotonic() - began, 20)
+
+    def test_what_hermes_prints_by_itself_is_no_answer(self):
+        self.hermes.command = stand_in(self.data, hermes='print("Loading plugins...")\nprint(5)\n' + HERMES)
+        self.hermes.load([], "balanced")
+        self.assertEqual(self.hermes.reply("Hi", [], "balanced"), "An answer.")
+
+    def test_a_model_for_a_question_that_never_came_leaves_memory_later_too(self):
+        self.hermes.reply("Hi", [], "balanced")
+        self.assertFalse(self.hermes.timer, "a model that was used stays, as before")
+        with mock.patch.object(agent, "UNLOAD_AFTER", 0.1):
+            self.hermes.load([], "deep")
+            self.hermes.timer.join(20)
+        self.assertIsNone(self.hermes.process)
 
     def test_only_one_model_runs_at_a_time(self):
         for tier in ("balanced", "deep", "balanced"):
@@ -144,13 +257,15 @@ class SessionTest(Fixture):
         self.assertFalse(processes.children)
 
     def test_nothing_is_loaded_ahead_when_memory_is_short(self):
-        with mock.patch.object(agent.config, "memory_gb", return_value=2.9) as free:
-            self.hermes.load([], "balanced")
-            self.assertIsNone(self.hermes.process)
-            self.assertEqual(self.hermes.reply("Hi", [], "balanced"), "An answer.", "a question still loads it")
-            free.return_value = 3.1
-            self.hermes.load([], "deep")
-            self.assertEqual(self.hermes.model, "deep")
+        os.truncate(self.data / "models/everyday.gguf", 2_740_000_000)  # Takes no room on the disk.
+        self.memory.return_value = 7.3  # Everyday took 4.3 GB on the processor, and 3 GB have to stay free.
+        self.hermes.load([], "balanced")
+        self.assertIsNone(self.hermes.process)
+        self.assertEqual(self.hermes.reply("Hi", [], "balanced"), "An answer.", "a question still loads it")
+        self.hermes.stop()
+        self.memory.return_value = 7.4
+        self.hermes.load([], "balanced")
+        self.assertEqual(self.hermes.model, "balanced")
 
     def test_a_server_that_stops_is_not_an_answer(self):
         """Hermes then returns a sentence about steps and settings, which must not be read aloud."""

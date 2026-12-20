@@ -5,6 +5,7 @@ a "part" may come first: the text as it is written. Only one language model is i
 on a handheld the graphics chip and the system share it.
 """
 
+import contextlib
 import json
 import os
 import select
@@ -13,6 +14,8 @@ import threading
 import time
 
 from . import processes
+
+GONE = 75  # How workers/session.py ends when its model server has ended by itself.
 
 
 class WarmModel:
@@ -25,8 +28,9 @@ class WarmModel:
         self.key = None
         self.loading = False  # Its model is not in memory yet, or a new process has not answered anything yet.
         self.model = None  # Which one is inside, for a process that can exchange it.
-        self.asking = threading.Event()  # A question waits, so get_ready() must not hold it up.
-        self.used = False  # It has answered something.
+        self.waiting, self.counting = 0, threading.Lock()  # How many questions wait for the lock.
+        self.answering = False
+        self.used = False  # The model inside has answered something.
         self.unload_after = unload_after
         self.timer = None
 
@@ -54,41 +58,75 @@ class WarmModel:
         on_part(text) gets every part of the answer as soon as it is written. `data` follows the
         message as it is. `timeout` covers sending as well as the answer.
         """
-        self.asking.set()
-        with self.lock:
-            self.asking.clear()
-            process = self._start(key, command, message)
+        deadline, last = time.monotonic() + timeout, False
+        with self._go_first():
+            while True:
+                process = self._start(key, command, message)
+                self.answering, begun = True, False
 
-            def part(text):
-                self.loading = False
-                if on_part and text:
-                    on_part(text)
+                def part(text):
+                    nonlocal begun
+                    self.loading, begun = False, begun or bool(text)
+                    if on_part and text:
+                        on_part(text)
 
-            try:
-                deadline = time.monotonic() + timeout
-                self._send(process, (json.dumps(message) + "\n").encode(), deadline)
-                self._send(process, data, deadline)
-                reply = self._answer(process, deadline, part)
-            except Exception:
-                self.stop()
-                raise
-            finally:
-                self.loading = False
+                try:
+                    self._send(process, (json.dumps(message) + "\n").encode(), deadline)
+                    self._send(process, data, deadline)
+                    reply = self._answer(process, deadline, part)
+                    break
+                except Exception:
+                    self.stop()
+                    # The model was in memory and has ended by itself, perhaps just before the question came.
+                    if process.returncode != GONE or begun or last or self.waiting:
+                        raise
+                    last = True
+                finally:
+                    self.loading = self.answering = False
             self.used = True
             if self.unload_after:
                 self._unload_later(self.unload_after)
             return reply
 
-    def get_ready(self, key, command, message, unload_after):
-        """Has the process load what `message` names, until it says that this is "ready" or a question comes.
+    @contextlib.contextmanager
+    def _go_first(self):
+        """Holds the lock. Whatever only loads ahead gives it up for this, and what still waits for it is dropped."""
+        with self.counting:
+            self.waiting += 1
+        try:
+            self.lock.acquire()
+        finally:
+            with self.counting:
+                self.waiting -= 1
+        try:
+            yield
+        finally:
+            self.lock.release()
 
-        If nobody has asked anything yet, it leaves memory again when no question comes within `unload_after` seconds.
+    def forget(self):
+        """Ends the process and all that it knows. Nothing that was asked or loaded until now goes on afterwards."""
+        process = self.process
+        if self.answering and process:
+            process.kill()
+        with self._go_first():
+            self.stop()
+
+    def get_ready(self, choose, unload_after):
+        """Has the process load a model, until it says that this is "ready" or a question comes.
+
+        choose() gives the key, the command and the message for request(), or None to load nothing. It is called at
+        the last moment: this may have waited, and what was right before may be wrong by now.
+        A model that then answers nothing leaves memory after `unload_after` seconds.
         """
         with self.lock:
-            process = self._start(key, command, message)
+            chosen = None if self.waiting else choose()
+            if not chosen:
+                return
+            _, _, message = chosen
+            process = self._start(*chosen)
             try:
                 self._send(process, (json.dumps(message) + "\n").encode(), time.monotonic() + 10)
-                while self.loading and not self.asking.is_set():
+                while self.loading and not self.waiting:
                     if select.select([process.stdout], [], [], 0.05)[0]:
                         # Each is a short line, and written at once.
                         if not (block := os.read(process.stdout.fileno(), 65536)):
@@ -117,7 +155,7 @@ class WarmModel:
             self.process = processes.start(command(), stdin=sp.PIPE, stdout=sp.PIPE)
             self.key = key
         if self.model != message.get("tier"):
-            self.model, self.loading = message["tier"], True
+            self.model, self.loading, self.used = message["tier"], True, False
         return self.process
 
     def _unload_later(self, seconds):
