@@ -31,6 +31,18 @@ OWN = re.compile(
     r"flatmate|dog|cat|horse|rabbit|hamster|pet|ex)\b",
     re.IGNORECASE,
 )
+# Where a name is a town and not a person: "lives in Sydney", "moved to Sydney", "my wife is from Sydney". But not "gave
+# the keys to Sydney", "a letter from Sydney" or "in Sydney's class".
+A_TOWN = r"[A-Z][\w-]*(?: (?:(?:de|do|da|del|of|am|upon) )?[A-Z][\w-]*)*(?![\w'-])"
+IN_TOWN = re.compile(
+    r"(\b(?:[Ii]n|(?:liv|work|stud|stay|born)\w* (?:at|near|outside)|"
+    r"(?:go|goes|going|gone|went|travel\w*|mov(?:e|es|ed|ing)|fl(?:y|ies|ew|own|ying)|driv\w+|drove|com(?:e|es|ing)|came|"
+    r"return\w*|commut\w+|leav(?:e|es|ing)|left|arriv\w+|trips?|trains?|flights?)(?: back| home| over)? (?:to|from)|"
+    rf"(?:{OWN.pattern.replace('my|our', '[Mm]y|[Oo]ur')}(?: [A-Z][\w-]*)?|\b(?:[Hh]e|[Ss]he|[Tt]hey|[Ww]e|I))"
+    r"(?:'s|'re|'m| is| are| am| was| were)? from)"
+    rf" (?:the |central |[a-z]+ern )?){A_TOWN}(?:(?:,| to) {A_TOWN})?"
+)
+A_MAP = re.compile(r"\b(?:map|far|distance|miles|kilomet(?:re|er)s|km)\b", re.IGNORECASE)
 NO_NAMES = set("I I'm I've I'll My Our The A An He She They We It His Her And But So Yes No Today Tomorrow".split())
 
 
@@ -39,6 +51,16 @@ def own_people(text):
     sentences = re.split(r"(?<=[.!?])\s+|\n", text.replace("’", "'"))
     found = {name for said in sentences if OWN.search(said) for name in re.findall(r"\b[A-Z][\w'-]+", said)}
     return {re.sub("'s$", "", name) for name in found} - NO_NAMES
+
+
+def about_a_person(words, notes):
+    """Whether a name in the question belongs to somebody in the notes: "my daughter Florence". Then it is no town.
+
+    It is a town only if it never stands anywhere but after "lives in" and the like. Asking for a map or a distance
+    also makes it one.
+    """
+    people = own_people(IN_TOWN.sub(r"\1there", notes.replace("’", "'")))
+    return bool(people & set(re.findall(r"[A-Z]\w+", words))) and not A_MAP.search(words)
 
 
 @dataclass(frozen=True)
@@ -65,8 +87,10 @@ def gather(sources, words, history=()):
             found += source(words)
         except Exception as error:
             processes.note(f"search failed: {type(error).__name__}: {error}")
-    own = own_people("\n".join(snippet.text for snippet in found if snippet.source == "Note"))
-    if own & set(re.findall(r"[A-Z]\w+", words)):
+    notes = "\n".join(snippet.text for snippet in found if snippet.source == "Note")
+    if about_a_person(words, notes):
+        return [snippet for snippet in found if snippet.source == "Note"]
+    if own_people(notes) & set(re.findall(r"[A-Z]\w+", words)):
         found = [snippet for snippet in found if not snippet.source.startswith("Wikipedia")]  # The map stays.
     return found
 
