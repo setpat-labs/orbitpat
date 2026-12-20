@@ -116,6 +116,10 @@ The guide shows [how to ask](guide.md#wikipedia). Chat, sums and questions about
 
 Set `wikipedia = false` to switch it off, or use `--skip wiki-simple --skip libzim` to leave it out. With several files in `~/.local/share/orbitpat/wikipedia`, the largest is used. Any other Wikipedia `.zim` file from [Kiwix](https://library.kiwix.org) works there too. Kiwix removes old versions after a few months. If a download is no longer there, update Orbitpat or put a newer file in that folder.
 
+## Emergencies and medicine
+
+In an emergency, and when you ask how much medicine to take, Orbit does not ask a model. It gives a fixed answer and tells you to call for help, because it cannot call anybody itself. [This page](safety-answers.md) has every answer with its source. No medical professional has checked them, and Orbit does not recognise every emergency. There is no setting for this.
+
 ## A separate test copy
 
 Everything can live in one folder, apart from any other installation. Write a config file with its own `data_dir`, and name that file each time:
