@@ -1706,6 +1706,156 @@ signal.pause()
         self.assertEqual(notes.facts(), before)
         self.assertIn("Which should I forget", app.turns[-1].answer)
 
+    def test_stop_and_learning_off_cannot_choose_between_a_save_and_a_visible_fact(self):
+        app, notes = self.app, self.notes_worker()
+        work = app.work
+        for auto in (False, True):
+            for first in ("learned", "note"):
+                for disable in (False, True):
+                    with self.subTest(auto=auto, first=first, disable=disable):
+                        app.reset_chat()
+                        if not app.learns:
+                            app.toggle_learning()
+                        app.push_to_talk = not auto
+                        fact = f"I like tea number {len(notes.facts())}"
+                        lines = notes.learn([fact])
+                        app.added.extend(lines)
+                        self.review("Remember that my locker is 42.")
+                        app.auto = auto
+                        stop = app.stop_learning = threading.Event()
+                        event = (app.memory, "learned", (stop, [fact], lines))
+
+                        def complete(key, job, first=first, event=event):
+                            if first == "learned":
+                                app.events.put(event)
+                            worker = work(key, job)
+                            worker.join(5)
+                            self.assertFalse(worker.is_alive())
+                            if first == "note":
+                                app.events.put(event)
+                            return worker
+
+                        with mock.patch.object(app, "work", complete):
+                            app.ask()
+                        self.assertTrue(app.just_saved)
+                        app.step_back()  # Both writes are finished, neither event has reached Tk.
+                        self.wait_for(lambda: app.remembered and not app.note_jobs, "the fact")
+                        self.assertIn(fact, self.seen())
+                        if disable:
+                            app.toggle_learning()
+                            app.refresh()
+                            self.assertNotIn(fact, self.seen())
+                        before = notes.facts()
+                        self.ask("Forget that.")
+                        self.assertEqual(notes.facts(), before)
+                        self.assertIn("Which should I forget", app.response)
+
+    def test_delayed_removals_reconcile_ownership_after_tabs_and_learning_changes(self):
+        app, notes = self.app, self.notes_worker()
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda words, stop: (words, len(words))
+        put = app.events.put
+        with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+            for key in ("undone", "forgot"):
+                for tabs in (False, True):
+                    with self.subTest(key=key, tabs=tabs):
+                        app.reset_chat()
+                        self.ask("I live in Paris.")
+                        self.wait_for(lambda: app.remembered, "the first Paris")
+                        committed = threading.Event()
+
+                        def track(event, key=key, committed=committed):
+                            put(event)
+                            if event[1] == key:
+                                committed.set()
+
+                        with mock.patch.object(app.events, "put", track):
+                            if key == "undone":
+                                app.undo()
+                            else:
+                                self.review("Forget that.")
+                                app.ask()
+                            self.assertTrue(committed.wait(5))
+                        if key == "forgot":
+                            app.stop_answer()
+                        if tabs:
+                            app.set_mode("quick")
+                            app.set_mode("hermes")
+                        else:
+                            app.toggle_learning()
+                            app.toggle_learning()
+                        self.wait_for(app.events.empty, "the delayed removal")
+                        self.assertFalse(app.remembered or app.added or app.said_in)
+                        self.ask("I live in Paris.")
+                        self.wait_for(lambda: app.remembered, "the second Paris")
+                        self.ask("No, I said Perris.")
+                        self.wait_for(lambda: "Perris" in app.memory_text, "the corrected city")
+                        self.assertEqual(list(map(facts.bare, notes.facts())), ["I live in Perris"])
+                        app.undo()
+                        self.wait_for(lambda: app.undoing is None, "clearing the corrected city")
+
+    def test_removal_receipts_match_original_lines_and_owners_only_in_the_same_chat(self):
+        app, tea = self.app, "I like tea"
+        line = "2026-12-01: I like tea"
+        old, new = object(), object()
+        for switch in ("learning", "tabs", "clear", "notes"):
+            with self.subTest(switch=switch):
+                memory = app.memory
+                app.added, app.said_in = [line], {tea: [old]}
+                if switch == "learning":
+                    app.toggle_learning()
+                    app.toggle_learning()
+                elif switch == "tabs":
+                    app.set_mode("quick")
+                    app.set_mode("hermes")
+                elif switch == "clear":
+                    app.reset_chat()
+                else:
+                    app.toggle_notes()
+                    app.toggle_notes()
+                if switch in ("clear", "notes"):
+                    self.assertFalse(app.added or app.said_in)
+                    # Even reused objects cannot give an old job access to a new chat.
+                    app.added, app.said_in = [line], {tea: [old]}
+                fresh = line.encode().decode()
+                app.added.append(fresh)
+                app.said_in[tea].append(new)
+                app._offer([fresh])
+                app.events.put((memory, "undone", ([line], [], {tea: [old]}, [line])))
+                self.wait_for(app.events.empty, "the old removal")
+                expected = [new] if switch in ("learning", "tabs") else [old, new]
+                self.assertEqual(app.said_in[tea], expected)
+                self.assertEqual(len(app.added), len(expected))
+                self.assertIs(app.added[-1], fresh)
+                self.assertIs(app.remembered[0], fresh)
+                app.forgot(["2026-12-01 11:15 I like tea"], [], {tea: [new]}, [])
+                self.assertEqual(app.said_in[tea], expected)
+
+    def test_the_newer_save_remains_visible_and_actionable_beside_retry_undo(self):
+        app, notes = self.app, self.notes_worker()
+        self.fail_undo(notes.learn(["I like tea"]))
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                app.push_to_talk = not auto
+                save = "Remember that my locker is 42."
+                if auto:
+                    self.converse(save, "Okay, stop.", "Forget that.", "Okay, stop.")
+                    self.press()
+                    self.wait_for(lambda: not app.auto and app.just_saved, "the saved note")
+                else:
+                    self.ask(save)
+                self.assertIn("I like tea", self.seen())
+                self.assertIn("“Forget that” removes the new note", self.seen())
+                self.assertIn("my locker is 42", self.seen())
+                self.assertEqual(app.undo_button.text, "Retry Undo")
+                if auto:
+                    self.press()
+                    self.wait_for(lambda: not app.auto and not app.just_saved, "the removal")
+                else:
+                    self.ask("Forget that.")
+                self.assertEqual(list(map(facts.bare, notes.facts())), ["I like tea"])
+                self.assertTrue(app.retry_undo)
+
     def test_correction_ownership_survives_returning_to_the_same_chat(self):
         app, notes = self.app, self.notes_worker()
         app.picker.ready = lambda: True

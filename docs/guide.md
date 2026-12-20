@@ -221,7 +221,9 @@ Only your own words are kept, never an answer or anything from Wikipedia. Questi
 
 The facts are in `Orbitpat/About me.md` in your notes folder, one line each with the date. You can edit them there. To switch this off, open **Settings** and choose **Remember facts about me**. Facts you already have stay until you remove them.
 
-If **Undo** fails, check the note before choosing **Retry Undo**. Close other editors first. If Orbit cannot verify the entry, it asks you to check your notes. If a retry was interrupted, open the `Orbitpat` folder, show hidden files and look for names starting with `.orbitpat-copy-`. These files may contain an earlier version or a change from another editor. Keep both versions until you have compared them with `About me.md` and copied over any missing edits.
+If **Undo** fails, check the note before choosing **Retry Undo**. Close other editors first. **Retry Undo** still applies to the original fact. If you then save a new daily note, Orbit shows that "Forget that" applies to the new note.
+
+If Orbit cannot verify the entry, it asks you to check your notes. If a retry was interrupted, open the `Orbitpat` folder, show hidden files and look for names starting with `.orbitpat-copy-`. These files may contain an earlier version or a change from another editor. Keep both versions until you have compared them with `About me.md` and copied over any missing edits.
 
 ## Wikipedia
 

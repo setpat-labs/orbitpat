@@ -25,7 +25,7 @@ from .keys import Keys, names
 from .layout import Layout
 from .pointer import Pointer
 from .recap import Recap
-from .remember import QUIET, Remember
+from .remember import QUIET, Memory, Remember
 from .reply import Reply
 from .settings import Settings
 from .talk import Talk
@@ -168,18 +168,22 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             if key == "note" or (isinstance(turn, int) and (key, data) == ("fail", "note")):
                 self.note_jobs -= 1
                 self.mind_memory()
-            if turn is self.memory:
+            if key in ("forgot", "undone") and isinstance(turn, Memory):
+                if turn.chat is self.memory.chat:
+                    if key == "undone" and turn is self.memory:
+                        self.undoing, self.undo_owners = None, {}
+                    self.forgot(*data, current=turn is self.memory)
+            elif turn is self.memory:
                 if key == "learned":
                     self.learned(*data)
                 elif key == "undo_changed":
                     self.undo_changed(data)
-                elif key == "forgot":
-                    self.forgot(*data)
                 elif key == "note_warning":
                     self.note_warning, self.shown_warning = data, ""
                     self.refresh()
-                elif key in ("undone", "fail"):
-                    self.finish_undo(key == "fail")
+                elif key == "fail":
+                    self.retry_undo, self.undoing = self.undoing, None
+                    self.refresh()
             elif key == "armed" and turn != self.turn:
                 end(data[0])  # Stop between the detector becoming ready and the microphone opening.
             elif (key, data) == ("fail", "map"):

@@ -19,6 +19,7 @@ from .words import Moment, Words
 MIC = {"live": "Mic live", "starting": "Mic starting", "off": "Mic off"}
 DOUBT = "I can be wrong. Check what matters."
 WRONG_WORDS = "Wrong words? Discard them and try again."
+SAVED_TARGET = "“Forget that” removes the new note"
 CAPTIONS = ("", DOUBT, WRONG_WORDS)  # Everything else in the bottom line is a warning.
 NOT_SAVED = "This chat could not be saved. Check the free storage."
 MUTED = "The speakers are muted. Unmute them to hear me."
@@ -140,7 +141,8 @@ class Layout:
         if state == "recording" and self.auto:
             if self.note:
                 return Moment(self.note[0], text=self.note[1])
-            return self.exchange("I’m listening", WRONG_WORD) if self.answered() else LISTENING
+            hint = SAVED_TARGET + "." if self.retry_undo and self.saved_text else WRONG_WORD
+            return self.exchange("I’m listening", hint) if self.answered() else LISTENING
         if state == "recording":
             ready = self.mic_state() != "starting"
             return Moment("I’m listening", text=f"Let go of {key} when you are done.", big=True) if ready else STARTING
@@ -153,6 +155,8 @@ class Layout:
         kept = f"I’ll remember: “{self.memory_text}”" if self.remembered else ""
         if self.retry_undo:
             kept = f"Undo failed. Check your notes or retry: “{self.memory_text}”"
+            if self.saved_text:
+                kept = f"{SAVED_TARGET}. Undo failed for “{self.memory_text}”"
         if state == "error":
             return Moment(title, text=body, help=kept)
         if state in ("thinking", "talking", "playing", "done") and self.turns:
@@ -161,7 +165,8 @@ class Layout:
             return self.exchange(names[state], kept if state == "done" and not self.auto else "")
         if self.remembered:
             if self.retry_undo:
-                return Moment("Undo failed", quote=f"“{self.memory_text}”", text="Check your notes or try again.")
+                detail = f"{SAVED_TARGET} “{self.saved_text}”" if self.saved_text else "Check your notes or try again."
+                return Moment("Undo failed", quote=f"“{self.memory_text}”", text=detail)
             facts = "It is in your notes, on this device. To hear everything,\nask “What do you know about me?”"
             return Moment("I’ll remember this about you", quote=f"“{self.memory_text}”", text=facts)
         if title:

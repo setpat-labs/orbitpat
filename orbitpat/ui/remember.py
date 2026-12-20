@@ -17,6 +17,13 @@ QUIET = ("idle", "done", "error")
 RECOVERY = "Check your Orbitpat folder for hidden .orbitpat-copy-* files."
 
 
+@dataclass(eq=False)
+class Memory:
+    """Offers belong to this view. Ownership of committed changes follows the chat."""
+
+    chat: object
+
+
 @dataclass(frozen=True)
 class Target:
     """Keep the live receipt separate from what was said or subsequently shown."""
@@ -24,6 +31,7 @@ class Target:
     receipt: list[str]
     offered: tuple[str, ...] = ()
     said: tuple[str, ...] = ()
+    hidden_offer: bool = False
 
 
 @dataclass
@@ -33,13 +41,14 @@ class Wish:
     button: str
     title: str
     job: Callable
+    forget: bool = False
 
 
 class Remember:
     def set_up_memory(self):
         self.learns = self.config.remember
         self.picker = facts.Picker(self.config)
-        self.memory = object()  # Background changes survive Stop, but never a change of conversation.
+        self.memory = Memory(object())
         self.waiting = []  # what the user said and nobody has looked at yet
         self.note_jobs = 0  # Let completed deletions reach the window before learning resumes.
         self.offering = []  # the new lines in the note that Undo removes
@@ -53,10 +62,12 @@ class Remember:
         # only what its own turn caused.
         self.said_in = {}
         self.stop_learning = None
+        self.forget_learner = None
         self.learner = None
         self.saving = threading.Lock()  # Held while facts are written, and to call that off.
         self.called_off = threading.Event()
         self.just_saved, self.just_offered, self.just_said = [], (), ()
+        self.hidden_offer = False
         self.that = Target([])
 
     # Asked for
@@ -81,6 +92,7 @@ class Remember:
                 "Forget it",
                 "Looking in your notes",
                 lambda: self._forget(thing, that, waiting, learner, turn, owners, memory, retry),
+                forget=True,
             )
         return None
 
@@ -88,8 +100,9 @@ class Remember:
         """Only what was said or saved just before can be "that"."""
         # Each save fills its own list under the notes lock, before the next request can
         # read the file. Stop may discard its spoken reply, but not what was saved.
-        self.that = Target(self.just_saved, self.just_offered, self.just_said)
+        self.that = Target(self.just_saved, self.just_offered, self.just_said, self.hidden_offer)
         self.just_saved, self.just_offered, self.just_said = [], (), ()
+        self.hidden_offer = False
         if self.shown_warning == self.note_warning:
             self.note_warning = self.shown_warning = ""
 
@@ -113,7 +126,7 @@ class Remember:
             lines = self.notes.facts()
             gone, maybe = facts.choose(lines, thing)
             never = facts.choose(waiting, thing)[0]
-        elif saved and that.offered:
+        elif saved and (that.offered or that.hidden_offer):
             return "Which should I forget, the fact I showed you or the saved note? Please say the whole sentence."
         elif saved:
             gone, maybe, never = [saved], [], []
@@ -194,7 +207,7 @@ class Remember:
         if mistaken:
             threading.Thread(target=job, daemon=True).start()
 
-    def forgot(self, gone, never, owners=None, previous=None):
+    def forgot(self, gone, never, owners=None, previous=None, *, current=True):
         """A committed change survives Stop. Later statements and offers keep their own owners."""
 
         def remaining(lines):
@@ -205,12 +218,16 @@ class Remember:
             ]
 
         self.added = remaining(self.added)
-        for statement in (*map(facts.bare, gone), *never):
+        # A daily receipt has no ownership of an identical statement in About me.
+        removed = [facts.bare(line) for line in gone if not facts.CLOCK.match(line)]
+        for statement in (*removed, *never):
             turns = self.said_in.get(statement, [])
             if owners is not None:
                 turns[:] = [turn for turn in turns if all(turn is not old for old in owners.get(statement, ()))]
             if owners is None or not turns:
                 self.said_in.pop(statement, None)
+        if not current:
+            return
         self.waiting = [words for words in self.waiting if words not in never or words in self.said_in]
         self.retry_undo = remaining(self.retry_undo)
         if self.undoing:
@@ -281,7 +298,7 @@ class Remember:
         if lines:  # Also when the user has gone on already. Then it shows after the next answer.
             # A learner winding down during a note command must not redirect
             # a second "Forget that" to the facts the first command left alone.
-            if not self.note_jobs or note_in(self.words):
+            if stop is None or stop is not self.forget_learner:
                 self.deferred.extend(lines)
             self._offer([*([] if self.offered else self.offering), *lines])
 
@@ -294,6 +311,13 @@ class Remember:
         text = "  •  ".join(map(facts.bare, self.remembered)).replace("'", "’")
         return textwrap.shorten(text, width=100, placeholder="…")
 
+    @property
+    def saved_text(self):
+        """Only show a definite target beside an older Retry Undo."""
+        if not self.just_saved or self.just_offered or self.hidden_offer:
+            return ""
+        return textwrap.shorten(facts.bare(self.just_saved[0]), width=60, placeholder="…")
+
     def _offer(self, lines):
         """Shows what was remembered, with Undo."""
         self.offering, self.offered = lines, False
@@ -305,9 +329,12 @@ class Remember:
             self.root.after_cancel(self.timers.pop("learn"))
         with self.saving:
             self.called_off.set()
-            self.memory = object()
+            self.memory = Memory(self.memory.chat if same_chat else object())
             if not same_chat:
                 self.added, self.said_in = [], {}
+        # Turning off learning hides the offer, but cannot resolve an ambiguity
+        # in favour of a daily save (whose receipt may still be on its way).
+        self.hidden_offer = keep_save and (self.hidden_offer or bool(self.just_offered))
         if not keep_save:
             self.just_saved = []
         self.just_offered, self.just_said, self.that = (), (), Target([])
@@ -317,7 +344,7 @@ class Remember:
         self.note_warning = self.shown_warning = ""
         if self.stop_learning:
             self.picker.stop()
-        self.stop_learning = self.learner = None
+        self.stop_learning = self.learner = self.forget_learner = None
 
     def undo(self):
         if self.undoing is not None or not self.remembered:
@@ -334,6 +361,7 @@ class Remember:
             if not self.just_saved:
                 self.just_offered = ()
             self.just_said = tuple(words for words in self.just_said if words not in self.undo_owners)
+        owners = self.undo_owners
 
         def job():
             try:
@@ -346,26 +374,10 @@ class Remember:
                     self.events.put((memory, "note_warning", "Undo interrupted. " + RECOVERY))
                 self.events.put((memory, "fail", "note"))
             else:
-                self.events.put((memory, "undone", None))
+                self.events.put((memory, "undone", (lines, [], owners, lines)))
 
         threading.Thread(target=job, daemon=True).start()
         self.set_focus(self.left)
-        self.refresh()
-
-    def finish_undo(self, failed):
-        lines, self.undoing = self.undoing, None
-        if failed:
-            self.retry_undo = lines
-        else:
-            self.added = [entry for entry in self.added if all(entry is not line for line in lines)]
-            for line in lines:
-                statement = facts.bare(line)
-                turns = self.said_in.get(statement, [])
-                old = self.undo_owners[statement]
-                turns[:] = [turn for turn in turns if all(turn is not owner for owner in old)]
-                if not turns:
-                    self.said_in.pop(statement, None)
-            self.undo_owners = {}
         self.refresh()
 
     def undo_changed(self, recovery):
