@@ -109,13 +109,18 @@ def exchange(first, second, before, original):
         raise Changed  # No safe retry on this filesystem.
 
 
-def verified(path, expected, contents, *, lease=False, installed=None):
+def verified(path, expected, contents, *, lease=False, installed=None, scratch=False):
     """Renaming changes ctime. Check the actual bytes and protect any open writer before unlinking."""
+
+    def matches(info):
+        actual = revision(info)
+        return actual == expected if scratch else actual[:-1] == expected[:-1]
+
     try:
         with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as note:
-            if revision(os.fstat(note.fileno()))[:-1] != expected[:-1]:
+            if not matches(os.fstat(note.fileno())):
                 return False
-            if lease or installed:
+            if lease or installed or scratch:
                 # The displaced inode can still have an editor's writable descriptor.
                 # A Linux read lease fails in that case and blocks new writers until close.
                 fcntl.fcntl(note, fcntl.F_SETLEASE, fcntl.F_RDLCK)
@@ -125,23 +130,19 @@ def verified(path, expected, contents, *, lease=False, installed=None):
             # file. Keep the original under lease until the live copy checks out.
             if installed and not verified(*installed):
                 return False
-            if revision(os.stat(path, follow_symlinks=False))[:-1] != expected[:-1]:
+            if not matches(os.stat(path, follow_symlinks=False)):
                 return False
-            if installed:
+            if installed or scratch:
                 os.remove(path)
             return True
     except (OSError, AttributeError):
         return False
 
 
-def discard_scratch(path, created):
-    """Only our own pre-exchange inode is disposable. A replaced path can contain someone else's data."""
-    try:
-        if not os.path.samestat(created, os.stat(path, follow_symlinks=False)):
-            raise Recovery
-        os.remove(path)
-    except FileNotFoundError:
-        pass
+def discard_scratch(path, written, contents):
+    """Keep the copy for recovery unless it is still exactly what we prepared."""
+    if not verified(path, revision(written), contents, scratch=True):
+        raise Recovery
 
 
 def retry_drop(backup, full, before, written, original, replacement):
@@ -149,7 +150,7 @@ def retry_drop(backup, full, before, written, original, replacement):
     try:
         exchange(backup, full, before, original)
     except Changed:
-        discard_scratch(backup, written)
+        discard_scratch(backup, written, replacement)
         raise
     written = revision(written)
     if verified(backup, before, original, installed=(full, written, replacement)):
@@ -345,12 +346,13 @@ class Index:
         if retry:
             # Never leave a displaced note at the reusable path, even if the worker dies.
             copy += "-" + os.urandom(12).hex()
-        written, current = prepare_copy(copy, full, lines, retry)
-        if current != before:
-            discard_scratch(copy, written)
-            return False
-        if retry:
-            return retry_drop(copy, full, before, written, original, b"".join(lines))
+        with contextlib.ExitStack() as held:
+            written, current = prepare_copy(copy, full, lines, retry, held)
+            if current != before:
+                discard_scratch(copy, written, b"".join(lines))
+                return False
+            if retry:
+                return retry_drop(copy, full, before, written, original, b"".join(lines))
         os.replace(copy, full)
         after = revision(os.stat(full))
         # Rename can change ctime. A different inode, size or mtime is not our copy.
@@ -368,26 +370,35 @@ class Index:
         return found
 
 
-def prepare_copy(copy, full, lines, retry):
+def prepare_copy(copy, full, lines, retry, held):
     """Finish and check the copy before it can ever hold a displaced note."""
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
     if retry:
         flags |= os.O_EXCL
-    created = None
+    written = None
+    note = open(os.open(copy, flags, 0o600), "wb")
     try:
-        with open(os.open(copy, flags, 0o600), "wb") as note:
-            created = os.fstat(note.fileno())
+        with note:
+            # Pin the inode before closing the writer. A replacement cannot reuse
+            # its number during verification, even if the original was unlinked.
+            pin = os.open(copy, os.O_PATH | os.O_NOFOLLOW)
+            held.callback(os.close, pin)
+            if not os.path.samestat(os.fstat(note.fileno()), os.fstat(pin)):
+                raise Recovery
             note.writelines(lines)
             note.flush()
+            written = os.fstat(note.fileno())
             os.fsync(note.fileno())
             os.fchmod(note.fileno(), stat.S_IMODE(os.stat(full).st_mode))
             written = os.fstat(note.fileno())
         if not os.path.samestat(written, os.stat(copy, follow_symlinks=False)):
             raise Recovery
         return written, revision(os.stat(full))
-    except OSError:
-        if retry and created is not None:
-            discard_scratch(copy, created)
+    except OSError as error:
+        if retry:
+            if written is None:
+                raise Recovery from error  # No complete copy to compare with.
+            discard_scratch(copy, written, b"".join(lines))
         raise
 
 

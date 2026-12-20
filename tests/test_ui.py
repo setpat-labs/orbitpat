@@ -2278,6 +2278,54 @@ signal.pause()
         self.assertFalse(app.remembered or app.undo_button.visible)
         self.assertEqual(notes.facts(), lines)
 
+    def test_queued_undo_follows_the_chat_without_reviving_old_controls(self):
+        app, notes = self.app, self.notes_worker()
+        path = notes.vault / "Orbitpat" / "About me.md"
+        unlearn = notes.unlearn
+        for change in ("tabs", "learning", "conflict", "notes off"):
+            with self.subTest(change=change):
+                app.reset_chat()
+                lines = notes.learn([f"I like {change}"])
+                app.added.extend(lines)
+                app._offer(lines)
+                queued, release = threading.Event(), threading.Event()
+                jobs = []
+
+                def pending(*args, queued=queued, release=release, jobs=jobs, **kwargs):
+                    jobs.append(threading.current_thread())
+                    queued.set()
+                    if not release.wait(5):
+                        raise TimeoutError
+                    return unlearn(*args, **kwargs)
+
+                with mock.patch.object(notes, "unlearn", pending):
+                    app.undo()
+                    self.wait_for(queued.is_set, "the accepted Undo")
+                    if change == "learning":
+                        app.toggle_learning()
+                        app.toggle_learning()
+                    elif change == "notes off":
+                        app.toggle_notes()
+                        app.toggle_notes()
+                    else:
+                        app.set_mode("quick")
+                        app.set_mode("hermes")
+                    if change == "conflict":
+                        with path.open("ab") as out:
+                            out.write(b"An external edit\n")
+                    before = path.read_bytes()
+                    release.set()
+                    jobs[0].join(5)
+                self.assertFalse(jobs[0].is_alive())
+                self.wait_for(app.events.empty, "the Undo result")
+                if change in ("conflict", "notes off"):
+                    self.assertEqual(path.read_bytes(), before)
+                else:
+                    self.assertNotIn(lines[0], path.read_text())
+                    self.assertFalse(app.added)
+                self.assertEqual("Undo failed" in self.line(), change == "conflict")
+                self.assertFalse(app.remembered or app.undo_button.visible)
+
     def test_a_failed_undo_does_not_hide_the_outcome_of_a_later_save(self):
         app, notes = self.app, self.notes_worker()
         self.fail_undo(notes.learn(["I like tea"]))
@@ -2395,6 +2443,43 @@ signal.pause()
             self.assertEqual((written, app.waiting, app.remembered), ([], [], []), call_off.__name__)
             self.assertNotIn("I’ll remember", self.seen())
             app.learns = True
+
+    def test_notes_off_interrupts_learning_before_the_add(self):
+        app, notes = self.app, self.notes_worker()
+        notes.learn(["I like coffee"])
+        path = notes.vault / "Orbitpat" / "About me.md"
+        before = path.read_bytes()
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda words, stop: (words, len(words))
+        reading, interrupted = threading.Event(), threading.Event()
+        read = notes._facts
+
+        def delayed():
+            lines = read()
+            if app.saving.locked():
+                # The worker must be interrupted before Tk waits for this lock.
+                process = notes.process
+                reading.set()
+                try:
+                    process.wait(timeout=3)
+                except sp.TimeoutExpired:
+                    return lines
+                interrupted.set()
+            return lines  # A reply that beat the interruption must not authorise an add.
+
+        with mock.patch.object(notes, "_facts", delayed), mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+            self.ask("I like tea.")
+            self.wait_for(reading.is_set, "the second read")
+            learner = app.learner
+            app.toggle_notes()
+            learner.join(5)
+        self.assertFalse(learner.is_alive())
+        self.assertTrue(interrupted.is_set())
+        self.assertEqual(path.read_bytes(), before)
+        app.toggle_notes()
+        self.wait_for(app.events.empty, "the old learner")
+        self.assertFalse(app.remembered or app.added)
+        self.assertTrue(notes.learn(["I like tea"]))
 
     def test_forget_that_works_before_learning_has_finished(self):
         app, lines = self.app, ["2026-12-01: I am allergic to peanuts"]
@@ -2673,6 +2758,32 @@ signal.pause()
                         self.assertFalse(app.note_warning)
                         self.assertNotIn("couldn’t confirm", self.line())
                     self.assertEqual(path.read_bytes(), before)
+
+    def test_stopped_write_and_recovery_warnings_survive_in_either_order(self):
+        app = self.app
+        for action in ("save", "deletion"):
+            for first in (True, False):
+                with self.subTest(action=action, recovery_first=first):
+                    app.reset_chat()
+                    memory = app.memory
+                    app.set_mode("quick")
+                    if first:
+                        app.events.put((memory, "undo_changed", True))
+                    app.unconfirmed_write(memory, action)
+                    if not first:
+                        app.events.put((memory, "undo_changed", True))
+                    self.wait_for(app.events.empty, "both warnings")
+                    app.set_mode("hermes")
+                    self.assertIn(f"couldn’t confirm the {action}", self.line())
+                    self.assertIn(".orbitpat-copy-", self.line())
+                    self.assertEqual(app.cv.itemcget(app.topline, "state"), "normal")
+                    left, _, right, _ = app.cv.bbox(app.topline)
+                    self.assertGreaterEqual(left, 0)
+                    self.assertLessEqual(right, app.cv.winfo_width())
+                    self.assertFalse(app.undo_button.visible)
+                    app.toggle_notes()
+                    app.toggle_notes()
+                    self.assertFalse(app.note_warning)
 
     def test_a_committed_forget_survives_stop_and_spares_new_owners_and_offers(self):
         app, notes = self.app, self.notes_worker()

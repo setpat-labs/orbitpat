@@ -60,7 +60,7 @@ class Remember:
         self.note_jobs = 0  # Let completed deletions reach the window before learning resumes.
         self.offering = []  # the new lines in the note that Undo removes
         self.deferred = []  # Fresh lines that have yet to appear on screen.
-        self.note_warning = self.shown_warning = ""
+        self.note_problem = self.unconfirmed = self.shown_warning = ""
         self.undoing = None  # Only one Undo can be pending. New offers wait behind it.
         self.retry_undo = []
         self.offered = False  # They have been on screen, and not only below a problem.
@@ -86,10 +86,14 @@ class Remember:
             if key == "undone" and current:
                 self.undoing, self.undo_owners = None, {}
             self.forgot(*data, current=current)
-        elif key == "note_warning" or (key == "undo_changed" and data and not current):
-            message = data if key == "note_warning" else "The note changed. " + RECOVERY
-            if RECOVERY not in self.note_warning or RECOVERY in message:
-                self.note_warning, self.shown_warning = message, ""
+        elif key == "note_warning" or (not current and key in ("undo_changed", "fail")):
+            if key != "note_warning":
+                detail = RECOVERY if key == "undo_changed" and data else "Please check your notes."
+                data = "Undo failed. " + detail
+            if isinstance(data, UnconfirmedWrite):
+                self.unconfirmed, self.shown_warning = data.action, ""
+            elif RECOVERY not in self.note_problem:
+                self.note_problem, self.shown_warning = data, ""
             self.refresh()
         elif current:
             if key == "learned":
@@ -99,6 +103,16 @@ class Remember:
             elif key == "fail":
                 self.retry_undo, self.undoing = self.undoing, None
                 self.refresh()
+
+    @property
+    def note_warning(self):
+        if not self.unconfirmed:
+            return self.note_problem
+        # A stopped daily write and an independent Undo can both need attention.
+        warning = f"I couldn’t confirm the {self.unconfirmed}. "
+        if RECOVERY in self.note_problem:
+            return warning + "Check notes and hidden .orbitpat-copy-* files."
+        return warning + (self.note_problem or "Check your notes before trying again.")
 
     # Asked for
 
@@ -134,17 +148,17 @@ class Remember:
         self.just_saved, self.just_offered, self.just_said = [], (), ()
         self.fact_shown = False
         if self.shown_warning == self.note_warning:
-            self.note_warning = self.shown_warning = ""
+            self.note_problem = self.unconfirmed = self.shown_warning = ""
 
     def unconfirmed_write(self, memory, action):
         # Stop can discard the turn. Keep the warning with its conversation.
-        warning = f"I couldn’t confirm the {action}. Check your notes before trying again."
-        self.events.put((memory, "note_warning", warning))
-        return UnconfirmedWrite(action)
+        outcome = UnconfirmedWrite(action)
+        self.events.put((memory, "note_warning", outcome))
+        return outcome
 
     def _save(self, note, turn, receipt, memory):
         try:
-            self.notes.save(note, wanted=lambda: turn == self.turn, receipt=receipt)
+            self.notes.save(note, wanted=lambda: turn == self.turn and memory.chat is self.memory.chat, receipt=receipt)
         except Unconfirmed:
             return self.unconfirmed_write(memory, "save")
         return "I saved that in today’s note."
@@ -402,12 +416,12 @@ class Remember:
         """Invalidate background jobs and onscreen offers. Only Clear and notes off end ownership."""
         if "learn" in self.timers:
             self.root.after_cancel(self.timers.pop("learn"))
+        self.called_off.set()
         with self.saving:
-            self.called_off.set()
             self.memory = Memory(self.memory.chat if same_chat else object())
             if not same_chat:
                 self.added, self.said_in = [], {}
-                self.note_warning = self.shown_warning = ""
+                self.note_problem = self.unconfirmed = self.shown_warning = ""
         # Turning off learning hides the offer, but cannot resolve an ambiguity
         # in favour of a daily save (whose receipt may still be on its way).
         if not keep_save:
@@ -425,7 +439,7 @@ class Remember:
         if self.undoing is not None or not self.remembered:
             return
         if not self.offer_visible():
-            self.note_warning = "What should I forget? Please say the whole sentence."
+            self.note_problem = "What should I forget? Please say the whole sentence."
             self.refresh()
             return
         lines = self.undoing = self.remembered
@@ -444,7 +458,7 @@ class Remember:
 
         def job():
             try:
-                self.notes.unlearn(lines, owned=True, retry=retry, wanted=lambda: memory is self.memory)
+                self.notes.unlearn(lines, owned=True, retry=retry, wanted=lambda: memory.chat is self.memory.chat)
             except NoteChanged as error:
                 self.events.put((memory, "undo_changed", error.recovery))
             except Exception as error:
@@ -462,8 +476,8 @@ class Remember:
     def undo_changed(self, recovery):
         self.added = [entry for entry in self.added if all(entry is not line for line in self.undoing)]
         self.undoing, self.undo_owners = None, {}
-        detail = RECOVERY if recovery or RECOVERY in self.note_warning else "Please check your notes."
-        self.note_warning, self.shown_warning = "The note changed. " + detail, ""
+        detail = RECOVERY if recovery or RECOVERY in self.note_problem else "Please check your notes."
+        self.note_problem, self.shown_warning = "The note changed. " + detail, ""
         if self.turn == self.undo_turn and self.state in QUIET and not (self.auto or self.checking):
             self.show("error", "The note changed", "I couldn’t verify the original entry. " + detail)
         else:

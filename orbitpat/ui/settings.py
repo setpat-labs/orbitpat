@@ -326,9 +326,10 @@ class Settings:
 
     def toggle_notes(self):
         if self.can_select():
-            if self.notes.on:
-                self.leave_memory()
+            # Interrupt worker I/O before waiting for a learner holding the saving lock.
             self.notes.switch(not self.notes.on)
+            if not self.notes.on:
+                self.leave_memory()
             self.refresh()
 
     def vault_name(self):

@@ -86,6 +86,8 @@ class Notes:
 
     def _request(self, message, seconds, wanted=lambda: True, *, eligible=None):
         processes.check_request()
+        if not self.on:
+            raise RuntimeError("notes are off")
         process = self._start()
         # A statement can gain another owner even while the worker is starting.
         if eligible is not None:
@@ -93,11 +95,11 @@ class Notes:
             if not message["drop"]:
                 return
         request = json.dumps(message).encode() + b"\n"
-        if not wanted():
-            raise RuntimeError("the note request was stopped")
         # Keep the worker lock until we give up ownership. A queued request cannot interrupt
         # an independent Undo, nor can a late Stop reach the worker's next caller.
         with processes.using(process):
+            if not wanted() or not self.on:
+                raise RuntimeError("the note request was stopped")
             answer = self._exchange(process, request, seconds)
         answer = json.loads(answer)
         if answer.get("changed"):
@@ -152,6 +154,8 @@ class Notes:
         """Adds the text to today's note and returns the title of that note."""
         with self.lock:
             processes.check_request()
+            if not self.on or not wanted():
+                raise RuntimeError("the note request was stopped")
             self._open_folder()
             # The sandbox does not know the time zone.
             day, clock = time.strftime("%Y-%m-%d %H:%M").split()
@@ -198,7 +202,7 @@ class Notes:
         """Adds facts that are not in the note yet. Returns the new lines."""
         with self.lock:
             found = facts.new(found, facts.about_user(self._facts())) if self.on and found else []
-            if not found:
+            if not self.on or not found:
                 return []
             self._open_folder()
             day = time.strftime("%Y-%m-%d")

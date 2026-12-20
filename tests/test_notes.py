@@ -218,6 +218,52 @@ class IndexTest(VaultFixture):
         self.assertEqual(path.read_bytes(), b"- I like jam\n")
         self.assertEqual(list(path.parent.iterdir()), [path])
 
+    def test_refused_retry_keeps_changed_or_recreated_scratch_files(self):
+        index, exchange = self.open(), worker.exchange
+        path = self.write(f"{FOLDER}/About me.md", "- I like tea\n- I like coffee\n")
+        original = path.read_bytes()
+        for change in ("edit", "recreate", "open writer"):
+            with self.subTest(change=change):
+                writers = []
+
+                def interfere(first, second, *args, change=change, writers=writers):
+                    copy = Path(first)
+                    before = copy.stat()
+                    if change == "recreate":
+                        copy.unlink()
+                        copy.write_bytes(b"- I like coffee\n")
+                        self.assertNotEqual(before.st_ino, copy.stat().st_ino)
+                    elif change == "edit":
+                        copy.write_bytes(b"- I like toffee\n")
+                        os.utime(copy, ns=(before.st_atime_ns, before.st_mtime_ns))
+                    else:
+                        writers.append(self.enterContext(copy.open("ab", buffering=0)))
+                    exchange(first, second, *args)
+
+                with (
+                    path.open("ab"),
+                    mock.patch.object(worker, "exchange", interfere),
+                    self.assertRaises(worker.Recovery),
+                ):
+                    index.drop("About me", ["I like tea"], worker.revision(path.stat()), retry=True)
+                for writer in writers:
+                    writer.write(b"Later edit\n")
+                (copy,) = path.parent.glob(".orbitpat-copy-*")
+                expected = b"- I like toffee\n" if change == "edit" else b"- I like coffee\n"
+                self.assertEqual(copy.read_bytes(), expected + (b"Later edit\n" if writers else b""))
+                self.assertEqual(path.read_bytes(), original)
+                copy.unlink()
+
+    def test_an_unavailable_lease_leaves_both_files_for_inspection(self):
+        index = self.open()
+        path = self.write(f"{FOLDER}/About me.md", "- I like tea\n- I like coffee\n")
+        original = path.read_bytes()
+        with mock.patch.object(worker.fcntl, "fcntl", side_effect=OSError), self.assertRaises(worker.Recovery):
+            index.drop("About me", ["I like tea"], worker.revision(path.stat()), retry=True)
+        self.assertEqual(path.read_bytes(), original)
+        (copy,) = path.parent.glob(".orbitpat-copy-*")
+        self.assertEqual(copy.read_bytes(), b"- I like coffee\n")
+
     def test_retry_verifies_the_installed_copy_before_discarding_the_original(self):
         index, exchange = self.open(), worker.exchange
         original = "- I like tea\n- I like coffee\n"
@@ -349,12 +395,26 @@ class NotesTest(VaultFixture):
         with mock.patch.object(processes, "start", side_effect=AssertionError):
             self.notes.on = False
             self.assertEqual(self.notes.find("car"), [])
+            with self.assertRaises(RuntimeError):
+                self.notes.save("the gate code is 7")
+            self.assertFalse((self.vault / FOLDER).exists())
             self.notes.on = True
             self.notes.vault = self.home / "gone/vault"
             self.notes.prepare()
             self.assertEqual(self.notes.find("car"), [])
             self.assertRaises(OSError, self.notes.save, "text")
         self.assertFalse((self.home / "gone").exists(), "a vault on a missing disk must not be made anew")
+
+    def test_notes_off_during_worker_start_prevents_dispatch(self):
+        def disable():
+            self.notes.on = False
+            return mock.Mock()
+
+        with mock.patch.object(self.notes, "_start", disable), mock.patch.object(self.notes, "_exchange") as send:
+            with self.assertRaises(RuntimeError):
+                self.notes.learn(["I like tea"])
+            send.assert_not_called()
+        self.assertFalse(self.notes.learned)
 
     def test_in_the_sandbox(self):
         if not bubblewrap_works():
