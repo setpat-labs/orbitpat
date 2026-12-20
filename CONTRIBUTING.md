@@ -37,6 +37,7 @@ Every release also needs a test on a Steam Deck. [RELEASING.md](RELEASING.md) ha
 | `orbitpat/workers/` | Small programs that run inside the sandbox |
 | `orbitpat/install.py`, `components.toml` | The installer and its list of downloads |
 | `tools/answers/`, `tools/hearing/` | Tests of how good the answers are, and how well Orbit hears |
+| `tools/waits/` | Measures how long Orbit's long waits are, also for two versions side by side |
 | `docs/guide.md`, `tools/tour/` | The user guide, and the script that records its pictures |
 | `docs/settings.md`, `docs/privacy.md` | Installer options, settings and troubleshooting, and the privacy notes |
 
