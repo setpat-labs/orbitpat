@@ -75,6 +75,7 @@ class SentencesTest(unittest.TestCase):
             "That's good to know, I'll remember where your car is. I have saved it.": hint,
             "I have added milk to your list.": hint,
             "Noted!": hint,
+            "Yes, I noted that Anna's birthday is on 4 May.": hint,
             'I have noted that Tom is allergic, so please start with "Remember that" to keep it.': hint,
         }.items():
             self.assertEqual(honest(answer), shown)
@@ -96,6 +97,9 @@ class SentencesTest(unittest.TestCase):
             "My car is parked on level three.",
             "my name is Tom and I live in Leeds",
             "Tom is allergic to nuts",
+            "Anna's birthday is on 4 May",
+            "Lea's teacher is called Mrs Brown",
+            "it's my birthday on Friday",
             "Okay, I need milk",
             "don't forget that I need milk",
             "Keep in mind that Tom is allergic to nuts",

@@ -50,8 +50,9 @@ class Hermes(WarmModel):
         today = datetime.date.today()
         message = {"words": words, "history": history, "today": f"{today:%A}, {today.day} {today:%B %Y}"}
         message["small"] = tier == "fast"
+        message["saved"] = any(said["content"].startswith(SAVED) for said in history)
         told = STATEMENT.fullmatch(words.rpartition("\n\nQuestion: ")[2])
-        if not told or any(said["content"].startswith(SAVED) for said in history):
+        if not told or message["saved"]:
             return self.request(tier, lambda: self.command(tier), message, 175, on_part)["answer"]
         draft = ""
 

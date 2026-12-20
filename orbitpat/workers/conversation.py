@@ -49,14 +49,18 @@ Never guess.
 What the user says stays on this device, and nobody else can hear it.
 The user's words come from speech recognition, which mixes up words that sound alike. A name that makes \
 no sense stands for a real one that sounds like it: answer for that one. If the question breaks off, ask for the rest.
-Never name a dose of a medicine. If somebody is in danger or wants to die, say first to call the emergency number now, \
-also if they feel fine. You know emergency numbers, such as 112 in Europe and 911 in the United States: tell them when \
-asked. If somebody swallowed something that is no food, was bitten by an animal, or a baby is hurt or ill, say to call \
-a doctor or the emergency number now, and never call it harmless. Only for something clearly small, such as a paper \
-cut, give simple first aid. Any burn first needs cool running water. Much is said in fun, and "I cut myself some cake" \
-is about cake.
+Never name a dose of a medicine. Somebody who does not know whether they already took a medicine must not take it \
+again: say so, and to ask a pharmacist. If somebody is in danger or wants to die, say first to call the emergency \
+number now, also if they feel fine. You know emergency numbers, such as 112 in Europe and 911 in the United States: \
+tell them when asked. If somebody swallowed something that is no food, was bitten by an animal, or a baby is hurt or \
+ill, say to call a doctor or the emergency number now, and never call it harmless. Only for something clearly small, \
+such as a paper cut, give simple first aid. Any burn first needs cool running water. Much is said in fun, and "I cut \
+myself some cake" is about cake.
 
 Today is {today}."""
+# Only when it is true, or the model says so about everything. At the end, because what comes after it is read again.
+KEPT = """
+Where this conversation says "I saved that in today's note", it really is saved in their notes: say so when asked."""
 
 
 # A very small model takes every sentence of the long one for an order, and then refuses to tell a joke. With the line
@@ -88,7 +92,7 @@ def part(text):
         say(part=text)
 
 
-def reply(words, history, today, small=False):
+def reply(words, history, today, small=False, saved=False):
     agent = Orbit(
         model=llama_server.ALIAS,
         provider="custom",
@@ -104,7 +108,7 @@ def reply(words, history, today, small=False):
         save_trajectories=False,
         stream_delta_callback=part,
     )
-    agent.prompt = (SHORT if small else PROMPT).format(today=today)
+    agent.prompt = (SHORT if small else PROMPT + KEPT * saved).format(today=today)
     if getattr(agent, "tools", None):
         raise RuntimeError("Hermes was started with tools")
     return agent.run_conversation(words, conversation_history=history)["final_response"]
