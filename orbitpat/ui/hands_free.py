@@ -138,6 +138,7 @@ class HandsFree:
         self.release()
         if self.state in ("talking", "playing") and not self.writing:
             self.hush()
+            self.retry_voice = not self.wav
             self.reply_ready()
             return
         if self.writing:  # Otherwise nothing runs that takes long. The recogniser stays loaded.

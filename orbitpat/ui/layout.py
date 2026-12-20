@@ -423,7 +423,8 @@ class Layout:
         elif state == "done":
             sample = self.source == "sample" and self.second_sample()
             again = "Next example" if sample else "Go on talking" if self.converses() else "Hold to reply"
-            self.dock((left, again if hermes else "New question"), *[(right, "Hear it again")] * bool(self.wav), *undo)
+            replay = [(right, "Hear it again")] if self.can_replay() else []
+            self.dock((left, again if hermes else "New question"), *replay, *undo)
             advice = NOT_SAVED if hermes and self.transcript.failed else DOUBT
             if self.was_muted and self.wav:
                 advice = MUTED

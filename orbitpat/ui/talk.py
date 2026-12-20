@@ -134,7 +134,7 @@ class Talk:
             self.sample_start()
         elif self.state == "review":
             self.clear()
-        elif self.state == "done" and self.wav:
+        elif self.state == "done" and self.can_replay():
             self.playback()
 
     def ask(self):
@@ -158,6 +158,11 @@ class Talk:
             self.show("thinking", wish.title, words)
             self.work("note", wish.job)
             return
+        asked = self.turn
+
+        def wanted():
+            return asked == self.turn
+
         if self.mode != "hermes":
             slot = self.mode
             turn.speaker += "  •  " + slot.title()
@@ -168,7 +173,9 @@ class Talk:
             self.show("thinking", "", words)
             temperature = 0.6 if slot == "creative" else 0.0
             self.look_up(
-                self.once_sources, words, lambda q, part: self.ask_model(slot, f"{q} {style}", temperature, part)
+                self.once_sources,
+                words,
+                lambda q, part: self.ask_model(slot, f"{q} {style}", temperature, part, wanted),
             )
             return
         tier, self.route_reason = self.pick(words)
@@ -180,11 +187,6 @@ class Talk:
         if not self.by_code(words, recent):
             self.get_ready(tier)  # It loads while the sources are searched.
         self.timers["wait"] = self.root.after(EXPLAIN_MS, self.explain_wait, self.turn)
-        asked = self.turn
-
-        def wanted():
-            return asked == self.turn
-
         self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part, wanted), recent)
 
     def by_code(self, words, recent):
@@ -260,14 +262,20 @@ class Talk:
         self.show("talking", title, self.response)
         self.write(self.response, finished=True)
 
+    def can_replay(self):
+        return bool(self.wav or (self.speech and self.retry_voice and self.response))
+
     def playback(self):
+        self.words_view.moved = False  # It is read from the start again, also after somebody has scrolled.
+        if not self.wav:
+            self.speak(self.speaker_name())
+            return
         self.was_muted = self.muted()
         if self.was_muted:
             self.reply_ready()
             return
         wav = self.wav
         self.levels, self.voice_start = audio.envelope(wav), time.monotonic()
-        self.words_view.moved = False  # It is read from the start again, also after somebody has scrolled.
         self.show("playing", self.speaker_name(), self.response)
         self.player = audio.Player()  # One that hush() can stop.
         self.player.add(wav)

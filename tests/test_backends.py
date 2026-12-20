@@ -154,6 +154,20 @@ class AskOnceTest(Fixture):
             if broken:
                 (self.data / "llama/llama-server").unlink()  # The same when it is not installed at all.
 
+    def test_stop_while_starting_a_model_drops_only_that_question(self):
+        auto, llama = self.llama(kind=models.AutoBackend)
+        command = llama.command
+        stopped = threading.Event()
+
+        def start(slot):
+            stopped.set()  # Stop before the process exists, so kill_all() cannot reach it.
+            return command(slot)
+
+        with mock.patch.object(llama, "command", start), self.assertRaises(RuntimeError):
+            auto.ask("quick", "First?", wanted=lambda: not stopped.is_set())
+        self.assertIsNone(llama.process)
+        self.assertIn("Second?", auto.ask("quick", "Second?"))
+
     def test_empty_answers_are_errors(self):
         backend, _ = self.llama('import json; input(); print(json.dumps({"answer": " ** ** "}))')
         with self.assertRaises(RuntimeError):

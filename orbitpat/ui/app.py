@@ -73,6 +73,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.view = ("", "")
         self.words = self.source = self.response = ""
         self.wav = b""
+        self.retry_voice = False  # Stopped before the whole answer was turned into sound.
         self.draft = ""  # what the model has written so far
         self.writing = False
         self.sentences = self.player = None  # for the voice, while it speaks
@@ -160,6 +161,10 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 self.forgot(*data)
             elif (key, data) == ("fail", "map"):
                 pass  # The answer does without it, in a conversation too.
+            elif key == "map":
+                # Stopping the voice advances the counter but keeps the answer and its map.
+                if self.turns and self.turns[-1] is data[0]:
+                    self.chart_of, self.chart = data
             elif turn == self.turn and not (self.auto and self.auto_event(key, data)):
                 self.handle(key, data)
         self.show_draft()
@@ -184,8 +189,6 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.turns[-1].found = data
         elif key == "place":
             self.find_map(data)
-        elif key == "map":
-            self.chart_of, self.chart = data
         elif key == "part":
             self.draft += data
         elif key in ("answer", "note") and not self.checking:

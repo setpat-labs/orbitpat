@@ -67,7 +67,7 @@ class WindowTest(unittest.TestCase):
 
         app.hermes_reply = reply
 
-        def ask_model(slot, question, temperature, on_part=None):
+        def ask_model(slot, question, temperature, on_part=None, wanted=None):
             app.ask_question = question
             return f"{slot} {temperature} {question}"
 
@@ -644,6 +644,74 @@ app.run()
             self.assertEqual((app.state, [turn.words for turn in app.turns]), ("idle", kept), mode)
             self.assertIn("Close Esc", self.seen())
 
+    def test_b_does_not_send_a_cancelled_question_to_colibri(self):
+        app, ended = self.app, threading.Event()
+        app.set_mode("quick")
+        llama, colibri = app.asker.llama, app.asker.colibri
+        self.addCleanup(llama.stop)
+        llama.ready = lambda: True
+        program = """
+input()
+print('{"part": "Mars"}', flush=True)
+input()
+"""
+        llama.command = lambda slot: [sys.executable, "-c", program]
+        colibri.ready = lambda slot: True
+        colibri.ask = mock.Mock(return_value="Two.")
+
+        def ask(*args):
+            try:
+                return app.asker.ask(*args)
+            finally:
+                ended.set()
+
+        app.ask_model = ask
+        self.review("What is Mars?")
+        app.ask()
+        self.wait_for(lambda: app.response == "Mars", "llama.cpp to start writing")
+        self.press("Escape")
+        self.wait_for(ended.is_set, "the cancelled request to end")
+        self.assertIsNone(llama.process)
+        colibri.ask.assert_not_called()
+        self.assertEqual((app.state, app.turns), ("idle", []))
+
+        llama.command = lambda slot: [sys.executable, "-c", "input()"]
+        self.ask("How many moons has Mars?")
+        self.assertEqual(app.response, "Two.")
+        self.assertEqual(colibri.ask.call_count, 1, "a real failure still falls back")
+
+    def test_b_during_the_second_sentence_still_offers_the_whole_answer_again(self):
+        app, gate, said = self.app, threading.Event(), []
+        self.addCleanup(gate.set)
+        self.converse()
+        app.push_to_talk = True
+        app.hermes_reply = mock.Mock(return_value="One. Two.")
+
+        def voice(text, name):
+            if not text:
+                return b""
+            said.append(text)
+            if len(said) == 2:
+                gate.wait(20)
+                return clip(b"late")
+            return clip(text.encode())
+
+        app.speech_engine.voice = voice
+        self.review("Tell me about numbers")
+        app.ask()
+        self.wait_for(lambda: len(said) == 2 and self.sounds() == [b"One."], "the second sentence")
+        self.press("Escape")
+        self.assertEqual((app.state, app.response), ("done", "One. Two."))
+        self.assertTrue(app.right.visible)
+        self.assertEqual(app.right.text, "Hear it again")
+        app.right.action()
+        gate.set()
+        self.wait_for(lambda: app.state == "done" and app.wav, "the complete replay")
+        self.assertCountEqual(self.sounds(), [b"One.", b"One.Two."])
+        self.assertEqual(app.wav, clip(b"One.Two."))
+        self.assertEqual(app.hermes_reply.call_count, 1)
+        self.assertEqual(len(app.transcript.turns), 1)
+
     def test_b_ends_the_voice_and_keeps_the_answer(self):
         app = self.app
         self.converse()
@@ -716,8 +784,8 @@ app.run()
         app.speech_engine.get_ready = lambda: None
         app.speech_engine.hear = lambda pcm: gate.wait(20) and "What is Mars?"
         recogniser = processes.start(["sleep", "60"])
-        self.addCleanup(recogniser.wait)
-        self.addCleanup(recogniser.kill)
+        self.addCleanup(self.assertNotIn, recogniser, processes.children)
+        self.addCleanup(ui.hands_free.end, recogniser)
         for state in ("recording", "hearing"):
             gate.clear()
             app.left.action()
@@ -1916,7 +1984,8 @@ app.run()
             app.show(state, "", "")
             self.assertEqual(self.pill(), "Mic off", state)
         app.mic = app.mic_open = processes.start(["sleep", "60"], stdin=sp.PIPE, stdout=sp.PIPE)
-        self.addCleanup(app.mic.kill)
+        self.addCleanup(self.assertNotIn, app.mic, processes.children)
+        self.addCleanup(ui.hands_free.end, app.mic)
         for state in ("idle", "thinking", "playing", "done", "error"):
             app.show(state, "", "")
             self.assertEqual(self.pill(), "Mic live", state)

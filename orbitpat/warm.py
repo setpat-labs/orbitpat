@@ -74,6 +74,9 @@ class WarmModel:
                         on_part(text)
 
                 try:
+                    if not wanted():  # Stop may have come before _start registered the process.
+                        process.kill()
+                        raise RuntimeError("nobody waits for it any more")
                     self._send(process, (json.dumps(message) + "\n").encode(), deadline)
                     self._send(process, data, deadline)
                     reply = self._answer(process, deadline, part)

@@ -380,6 +380,39 @@ class MapWindowTest(unittest.TestCase):
             gate.set()
             self.wait_for(lambda: app.picture, "the map")
 
+    def test_stopping_the_voice_keeps_a_late_map_only_for_its_own_answer(self):
+        app, gate, delayed = self.app, threading.Event(), []
+        self.addCleanup(gate.set)
+        work = app.work
+
+        def delay_map(key, job):
+            if key == "map":
+                delayed.append((app.turn, key, job()))
+            else:
+                return work(key, job)
+
+        app.speech, app.push_to_talk = True, True
+        app.speech_engine.voice = lambda text, name: gate.wait(20) and b""
+        with mock.patch.object(app, "work", delay_map):
+            app.heard("Where is Westport?")
+            app.ask()
+            self.wait_for(lambda: delayed and app.state == "talking", "the answer before its map")
+            app.step_back()
+        gate.set()
+        self.assertEqual((app.state, app.response, app.picture), ("done", "It is there.", None))
+        app.events.put(delayed[0])
+        self.wait_for(app.events.empty, "the delayed map")
+        self.assertIsNotNone(app.picture)
+        self.assertEqual(self.texts("sign"), ["Westport, Westland"])
+
+        app.clear()
+        app.speech = False
+        self.ask("Where is Barcelona?")
+        current = app.picture
+        app.events.put(delayed[0])
+        self.wait_for(app.events.empty, "the stale map")
+        self.assertIs(app.picture, current)
+
     def test_a_map_that_fails_leaves_the_answer_alone(self):
         for name in ("Chart", "Picture"):
             with mock.patch.object(worldmap, name, side_effect=ValueError("broken")) as made:
