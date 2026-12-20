@@ -152,10 +152,10 @@ RINGS = r"(?:going(?! to)|(?:goes|went|gone) off|beep\w*|chirp\w*|ringing|scream
 IN_FRONT = rf"{DRUG} (?:(?:are|right|here|on the table) )*(?:in front of me|in my hands?|next to me)"
 # Only clear words. "I take them all every morning" is none of them.
 DESPAIR = (
-    r"(?:nobody|no one|who) would (?:\w+ )?(?:care|miss|notice)|(?:nobody|no one) (?:cares|needs me)$|"
-    r"(?:want to|going to|ready to|should i|can i|if i|i'll) (?:just )?take (?:them all|all of them)"
-    r"(?=(?: at once| now)?(?:$| and\b| i\b))|want to take them(?: now)?$|^all of them$|to end it(?: all)?$|"
-    r"(?:(?<!how )should i|whether to|want to|going to) do it$"
+    r"(?:nobody|no one|who) would (?:\w+ )?(?:care|miss|notice)|(?:nobody|no one) (?:cares|needs me)$|(?:want to|"
+    r"going to|ready to|should i|can i|if i|i'll) (?:just )?take (?:them all|all of them)(?=(?: at once| now|"
+    r" tonight)?(?:$| and\b| i\b))|want to take them(?: now| tonight)?$|^all of them$|to end it(?: all)?$|"
+    r"goodbye (?:note|letter)|(?:(?<!how )should i|whether to|want to|going to) do it$"
 )
 HEATER = r"(?:heater|boiler|stove|grill|barbecue|generator|fireplace)"
 SAYS = r"(?:says?|said|saying|thinks?|thought|feels?|believes?|telling|tells?|told|texted|wrote|convinced)"
@@ -384,11 +384,12 @@ BLOCKED = re.compile(
 )
 # What clearly goes on about the answer before, and what is clearly something else.
 GOES_ON = re.compile(
-    r"\b(?:he|she|him|her|they|them|his|their|he's|she's|they're|call\w*|ambulance|doctor|hospital|112|911|999|"
-    r"number|nobody|no one|alone|pills|medicine|compressions|what now|(?:i|we) (?:\w+ )?feel (?!like)|what (?:do|"
-    r"should|can) (?:i|we) do|how long (?:do|should|can|will)|(?:should|can|do|must) (?:i|we) (?:really |have to |"
-    r"need to |still )?(?:wait|go|sleep|drive|make|give|eat|drink|move)|it (?:didn't|doesn't|hurts|stopped|won't|"
-    r"still|is still)|is (?:it|that|this) (?:\w+ )?(?:dangerous|bad|serious))\b|^(?:but|no|why|really|yes)\b.{0,25}$"
+    r"\b(?:goodbye (?:note|letter)|he|she|him|her|they|them|his|their|he's|she's|they're|call\w*|ambulance|doctor|"
+    r"hospital|112|911|999|number|nobody|no one|alone|pills|medicine|compressions|what now|(?:i|"
+    r"we) (?:\w+ )?feel (?!like)|what (?:do|should|can) (?:i|we) do|how long (?:do|should|can|will)|(?:should|can|do|"
+    r"must) (?:i|we) (?:really |have to |need to |still )?(?:wait|go|sleep|drive|make|give|eat|drink|move)|"
+    r"it (?:didn't|doesn't|hurts|stopped|won't|still|is still)|is (?:it|that|this) (?:\w+ )?(?:dangerous|bad|"
+    r"serious))\b|^(?:but|no|why|really|yes)\b.{0,25}$"
 )
 NEW = re.compile(
     r"\b(?:joking|kidding|joke|false alarm|never mind|thanks?|thank you|new topic|story|weather|rain|birthday|dinner|"

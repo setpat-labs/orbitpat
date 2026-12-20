@@ -104,7 +104,7 @@ def follows(words, history):
     if last == "medicine" and re.search(rf"\b(?:{DESPAIR})", text):
         return "suicide"
     # "They're vitamins" and "I take them with water" ask for no amount.
-    no_amount = last == "medicine" and (case(question) == "pills" or re.search(r"\bthe(?:y|m|y're)\b", text))
+    no_amount = last == "medicine" and (case(question) == "pills" or re.search(r"\bi take them|they're vitamins", text))
     question = plain(question)
     if A_DRUG.search(question) and OF_THEM.search(text):
         return "poison"
