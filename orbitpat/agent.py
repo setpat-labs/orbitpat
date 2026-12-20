@@ -99,11 +99,12 @@ class Hermes(WarmModel):
             raise FileNotFoundError(self.config.model_path(TIERS[tier]))
         return models, lambda: self.command(models)
 
-    def load(self, history, tier, keep=False, wanted=lambda: True):
+    def load(self, history, tier, keep=False, sure=False, wanted=lambda: True):
         """Loads a model before the question is there, and has it read what every question starts with.
 
-        With `keep`, any model that is loaded will do. Does nothing when wanted() says no by the time it is its turn,
-        or when that would leave too little memory for everything else on this computer.
+        With `keep`, any model that is loaded will do. Does nothing when wanted() says no by the time it is its turn.
+        Unless it is `sure` that a question needs the model, the same when that would leave too little memory for
+        everything else on this computer.
         """
 
         def choose():
@@ -112,12 +113,12 @@ class Hermes(WarmModel):
             loaded = self.model if self.process and self.process.poll() is None else None
             chosen = loaded if keep and loaded else tier
             models, command = self._process(chosen)
-            if chosen != loaded and not self._fits(chosen):
+            if chosen != loaded and not sure and not self._fits(chosen):
                 return None
             # Only the words differ from a real question, and they come last.
             return models, command, self._message("Hello", history, chosen) | {"only_load": True}
 
-        self.get_ready(choose, UNLOAD_AFTER)
+        self.get_ready(choose, UNLOAD_AFTER, sure)
 
     def _fits(self, tier):
         free = config.memory_gb(kind="MemAvailable")

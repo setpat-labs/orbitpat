@@ -180,6 +180,38 @@ class SessionTest(Fixture):
         self.assertEqual(self.hermes.model, "deep")
         self.assertEqual([model for model, did in self.seen() if did == "starts"], ["everyday.gguf", "deep.gguf"])
 
+    def test_a_load_for_a_known_question_does_not_wait_for_a_likely_one(self):
+        self.memory.return_value = 0.5  # The question is there, so it needs no spare memory.
+        with mock.patch.object(self.hermes, "_fits", return_value=True):
+            self.loading_takes(60)
+            likely = self.load([], "balanced")
+            self.wait("starts")
+        self.loading_takes(0)
+        began = time.monotonic()
+        self.hermes.load([], "deep", sure=True)
+        self.assertLess(time.monotonic() - began, 20)
+        likely.join(20)
+        self.assertEqual((self.hermes.model, self.hermes.loading), ("deep", False))
+
+    def test_a_hard_question_while_everyday_loads_twice_loads_deep_once(self):
+        """As in the window: it opens, the microphone opens, and then the question is known before it is asked."""
+        for pause in (0, 0.5):
+            self.hermes.stop()
+            self.log.write_text("")
+            self.loading_takes(60)
+            loads = [self.load([], "balanced", keep=True)]
+            self.wait("starts")
+            loads.append(self.load([], "balanced", keep=True))
+            self.loading_takes(0)
+            began = time.monotonic()
+            loads.append(self.load([], "deep", sure=True))
+            time.sleep(pause)  # The notes are searched.
+            self.assertEqual(self.hermes.reply("Hi", [], "deep"), "An answer.")
+            self.assertLess(time.monotonic() - began, 20)
+            for load in loads:
+                load.join(20)
+            self.assertEqual([model for model, did in self.seen() if did == "starts"], ["everyday.gguf", "deep.gguf"])
+
     def test_only_the_wanted_model_counts_as_ready(self):
         """Everyday can say that it is ready in the moment in which Deep is asked for."""
         says = ["ready", "balanced"], ["ready", "balanced"], ["ready", "deep"], ["answer", "An answer."]

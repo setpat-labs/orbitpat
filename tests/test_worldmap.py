@@ -308,6 +308,19 @@ class MapWindowTest(unittest.TestCase):
                     self.assertIsNone(app.picture)
         self.assertIn("Westport is about", [self.ask("Where is Westport?"), self.ask("How far is it from Oversea?")][1])
 
+    def test_no_model_loads_for_a_map_that_code_answers(self):
+        app, loads = self.app, []
+        app.get_ready = lambda needed=None: needed and loads.append(needed)
+        for words in ("How far is Westport from Barcelona?", "Show me Westport on the map."):
+            app.heard(words)
+            app.ask()
+            self.wait_for(lambda: app.state == "done", "the answer")
+        self.assertEqual((loads, self.asked), ([], []))
+        app.heard("Where is Westport?")
+        app.ask()
+        self.wait_for(lambda: app.state == "done", "the answer")
+        self.assertEqual((len(loads), len(self.asked)), (2, 1), "a model answers this")
+
     def test_an_emergency_stands_alone(self):
         app = self.app
         app.hermes_reply = lambda words, recent, *_: safety.answer(words, recent) or "It is there."

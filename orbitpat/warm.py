@@ -116,14 +116,15 @@ class WarmModel:
         with self._go_first(end=True):
             self.stop()
 
-    def get_ready(self, choose, unload_after):
+    def get_ready(self, choose, unload_after, sure=False):
         """Has the process load a model, until it says that this is "ready" or a question comes.
 
         choose() gives the key, the command and the message for request(), or None to load nothing. It is called at
         the last moment: this may have waited, and what was right before may be wrong by now.
-        A model that then answers nothing leaves memory after `unload_after` seconds.
+        A model that then answers nothing leaves memory after `unload_after` seconds. When it is `sure` that a
+        question needs it, whatever else is loading ends, as for the question itself.
         """
-        with self.lock:
+        with self._go_first() if sure else self.lock:
             chosen = None if self.waiting else choose()
             if not chosen:
                 return
