@@ -2,7 +2,7 @@
 
 import datetime
 
-from . import processes, safety, sandbox
+from . import processes, reckon, safety, sandbox
 from .router import TIERS
 from .sentences import CLAIM, STATEMENT, honest
 from .speech import WORKERS
@@ -43,9 +43,11 @@ class Hermes(WarmModel):
         return processes.low_priority(cmd + worker)
 
     def reply(self, words, history, tier, on_part=None):
-        fixed = safety.answer(words, history)
-        if fixed:
-            return fixed
+        known = safety.answer(words, history) or reckon.answer(words)
+        if known:
+            if on_part:
+                on_part(known)
+            return known
         # The sandbox does not know the time zone.
         today = datetime.date.today()
         message = {"words": words, "history": history, "today": f"{today:%A}, {today.day} {today:%B %Y}"}

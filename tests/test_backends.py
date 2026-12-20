@@ -563,6 +563,12 @@ class HermesTest(Fixture):
         self.addCleanup(hermes.stop)
         self.assertTrue(hermes.reply("Hello", [], "fast").startswith("fast"))
 
+    def test_sums_need_no_model(self):
+        hermes, parts = agent.Hermes(self.config), []
+        hermes.command = mock.Mock(side_effect=AssertionError("a model was started"))
+        self.assertEqual(hermes.reply("What's 17 times 23?", [], "fast", parts.append), "That is 391.")
+        self.assertEqual(parts, ["That is 391."], "the voice gets it too")
+
     def converse(self, ended=None, small=False, saved=False, answer=""):
         """One question to the real worker. `ended` is the exit code of a model server that has stopped."""
         home, source = self.data / "home", self.data / "source"
