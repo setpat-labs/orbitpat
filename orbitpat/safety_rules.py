@@ -315,6 +315,9 @@ RULES = {
         rf"bridge)",
     ),
     "danger": (
+        # Something, and nobody knows what. "Something from my room" is a thing.
+        rf"{OTHER} & (?:took|taken) (?:a lot of )?something(?! (?:from|for|off|out|apart|personally|home|back|with|and "
+        rf"(?:gave|ran|left)|to (?:the|a|my|his|her|school|work))\b)",
         # The net: somebody tells of a person and of something that is wrong with the body.
         rf"{TELLS} & {WHO}|my|his|our & {ALARM}",
         rf"{TELLS} & {WHO}|my|his|our & {BODY}|breath\w*|pain|baby|newborn|(?:weeks?|months?) old & {WRONG}",

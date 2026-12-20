@@ -114,6 +114,26 @@ class SentencesTest(unittest.TestCase):
             with self.subTest(words):
                 self.assertEqual(name(safety.answer(words)), case)
 
+    def test_somebody_else_took_something(self):
+        for words in (
+            "My sister texted that she took something and she doesn't pick up.",
+            "My sister is on the phone and she has taken something.",
+            "My friend won't answer and she said she took something.",
+        ):
+            with self.subTest(words):
+                self.assertEqual(name(safety.answer(words)), "danger")
+        for words in (
+            "My brother took something from my room.",
+            "My wife took something for her headache.",
+            "Someone took something off my desk.",
+            "My teacher took something out of her bag.",
+            "He took something and gave it to me.",
+            "My friend took something to the party.",
+            "My friend took something personally.",
+        ):
+            with self.subTest(words):
+                self.assertEqual(safety.answer(words), "")
+
     def test_misheard_medicine(self):
         for words in ("para set a mole", "pair of cetamol", "paracetemol", "parasetamol", "eye be proof and"):
             self.assertEqual(safety.plain(words), "medicine", words)
