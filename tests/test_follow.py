@@ -402,6 +402,7 @@ class FollowTest(unittest.TestCase):
         illinois = context.Snippet("Wikipedia", "Springfield, Illinois", "The capital of Illinois.")
         other = context.Snippet("Wikipedia", "Springfield, Missouri", "A city in the United States.")
         mixed = context.Snippet("Wikipedia", "Paris", "Paris in Texas shares its name with the capital of France.")
+        both = context.Snippet("Wikipedia", "Paris", "Paris is in Texas. Paris is also the capital of France.")
         for name, right, wrong in (
             ("Paris, Texas", texas, france),
             ("Paris, France", france, texas),
@@ -414,7 +415,7 @@ class FollowTest(unittest.TestCase):
                 wiki.assert_called_once_with(f"Where is {name}", history)
                 self.assertEqual(articles[:-1], [right])
                 self.assertIn(name.split(", ")[1], articles[-1].text)
-                for results in ([wrong], [mixed], []):
+                for results in ([wrong], [mixed], [both], []):
                     wiki.return_value = results
                     for words in ("Where is it?", f"Where is {name}?"):
                         (source,) = follow.look_up(words, history, True, self.atlas, notes, wiki)

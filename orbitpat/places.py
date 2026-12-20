@@ -432,13 +432,14 @@ class Atlas:
         title = fold(article.title)
         if title != fold(place.name):
             return any(title == fold(f"{place.name}, {q}") for q in qualifiers)
-        # A capital's article often has just the town name as its title. A
-        # sentence mentioning both namesakes does not tell us which it covers.
+        # A capital's article often has just the town name as its title. Require
+        # the location up front, and check the whole excerpt for other namesakes.
         lead = f" {fold(article.text.partition('. ')[0])} "
         if not any(f" {fold(q)} " in lead for q in qualifiers):
             return False
+        excerpt = f" {fold(article.text)} "
         return not any(
-            f" {fold(q)} " in lead for other in self._others(place, ()) for q in self._qualifiers(other) or ()
+            f" {fold(q)} " in excerpt for other in self._others(place, ()) for q in self._qualifiers(other) or ()
         )
 
     def find(self, words):
