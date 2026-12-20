@@ -1,9 +1,11 @@
 """Loading models ahead and exchanging them: the real session.py, with stand-ins for Hermes and llama.cpp."""
 
 import json
+import os
 import sys
 import threading
 import time
+from pathlib import Path
 from unittest import mock
 
 from orbitpat import agent, processes, speech
@@ -109,6 +111,48 @@ class SessionTest(Fixture):
         self.assertLess(time.monotonic() - began, 20)
         loading.join()
         self.assertEqual([model for model, did in self.seen() if did == "starts"], ["everyday.gguf", "deep.gguf"])
+
+    def test_a_model_that_is_surely_needed_does_not_wait_for_a_likely_one(self):
+        self.loading_takes(60)
+        loading = threading.Thread(target=self.hermes.load, args=[[], "balanced"])
+        loading.start()
+        self.wait("starts")
+        self.loading_takes(0)
+        with mock.patch.object(agent.config, "memory_gb", return_value=0.5):
+            self.hermes.load([], "deep", sure=True)  # The question is known, so it needs no spare memory.
+        loading.join()
+        self.assertEqual((self.hermes.model, self.hermes.loading), ("deep", False))
+
+    def test_the_deep_model_is_read_ahead_once_and_only_into_free_memory(self):
+        started, start = [], processes.start
+        watch = mock.patch.object(processes, "start", lambda cmd, **more: started.append(cmd) or start(cmd, **more))
+        with watch, mock.patch.object(agent.config, "memory_gb", return_value=2.9) as free:
+            self.hermes.read_ahead()
+            self.assertEqual(started, [])
+            free.return_value = 3.1
+            self.hermes.read_ahead()
+            self.hermes.read_ahead()
+        (cmd,) = started
+        self.assertEqual(cmd[-5:], ["nice", "-n", "19", "cat", str(self.data / "models/deep.gguf")])
+        self.assertFalse(processes.children)
+
+    def test_reading_ahead_gives_way_to_the_deep_model_itself(self):
+        path = self.data / "models/deep.gguf"
+        path.unlink()
+        os.mkfifo(path)  # Reading it never ends.
+        with (
+            mock.patch.object(agent.config, "memory_gb", return_value=9),
+            mock.patch.object(Path, "is_file", Path.exists),
+        ):
+            reading = threading.Thread(target=self.hermes.read_ahead)
+            reading.start()
+            deadline = time.monotonic() + 20
+            while not self.hermes.reader and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(self.hermes.reply("Hi", [], "deep"), "An answer.")
+            reading.join(20)
+        self.assertFalse(reading.is_alive())
+        self.assertFalse(self.hermes.read, "it may be tried again")
 
     def test_a_question_for_the_same_model_goes_on_with_it(self):
         self.loading_takes(1)

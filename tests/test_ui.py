@@ -1729,18 +1729,24 @@ class WindowTest(unittest.TestCase):
         app.ask()
         self.assertIn("Let me think…", self.seen())
         app.hermes.loading = True
-        self.assertIn("My first answer can take about 20 seconds.", self.seen())
+        self.assertIn("One moment. I’m still loading my model.", self.seen())
         app.woken = True
-        self.assertIn("I have to load a model again. That can take about 20 seconds.", self.seen())
+        self.assertIn("One moment. I’m loading my model again.", self.seen())
+        app.turn_tier = "deep"
+        self.assertIn("One moment. This one needs my bigger model.", self.seen())
         app.hermes.loading = False
-        self.assertNotIn("seconds", self.seen())
+        self.assertNotIn("One moment.", self.seen())
         gate.set()
         self.wait_for(lambda: app.state == "done", "the answer")
 
     def loads(self):
         """What is loaded before anybody asks, from here on: a list that grows."""
         loads, spoken = [], []
-        patch = mock.patch.object(agent.Hermes, "load", lambda hermes, *what, keep: loads.append((*what, keep)))
+
+        def load(hermes, history, tier, keep=False, sure=False):
+            loads.append((history, tier, "surely" if sure else keep))
+
+        patch = mock.patch.object(agent.Hermes, "load", load)
         patch.start()
         self.addCleanup(patch.stop)
         voice = mock.patch.object(speech.Speech, "voice", lambda engine, text, name: spoken.append((text, name)))
@@ -1788,6 +1794,53 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(loads, [])
         app.check_heard("What is the capital of China?")
         self.wait_for(lambda: loads, "the model, when the recogniser has done its work")
+
+    def test_the_model_of_a_hard_question_loads_while_its_words_are_confirmed(self):
+        loads, _ = self.loads()
+        app = self.app
+        (self.data / "models").mkdir()
+        (self.data / "models/deep.gguf").touch()
+        app.heard("Explain step by step how a lock on a canal works.")
+        self.wait_for(lambda: loads, "the model")
+        self.assertEqual((app.state, loads), ("review", [([], "deep", "surely")]))
+        app.clear()
+        loads.clear()
+        app.heard("Remember that my locker is number 42.")
+        self.run_for(0.05)
+        self.assertEqual(loads, [], "a note needs no model")
+
+    def test_a_long_wait_is_explained_aloud_and_the_answer_follows(self):
+        app, gate, said = self.app, threading.Event(), []
+        self.addCleanup(gate.set)
+        self.converse("Explain step by step how a lock on a canal works.")
+        voice = app.speech_engine.voice
+        app.speech_engine.voice = lambda text, name: (text and said.append(text)) or voice(text, name)
+        app.hermes_reply = lambda words, history, tier, on_part: gate.wait(20) and "Gates and water."
+        app._has_model = lambda tier: True
+        app.hermes.loading = True
+        with mock.patch.object(ui.talk, "EXPLAIN_MS", 50):
+            self.press()
+            self.wait_for(lambda: self.sounds(), "the explanation")
+        self.assertEqual((app.state, said), ("thinking", ["One moment. This one needs my bigger model."]))
+        self.assertIn(said[0], self.seen(), "the same words as on screen")
+        app.hermes.loading = False
+        gate.set()
+        self.wait_for(lambda: app.turns[-1].answer and app.state == "recording", "the next turn")
+        self.assertEqual(said[1:], ["Gates and water."])
+        self.assertEqual(len(self.sounds()), 1, "one player, so they never overlap")
+        self.assertEqual(app.turns[-1].answer, "Gates and water.")
+
+    def test_a_quick_answer_needs_no_explanation(self):
+        app, said = self.app, []
+        self.converse("What is Mars?")
+        voice = app.speech_engine.voice
+        app.speech_engine.voice = lambda text, name: (text and said.append(text)) or voice(text, name)
+        app.hermes.loading = True
+        with mock.patch.object(ui.talk, "EXPLAIN_MS", 50):
+            self.press()
+            self.wait_for(lambda: app.turns and app.state == "recording", "the next turn")
+            self.run_for(0.1)
+        self.assertEqual(said, ["Synthetic turn 1"])
 
     def test_an_answer_that_is_broken_off_loads_the_model_again(self):
         app, gate = self.app, threading.Event()

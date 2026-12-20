@@ -85,6 +85,7 @@ class WarmModel:
         If nobody has asked anything yet, it leaves memory again when no question comes within `unload_after` seconds.
         """
         with self.lock:
+            self.asking.clear()
             process = self._start(key, command, message)
             try:
                 self._send(process, (json.dumps(message) + "\n").encode(), time.monotonic() + 10)

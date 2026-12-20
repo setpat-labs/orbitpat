@@ -198,6 +198,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             pass  # It was interrupted, or the model failed. The next quiet moment tries again.
         elif key == "clip":
             self.play_clip(data)
+        elif key == "explained":
+            self.play_explanation(data)
         elif key == "voiced":
             self.voiced()
         elif key == "played":
@@ -224,6 +226,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.check_heard(words)
         else:
             self.words = words
+            if self.mode == "hermes" and not self.wish():
+                self.get_ready(self.pick(words)[0])  # While the words are read and confirmed.
             self.show("review", "You asked", words)
 
     def animate(self):

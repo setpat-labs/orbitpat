@@ -15,6 +15,9 @@ from ..transcript import Turn
 from ..wiki.rules import for_model
 from .common import MIC_SECONDS, credits
 
+# After so long without a word, Orbit says aloud that it is loading a model. A quick answer needs no excuse.
+EXPLAIN_MS = 1200
+
 
 class Talk:
     def action(self):
@@ -163,18 +166,25 @@ class Talk:
                 self.once_sources, words, lambda q, part: self.ask_model(slot, f"{q} {style}", temperature, part)
             )
             return
+        tier, self.route_reason = self.pick(words)
+        self.turn_tier = tier
+        turn.speaker += "  •  " + self.tier_names(tier)[0]
+        recent = self.transcript.messages(words)
+        processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
+        self.show("thinking", "", words)
+        self.get_ready(tier)  # It loads while the sources are searched.
+        self.timers["wait"] = self.root.after(EXPLAIN_MS, self.explain_wait, self.turn)
+        self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part))
+
+    def pick(self, words):
+        """(model, reason) for a question to Hermes."""
         tier, reason = pick_tier(words, self.history, self.last_tier, self.policy)
         if self.policy == "auto" and not self._has_model(tier) and self._has_model("balanced"):
             tier, reason = "balanced", "Selected model unavailable"
         if self.policy == "auto" and tier == "fast" and self.config.gpu and self._has_model("balanced"):
             # There it answers in under two seconds, is right far more often, and needs no reload.
             tier, reason = "balanced", "Fast enough on the graphics chip"
-        self.turn_tier, self.route_reason = tier, reason
-        turn.speaker += "  •  " + self.tier_names(tier)[0]
-        recent = self.transcript.messages(words)
-        processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
-        self.show("thinking", "", words)
-        self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part))
+        return tier, reason
 
     def look_up(self, sources, words, ask):
         """Asks with whatever the sources found. The chat history keeps only the words themselves."""
@@ -188,10 +198,11 @@ class Talk:
 
         self.work("answer", answer)
 
-    def get_ready(self):
+    def get_ready(self, tier=None):
         """Loads the model that the next question most likely needs, and the voice, while nobody waits for them.
 
-        Returns at once. A question that comes meanwhile goes first, see WarmModel.get_ready().
+        `tier` is the one it does need, when the question is known already. Returns at once. A question that comes
+        meanwhile goes first, see WarmModel.get_ready().
         """
         if self.mode != "hermes":
             return
@@ -201,9 +212,12 @@ class Talk:
         def load():
             try:
                 # Auto goes on with the model that is loaded: the next question may well be for it.
-                self.hermes.load(history, "balanced" if auto else self.policy, keep=auto)
+                likely = "balanced" if auto else self.policy
+                self.hermes.load(history, tier or likely, keep=auto and not tier, sure=bool(tier))
                 if voice:
                     voice("", name)
+                if auto:
+                    self.hermes.read_ahead()
             except Exception as error:  # The question itself will report what is wrong.
                 processes.note(f"not loaded ahead: {type(error).__name__}: {error}")
 

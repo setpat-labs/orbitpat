@@ -62,19 +62,42 @@ class Reply:
             return  # A sentence without words, such as a lone symbol, or the voice has failed since.
         self.clips.append(wav)
         now = time.monotonic()
-        if self.player is None:
-            if len(self.clips) == 1:
-                self.was_muted = self.muted()
-            if self.was_muted:
-                return  # The answer is still written to its end, shown and remembered.
-            self.player = audio.Player()
-            self.work("played", self.player.run)
-            self.levels, self.voice_start = [], now
-            self.show("playing", self.speaker_name(), self.response)
+        if len(self.clips) == 1:
+            self.was_muted = self.muted()
+            if not self.was_muted:
+                self.start_player()
+                self.levels, self.voice_start = [], now
+                self.show("playing", self.speaker_name(), self.response)
+        if self.was_muted:
+            return  # The answer is still written to its end, shown and remembered.
         # The animation is silent for as long as this clip came too late.
         self.levels += [0] * (int((now - self.voice_start) * audio.FRAMES) - len(self.levels))
         self.levels += audio.envelope(wav)
         self.player.add(wav)
+
+    def start_player(self):
+        if self.player is None:  # It may have explained the wait already.
+            self.player = audio.Player()
+            self.work("played", self.player.run)
+
+    def explain_wait(self, turn):
+        """Says why it takes so long, while a model is loaded for this question. It is no part of the answer."""
+        if turn != self.turn or self.draft or self.response or not (self.sentences and self.loading()):
+            return
+        name, voice, words = self.voice_name, self.speech_engine.voice, self.patience()
+
+        def explain():
+            try:
+                return voice(words, name)
+            except (RuntimeError, OSError):
+                return b""  # The answer itself will tell that the voice does not work.
+
+        self.work("explained", explain)
+
+    def play_explanation(self, wav):
+        if wav and self.sentences and not self.clips and not self.muted():
+            self.start_player()
+            self.player.add(wav)
 
     def spoken_part(self):
         """How much of the answer has been said by now, from 0 to 1."""
