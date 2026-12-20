@@ -2570,6 +2570,43 @@ signal.pause()
         app.reset_chat()
         self.assertNotIn(".orbitpat-copy", self.seen())
 
+    def test_an_incomplete_lookup_keeps_undo_without_dispatching_a_deletion(self):
+        app, notes = self.app, self.notes_worker()
+        notes.learn(["My cat is named Moss"])
+        path = notes.vault / "Orbitpat" / "About me.md"
+        original, exchange = path.read_bytes(), notes._exchange
+        for auto in (False, True):
+            for complete in (False, True):
+                with self.subTest(auto=auto, complete=complete):
+                    app.reset_chat()
+                    path.write_bytes(original)
+                    notes.learn(["I like coffee"])
+                    before = path.read_bytes()
+                    lines = notes.learn(["I like plums"])
+                    app.added.extend(lines)
+                    saved = path.read_bytes()
+                    stop = app.stop_learning = threading.Event()
+                    packets = []
+
+                    def reply(process, packet, seconds, complete=complete, packets=packets):
+                        packets.append(packet)
+                        result = exchange(process, packet, seconds)
+                        return b"{}\n" if not complete and b'"lines"' in packet else result
+
+                    with mock.patch.object(notes, "_exchange", reply):
+                        answer = self.forget_during_learning(
+                            "Forget that I like coffee.", auto, lambda s=stop, new=lines: app.learned(s, [], new)
+                        )
+                    self.assertIn("forgot" if complete else "couldn’t read", answer)
+                    self.assertEqual(sum(b'"drop"' in packet for packet in packets), int(complete))
+                    self.assertEqual(path.read_bytes(), original + saved[len(before) :] if complete else saved)
+                    self.assertTrue(app.undo_button.visible)
+                    self.assertIn("plums", self.seen())
+                    self.assertFalse(app.just_offered)
+                    app.undo_button.action()
+                    self.wait_for(lambda: app.undoing is None, "Undo of plums")
+                    self.assertEqual(path.read_bytes(), original if complete else before)
+
     def test_failed_forget_lookup_keeps_the_saved_offer_and_undo(self):
         app, notes = self.app, self.notes_worker()
         notes.learn(["I like coffee"])
@@ -3156,6 +3193,53 @@ signal.pause()
                 self.assertEqual(path.read_text().count("locker is 42."), 2)
                 self.ask("Forget that.")
                 self.assertEqual(path.read_text().count("locker is 42."), 1)
+
+    def test_an_incomplete_save_receipt_never_redirects_forget_to_a_shown_fact(self):
+        app, notes = self.app, self.notes_worker()
+        notes.learn(["My cat is named Moss"])
+        path = notes.vault / "Orbitpat" / "About me.md"
+        initial, exchange = path.read_bytes(), notes._exchange
+
+        def say(words):
+            if app.push_to_talk:
+                self.review(words)
+                app.ask()
+                self.wait_for(lambda: app.state in ("error", "done"), "the note reply")
+            else:
+                self.converse(words, "Okay, stop.")
+                self.press()
+                self.wait_for(lambda: app.turns and not app.auto and not app.note_jobs, "the end of the command")
+
+        for auto in (False, True):
+            for complete in (True, False):
+                with self.subTest(auto=auto, complete=complete):
+                    app.reset_chat()
+                    app.push_to_talk, app.speech = not auto, False
+                    path.write_bytes(initial)
+                    lines = notes.learn(["I like plums"])
+                    original = path.read_bytes()
+                    app.added.extend(lines)
+
+                    def reply(process, packet, seconds, complete=complete):
+                        result = exchange(process, packet, seconds)
+                        return b"{}\n" if not complete and b'"save"' in packet else result
+
+                    with (
+                        mock.patch.object(notes, "_exchange", reply),
+                        mock.patch.object(notes, "unlearn", wraps=notes.unlearn) as drop,
+                    ):
+                        say("Remember that my locker is 42.")
+                        shown = self.seen()
+                        daily = next(p for p in path.parent.glob("*.md") if p != path)
+                        saved = daily.read_bytes()
+                        self.assertIn(b"locker is 42", saved)
+                        app.learned(None, [], lines)
+                        self.assertIn("I like plums", self.seen())
+                        say("Forget that.")
+                        drop.assert_not_called()
+                    self.assertIn("I saved that" if complete else "couldn’t confirm the save", shown)
+                    self.assertIn("Which should I forget" if complete else "couldn’t confirm", app.turns[-1].answer)
+                    self.assertEqual((path.read_bytes(), daily.read_bytes()), (original, saved))
 
     def test_a_lost_write_reply_never_invites_an_immediate_retry(self):
         app, notes = self.app, self.notes_worker()

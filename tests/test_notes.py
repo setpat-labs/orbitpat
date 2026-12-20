@@ -11,7 +11,7 @@ from unittest import mock
 
 from orbitpat import context, processes
 from orbitpat.config import Config
-from orbitpat.notes import FOLDER, Notes, note_in, worker
+from orbitpat.notes import FOLDER, Notes, Unconfirmed, note_in, worker
 
 from .test_sandbox import bubblewrap_works
 
@@ -489,6 +489,47 @@ class NotesTest(VaultFixture):
                 self.notes.learn(["I like tea"])
             send.assert_not_called()
         self.assertFalse(self.notes.learned)
+
+    def test_only_a_complete_receipt_can_replace_the_last_confirmed_save(self):
+        notes, previous = self.notes, []
+        revision = [1, 2, 3, 4, 5]
+        day = "2026-12-17"
+        with (
+            mock.patch.object(notes, "_start"),
+            mock.patch.object(notes, "_exchange") as exchange,
+            mock.patch("orbitpat.notes.time.strftime", return_value=f"{day} 14:32"),
+        ):
+            exchange.return_value = json.dumps({"saved": day, "revision": revision})
+            self.assertEqual(notes.save("first", receipt=previous), day)
+            for reply in (
+                {"saved": day},
+                {"revision": revision},
+                {"saved": "another day", "revision": revision},
+                {"saved": day, "revision": None},
+                {"saved": day, "revision": [1]},
+                {"saved": day, "revision": ["a"] * 5},
+            ):
+                with self.subTest(reply=reply):
+                    receipt = []
+                    exchange.return_value = json.dumps(reply)
+                    with self.assertRaises(Unconfirmed):
+                        notes.save("second", receipt=receipt)
+                    with self.assertRaises(Unconfirmed):
+                        notes.saved_for(receipt)
+                    self.assertFalse(receipt)
+                    self.assertEqual(notes.saved_for(previous), f"{day} 14:32 first")
+                    self.assertEqual(notes.saved_revision, revision)
+
+    def test_empty_lines_are_distinct_from_an_invalid_lookup(self):
+        self.write(f"{FOLDER}/About me.md", "")
+        with mock.patch.object(self.notes, "_start"), mock.patch.object(self.notes, "_exchange") as exchange:
+            for reply in ({}, {"lines": None}, {"lines": "tea"}, {"lines": [None]}):
+                with self.subTest(reply=reply):
+                    exchange.return_value = json.dumps(reply)
+                    with self.assertRaises(Unconfirmed):
+                        self.notes.facts()
+            exchange.return_value = b'{"lines": []}\n'
+            self.assertEqual(self.notes.facts(), [])
 
     def test_in_the_sandbox(self):
         if not bubblewrap_works():

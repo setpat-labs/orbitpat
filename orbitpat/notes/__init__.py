@@ -126,8 +126,24 @@ class Notes:
                     raise RemovalRefused(answer["error"])
                 raise Unconfirmed(answer["error"])
             raise RuntimeError(answer["error"])
-        if "drop" in message and not isinstance(answer.get("lines"), list):
-            raise Unconfirmed("missing removal acknowledgement")
+        # Validate before publishing a receipt or changing ownership. An
+        # incomplete reply to a read cannot have dispatched a deletion.
+        if "save" in message:
+            revision = answer.get("revision")
+            if (
+                answer.get("saved") != message["day"]
+                or not isinstance(revision, list)
+                or len(revision) != 5  # device, inode, size, mtime and ctime in worker.revision
+                or not all(type(part) is int for part in revision)
+            ):
+                raise Unconfirmed("incomplete save receipt")
+            return answer
+        if "lines" in message or "add" in message or "drop" in message:
+            lines = answer.get("lines")
+            if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+                raise Unconfirmed("invalid note entries")
+        if "lines" in message:
+            return answer  # Only writes can change the revision associated with Undo.
         if (revisions := answer.get("revisions")) and message.get("from", facts.NOTE) == facts.NOTE:
             before, after = revisions
             if before != self.revision:
