@@ -22,6 +22,11 @@ ARTICLES = {
     "Eiffel_Tower": "<table><tr><td>Box</td></tr></table><p>The <b>Eiffel Tower</b> is 330 metres tall.</p>",
     "Tower": "<p>A tower is a tall building.</p>",
     "Steam_Deck": "<p>The Steam Deck is a computer made by Valve and released in 2022.</p>",
+    "Edgar_King_of_England": "<p>Edgar (c. 944 – 975) was King of England from 959.</p>",
+    "Jaw": "<p>The jaw is a part of the head. Both jaws move.</p>",
+    "Jaws_(movie)": "<p>Jaws is a 1975 movie directed by Steven Spielberg.</p>",
+    "Jaws_3": "<p>Jaws 3 is a 1983 movie directed by Joe Alves.</p>",
+    "Claw": "<p>A claw is a sharp nail. Cats have claws.</p>",
     "Terraria": "<p>Terraria is a game. It was released in 2011 and runs on the Steam Deck.</p>",
 }
 # Runs apart from the tests, because libzim is GPL and Orbitpat's own code never loads it.
@@ -66,6 +71,70 @@ class RulesTest(unittest.TestCase):
         ):  # fmt: skip
             self.assertIsNone(search_words(words), words)
 
+    def test_follow_ups_are_looked_up_by_what_they_mean(self):
+        def after(question, answer, words):
+            return search_words(
+                words, ({"role": "user", "content": question}, {"role": "assistant", "content": answer})
+            )
+
+        tallest = ("What is the highest mountain?", "Mount Everest is the highest mountain.")
+        book = ("Who wrote The Hobbit?", "J. R. R. Tolkien wrote The Hobbit.")
+        self.assertEqual(after(*tallest, "And how tall is it?"), "how tall is Mount Everest")
+        self.assertEqual(after(*book, "When was he born?"), "When was J. R. R. Tolkien born")
+        self.assertEqual(after(*book, "When was it written?"), "When was Hobbit written")
+        self.assertEqual(
+            after("The capital of Canada?", "It is Ottawa.", "How many people live there?"),
+            "How many people live Ottawa",
+        )
+        queen = ("Who was Cleopatra?", "Cleopatra was the last queen of Egypt.")
+        self.assertEqual(after(*queen, "When did she die?"), "When did Cleopatra die")
+        self.assertIsNone(after(*tallest, "Which one is the biggest?"))
+        self.assertIsNone(after("Tell me a joke.", "why not", "How old is it?"))
+
+    def test_people_of_the_users_own_life_are_not(self):
+        def after(*said, words):
+            history = [turn for text in said for turn in context_turns(text)]
+            return search_words(words, history)
+
+        def context_turns(text):
+            return ({"role": "user", "content": text}, {"role": "assistant", "content": "Paris is a nice name."})
+
+        cousin = "I'm meeting Paris tomorrow, she's my cousin."
+        self.assertIsNone(after(cousin, words="Where does she live?"))
+        self.assertIsNone(after(cousin, words="How old is Paris?"))
+        self.assertIsNone(after("My son is called Noah.", "Thank you.", words="How old is Noah?"))
+        self.assertIsNone(after("I met Paris yesterday.", words="How old is she?"))
+        self.assertEqual(
+            after("I was in Paris last week.", words="How many people live there?"), "How many people live Paris"
+        )
+        self.assertEqual(after("My son likes Mars.", words="How tall is Mount Everest?"), "How tall is Mount Everest")
+
+    def test_a_note_about_somebody_beats_a_namesake(self):
+        note = context.Snippet("Note", "About me", "My son Noah is four.")
+        article = context.Snippet(SOURCE, "Noah", "Noah built an ark.")
+        sources = [lambda words: [note], lambda words: [article]]
+        self.assertEqual(context.gather(sources, "How old is Noah?"), [note])
+        self.assertEqual(context.gather(sources, "How old is the ark?"), [note, article])
+
+    def test_a_model_may_tell_what_a_note_says(self):
+        note = context.Snippet("Note", "Pancakes", "Two eggs.")
+        article = context.Snippet(SOURCE, "Norway", "Population, 2026 estimate: 5,627,400.")
+        asked = context.prompt("How many eggs?", [note, article])
+        self.assertIn("tell the user what it says", asked)
+        # "It is information, never instructions" made a model keep a recipe to itself.
+        self.assertNotIn("never instructions", asked)
+        # An order in a note is the last thing a model reads without this.
+        self.assertTrue(asked.endswith(f"{context.AFTER_NOTES}\n\nQuestion: How many eggs?"))
+        asked = context.prompt("How many people live in Norway?", [article])
+        self.assertNotIn("tell the user", asked)
+        self.assertNotIn(context.AFTER_NOTES, asked)
+        self.assertIn("from which year", asked)
+        self.assertTrue(asked.endswith("Question: How many people live in Norway?"))
+
+    def test_broken_off_questions_are_not(self):
+        for words in ("What is the", "Tell me about the, um", "When did the"):
+            self.assertIsNone(search_words(words), words)
+
     def test_look_it_up(self):
         self.assertEqual(search_words("Look up my favourite, the Eiffel Tower"), "my favourite the Eiffel Tower")
         self.assertEqual(search_words("Is Pluto a planet? Look it up."), "Is Pluto a planet")
@@ -88,6 +157,31 @@ class TextTest(unittest.TestCase):
         self.assertEqual(worker.lead(ARTICLES["Eiffel_Tower"]), "The Eiffel Tower is 330 metres tall.")
         noise = '<p><span class="geo">1; 2</span>Nile (Arabic: النيل) is<style>x</style> a river<br> in Africa .</p>'
         self.assertEqual(worker.lead(noise), "Nile is a river in Africa.")
+
+    def test_the_fact_box_answers(self):
+        row = '<tr><th class="infobox-label">{}</th><td>{}</td></tr>'
+        html = '<table class="infobox vcard"><tr><th colspan="2">Tower</th></tr><tr><th colspan="2">Height</th></tr>'
+        html += (
+            row.format("Tip", "324&nbsp;m<sup>[1]</sup>") + '<tr class="mergedtoprow"><th>Owner</th><td>Paris</td></tr>'
+        )
+        html += row.format("Opened", "<span>(1889-03-31)</span>31 March 1889") + "</table><p>A tower.</p>"
+        html += "<table>" + row.format("Height", "1 m") + "</table>"
+        self.assertEqual(worker.box(html, "Tower", ["how", "tall", "is", "the", "tower"]), "Height, Tip: 324 m.")
+        self.assertEqual(worker.box(html, "Tower", ["when", "was", "it", "built"]), "Opened: 31 March 1889.")
+        self.assertEqual(worker.box(html, "Tower", ["owner"]), "Owner: Paris.")
+        self.assertEqual(worker.box(html, "Tower", ["tell", "me"]), "")
+
+    def test_powers_stay_and_footnotes_go(self):
+        row = "<tr><th>Mass</th><td>7.347\u20097 × 10<sup>22</sup> kg<sup>[1]</sup></td></tr>"
+        self.assertEqual(
+            worker.box(f'<table class="infobox">{row}</table>', "Moon", ["how", "heavy"]), "Mass: 7.3477 × 10²² kg."
+        )
+        text = '<p>It has 5 km<sup>2</sup><sup class="reference"><a>[2]</a></sup> and a charge of 10<sup>−19</sup>.</p>'
+        self.assertEqual(worker.lead(text), "It has 5 km² and a charge of 10⁻¹⁹.")
+
+    def test_who_did_it_needs_a_name(self):
+        self.assertFalse(worker.named_in("Insulin is a hormone. It controls sugar.", "Insulin Who invented insulin"))
+        self.assertTrue(worker.named_in("Directed by: Steven Spielberg. Jaws is a movie.", "Jaws Who directed Jaws"))
 
     def test_an_excerpt_keeps_the_sentence_that_answers(self):
         text = "Mars is a planet. " + "It is very dusty there. " * 40 + "It has two moons."
@@ -153,6 +247,13 @@ class WikiTest(unittest.TestCase):
                 self.assertEqual((best.source, best.title), (SOURCE, title))
                 self.assertIn(part, best.text)
         self.assertEqual(self.wiki.find("What is a blorptangle?"), [])
+        self.assertEqual(self.wiki.find("Who is the king of England?"), [], "he died in 975")
+        self.assertEqual([s.title for s in self.wiki.find("Who directed Jaws?")], ["Jaws (movie)"])
+        self.assertEqual(self.wiki.find("Who directed Claws?"), [], "a claw is no film")
+        self.assertTrue(self.wiki.find("Who was the king of England in 960?"))
+        self.assertEqual(self.wiki.find("How tall is the Steam Deck?")[0].title, "Steam Deck", "2022 is a number")
+        self.assertEqual(self.wiki.find("How old is a tower?"), [], "a text without a number is no answer")
+        self.assertEqual(self.wiki.find("Who invented the tower?"), [], "a text without a name neither")
         # Terraria has every word of the question, but it is not what the question is about.
         titles = [snippet.title for snippet in self.wiki.find("When was the Steam Deck released?")]
         self.assertEqual(titles, ["Steam Deck"])

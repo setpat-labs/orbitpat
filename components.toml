@@ -457,3 +457,23 @@ url = "https://download.kiwix.org/zim/wikipedia/wikipedia_en_all_nopic_2026-06.z
 sha256 = "441a56d9e05b2d98f8ae9acb7986a513ed47904d73852c92dc6b7d50baa122e5"
 size = 52690706555
 path = "wikipedia/full.zim"
+
+[[component]]
+id = "map-data"
+name = "Map of the world"
+purpose = "Where countries and towns are, for questions about places"
+revision = "map-data-1"
+homepage = "https://github.com/setpat-labs/orbitpat/tree/main/tools/map"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "Names and positions: GeoNames, https://www.geonames.org. Changed by Orbitpat. Shapes: made with Natural Earth, public domain."
+note = "Borders are drawn as Natural Earth had them in 2022. Disputed areas belong to no country here."
+default = true
+cleared = true
+decision = "maintainer, 2026-12-19"
+
+[[component.file]]
+url = "https://github.com/setpat-labs/orbitpat/releases/download/map-data-1/orbitpat-map-1.txt"
+sha256 = "bacf0600443467fb49c71484926e5bee13e6c68d84dc8f3125296dcd673ade34"
+size = 2583132
+path = "map/world.txt"
