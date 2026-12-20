@@ -5,15 +5,21 @@ import math
 import os
 import select
 import subprocess as sp
+import threading
 import time
 
 from .. import audio, context, processes
-from ..places import OnTheMap
+from ..places import OnTheMap, question
 from ..router import TIERS, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
 from ..transcript import Turn
 from ..wiki.rules import for_model
 from .common import MIC_SECONDS, credits
+
+# Auto's choice for this is what it loads ahead: Everyday on a graphics chip, and Quick without one.
+ORDINARY = "What is the capital of China?"
+# After so long without a word, Orbit says aloud that it is loading a model. A quick answer needs no excuse.
+EXPLAIN_MS = 1200
 
 
 class Talk:
@@ -59,6 +65,8 @@ class Talk:
         self.mic, self.started = recorder, time.monotonic()
         deadline = self.started + MIC_SECONDS
         self.speech_engine.get_ready()
+        if not self.checking:
+            self.get_ready()
         self.show("recording", "Push to talk", "")
         self.work("pcm", lambda: self._collect(recorder, deadline))
 
@@ -163,18 +171,36 @@ class Talk:
                 self.once_sources, words, lambda q, part: self.ask_model(slot, f"{q} {style}", temperature, part)
             )
             return
+        tier, self.route_reason = self.pick(words)
+        self.turn_tier = tier
+        turn.speaker += "  •  " + self.tier_names(tier)[0]
+        recent = self.transcript.messages(words)
+        processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
+        self.show("thinking", "", words)
+        if not self.by_code(words, recent):
+            self.get_ready(tier)  # It loads while the sources are searched.
+        self.timers["wait"] = self.root.after(EXPLAIN_MS, self.explain_wait, self.turn)
+        asked = self.turn
+
+        def wanted():
+            return asked == self.turn
+
+        self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part, wanted), recent)
+
+    def by_code(self, words, recent):
+        """Whether code most likely answers this. If not after all, the model loads when the question gets there."""
+        a_map = question(words)[0] in ("far", "show") and self.config.map_file.is_file()
+        return bool(a_map or self.hermes.known(words, recent))
+
+    def pick(self, words):
+        """(model, reason) for a question to Hermes."""
         tier, reason = pick_tier(words, self.history, self.last_tier, self.policy)
         if self.policy == "auto" and not self._has_model(tier) and self._has_model("balanced"):
             tier, reason = "balanced", "Selected model unavailable"
         if self.policy == "auto" and tier == "fast" and self.config.gpu and self._has_model("balanced"):
             # There it answers in under two seconds, is right far more often, and needs no reload.
             tier, reason = "balanced", "Fast enough on the graphics chip"
-        self.turn_tier, self.route_reason = tier, reason
-        turn.speaker += "  •  " + self.tier_names(tier)[0]
-        recent = self.transcript.messages(words)
-        processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
-        self.show("thinking", "", words)
-        self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part), recent)
+        return tier, reason
 
     def look_up(self, sources, words, ask, history=()):
         """Asks with whatever the sources found. The chat history keeps only the words themselves."""
@@ -182,16 +208,44 @@ class Talk:
 
         def answer():
             snippets = context.gather(sources, words, history)
+            if turn != self.turn:
+                raise RuntimeError("nobody waits for it any more")
             self.events.put((turn, "found", credits(snippets)))
             place = next((snippet.found for snippet in snippets if isinstance(snippet, OnTheMap)), None)
             if place and place.places:
                 self.events.put((turn, "place", place))
             if place and place.answer:
                 return place.answer
-            question = context.prompt(for_model(words) if snippets else words, snippets)
-            return ask(question, lambda text: self.events.put((turn, "part", text)))
+            asked = context.prompt(for_model(words) if snippets else words, snippets)
+            return ask(asked, lambda text: self.events.put((turn, "part", text)))
 
         self.work("answer", answer)
+
+    def get_ready(self, needed=None):
+        """Loads the model that the next question most likely needs, and the voice, while nobody waits for them.
+
+        `needed` is the one it does need, when the question is known already. Returns at once. A question that
+        comes meanwhile goes first, see WarmModel.get_ready().
+        """
+        if self.mode != "hermes":
+            return
+        tier, keep = needed or self.pick(ORDINARY)[0], self.policy == "auto" and not needed
+        chat, turn, history = self.chats, self.turn, self.transcript.messages("")
+        voice, name = self.speech_engine.voice if self.speech else None, self.voice_name
+
+        def wanted():
+            return chat == self.chats and (turn == self.turn or not needed)
+
+        def load():
+            try:
+                # Auto goes on with the model that is loaded: the next question may well be for it.
+                self.hermes.load(history, tier, keep, sure=bool(needed), wanted=wanted)
+                if voice:
+                    voice("", name)
+            except Exception as error:  # The question itself will report what is wrong.
+                processes.note(f"not loaded ahead: {type(error).__name__}: {error}")
+
+        threading.Thread(target=load, daemon=True).start()
 
     def loading(self):
         """Whether the model is being loaded for this question. That takes much longer than answering."""

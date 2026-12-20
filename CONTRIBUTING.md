@@ -34,9 +34,10 @@ Every release also needs a test on a Steam Deck. [RELEASING.md](RELEASING.md) ha
 | `orbitpat/reckon.py` | Sums, units, dates and times, answered without a model |
 | `orbitpat/wiki/` | Looks up questions in an offline Wikipedia |
 | `orbitpat/sandbox.py` | What a model process may see |
-| `orbitpat/workers/` | Small programs that run inside the sandbox |
+| `orbitpat/workers/` | Small programs that run inside the sandbox. `session.py` keeps Hermes running and exchanges the model |
 | `orbitpat/install.py`, `components.toml` | The installer and its list of downloads |
 | `tools/answers/`, `tools/hearing/` | Tests of how good the answers are, and how well Orbit hears |
+| `tools/waits/` | Measures how long Orbit's long waits are, also for two versions side by side |
 | `docs/guide.md`, `tools/tour/` | The user guide, and the script that records its pictures |
 | `docs/settings.md`, `docs/privacy.md` | Installer options, settings and troubleshooting, and the privacy notes |
 

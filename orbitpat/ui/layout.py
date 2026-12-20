@@ -191,10 +191,11 @@ class Layout:
             return self.view[0] + "…"
         if not self.loading():
             return "Let me think…"
-        seconds = 20 if self.mode == "hermes" else 10
+        if self.mode == "hermes" and self.turn_tier == "deep":
+            return "One moment. This one needs my bigger model."
         if self.woken:
-            return f"I have to load a model again. That can take about {seconds} seconds."
-        return f"My first answer can take about {seconds} seconds.\nAfter that I’m much quicker."
+            return "One moment. I’m loading my model again."
+        return "One moment. I’m still loading my model.\nAfter that I’m much quicker."
 
     # Everything else
 
