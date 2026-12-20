@@ -238,7 +238,7 @@ Ask where a country or a town is, and a small map appears next to Orbit. It goes
 - "Where is Lisbon?" and "Where is Mongolia?"
 - "Show me Paris on the map." "Show me a map of Paris" and "Can I see Paris on a map?" do the same. If several places have this name, you see two of them, with their country or region. You can also ask for two towns: "Show me Lisbon and Madrid on the map."
 - "How far is Madrid from Lisbon?" Orbit works out the straight line, in kilometres, or in miles if you ask for them. Any real route is longer. If it is not clear which of several places you mean, you get two distances, or Orbit asks for the country or region. The map shows the first one. On a long way the line on the map is bent, because the Earth is round and the map is flat.
-- Right after a map of one place, "And how far is it from Madrid?", "Can you show it on the map?" or "And Bergen?" go on from the same place. This also works with a place from your notes: "Where does my sister live?", then "How far is that from Porto?" As soon as you ask about something else, or clear the chat, Orbit no longer knows what "it" was.
+- Right after a map of one place, "And how far is it from Madrid?", "Can you show it on the map?" or "And Bergen?" go on from the same place. This also works with a place from your notes: "Where does my sister live?", then "How far is that from Porto?" As soon as you ask about something else, even if you stop that question, or clear the chat, Orbit no longer knows what "it" was.
 
 ![A map with Lisbon, Madrid and the straight line between them](guide/map.png)
 

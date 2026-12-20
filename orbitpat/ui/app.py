@@ -45,9 +45,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.open_transcript(config)
 
         def facts(words):
-            # A question that was stopped, or that failed, came between as well. It is on the screen only.
-            right_after = self.turns[-2:-1] == self.transcript.turns[-1:]
-            return follow.look_up(words, self.history, right_after, self.atlas, self.notes.find, self.wiki.find)
+            return follow.look_up(words, self.history, self.right_after, self.atlas, self.notes.find, self.wiki.find)
 
         # Each takes a question and returns context.Snippets. Ask once promises not to use notes.
         self.sources = [self.notes.find, facts]
@@ -101,6 +99,9 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.spoke = 0.0  # When the first word of this turn was heard.
         self.failures = 0
         self.fixed = None  # The turn that a spoken correction has put right.
+        # Whether the last question to Hermes has its answer, and whether the one before this question had it. One that
+        # failed or was stopped came between, although it is not in the saved chat and maybe not on the screen.
+        self.got_reply = self.right_after = True
         self.taken = None  # The turn it replaced, and whether that was saved, until the new one has its answer.
         self.listener = None  # The thread that waits for the microphone.
         self.page, self.row = "", 0  # The page of settings that is open, and the row with the focus.
@@ -187,7 +188,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.write(clean(data), finished=True)
             del self.turns[:-MOST_TURNS]
             if self.mode == "hermes":
-                self.last_tier, self.taken = self.turn_tier, None
+                self.last_tier, self.taken, self.got_reply = self.turn_tier, None, True
                 self.transcript.add(self.turns[-1])
                 if key == "answer":
                     self.learn_from(self.words)

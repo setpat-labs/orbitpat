@@ -210,6 +210,18 @@ class FollowTest(unittest.TestCase):
                 self.assertIsNone(self.look_up(words, history, right_after=False))
                 self.assertIsNone(self.look_up(words, ()))
 
+    def test_somebody_in_a_note_is_not_the_place_before(self):
+        def own(words):
+            return [context.Snippet("Note", "Family", "My daughter Florence lives in Oslo.")]
+
+        def after(words, answer, said):
+            return follow.complete(said, pair(words, answer), self.atlas, own)
+
+        far = "How far is it from Madrid?"
+        self.assertEqual(after("Where is Florence?", "Florence is at Ana's house.", far), far)
+        self.assertEqual(after("Where is Florence?", "Florence lives in Oslo.", far), "How far is Oslo from Madrid")
+        self.assertEqual(after("Show me Florence on the map.", "It is.", far), "How far is Florence from Madrid")
+
     def test_an_emergency_stands_alone(self):
         def gathered(words, history):
             source = mock.Mock(side_effect=lambda words: follow.look_up(words, history, True, self.atlas, notes, notes))

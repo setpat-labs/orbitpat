@@ -8,7 +8,7 @@ it is not clear which place is meant, the words stay as they are and go to the n
 import re
 
 from . import safety
-from .context import own_people
+from .context import about_a_person, own_people
 from .places import fold, question
 
 THANKS = re.compile(r"^(?:(?:thanks|thank you|great|nice|cool)[,.!]* )+", re.IGNORECASE)
@@ -53,9 +53,12 @@ def complete(words, history, atlas, notes):
 
 def _before(history, atlas, notes):
     """The kind and the parts of the question before, if it brought a map. And that question."""
-    asked = complete(history[-2]["content"], history[:-2], atlas, notes)
+    words = history[-2]["content"]
+    asked = complete(words, history[:-2], atlas, notes)
     found = atlas.find(asked)
-    return (*question(asked), asked) if found and found.places else (None, None, "")
+    if not found or not found.places or about_a_person(words, "\n".join(snippet.text for snippet in notes(words))):
+        return None, None, ""  # About somebody in the notes there was no map either, see context.gather().
+    return *question(asked), asked
 
 
 def _place(history, atlas, notes):

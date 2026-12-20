@@ -140,6 +140,8 @@ class Talk:
         if fixed:
             self.unlearn(fixed[1], turn)
         self.turns.append(turn)
+        if self.mode == "hermes":
+            self.right_after, self.got_reply = self.got_reply, False
         self.start_reply()
         self.new_exchange()
         wish = self.wish()
