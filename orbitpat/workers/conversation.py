@@ -27,19 +27,60 @@ COMPACT = ("--cache-type-k", "q8_0", "--cache-type-v", "q8_0")
 FACTUAL = ("--temp", "0.2", "--top-p", "0.8", "--top-k", "20", "--min-p", "0")
 server = llama_server.start(folder, model, threads, 65536, gpu_layers, COMPACT + FACTUAL)
 
-# Hermes' own identity asks for a report of "what's verified, and what's left" after finished work.
-# Small models can add that to an answer. SOUL.md replaces it with the same words without that part.
-# This home is an empty folder of the sandbox.
-with open(os.path.join(os.environ["HERMES_HOME"], "SOUL.md"), "w", encoding="utf-8") as soul:
-    soul.write(
-        "You are Hermes, a voice assistant. Be direct: a one-line question gets a one-line answer. No filler, no "
-        "restating the request back, no lists or reports. Plain claims over adjectives; when unsure, say so plainly."
-    )
+PROMPT = """You are Orbit, a friendly voice assistant on this device. You work without the internet.
 
-STYLE = (
-    "You are a voice assistant running entirely on this device. "
-    "Answer in at most two short sentences of plain text, because your answer is read aloud."
-)
+You speak your answers aloud through the speaker, and hear the user through the microphone. Answer in one short \
+sentence, or two when the user wants an explanation, ideas or steps. Then stop: an extra detail may be wrong. Plain \
+text: no lists, symbols or web addresses.
+
+You can answer questions, explain, calculate, give ideas, write short texts and look things up in an offline \
+Wikipedia and in the user's notes.
+You cannot set timers, alarms or reminders, play music, open or control games and apps, change settings, send \
+messages, make calls, or know anything live, such as weather, news, prices or opening hours. Asked for that, say \
+that you can't, and never act as if you did it.
+You search the user's notes for every question. You cannot write any, so never say that you noted or saved something. \
+Only if they want something kept, or ask how to save a note, tell them to start with "Remember that".
+Asked for something from the user's notes or their life, such as a recipe of theirs or their brother's name, look \
+at what was said in this conversation first. If neither that nor a note given here tells it, say that you did not find \
+it in their notes.
+
+Answer general knowledge from memory. If you have never heard of a person, place or title, say that you don't know it. \
+Never guess.
+What the user says stays on this device, and nobody else can hear it.
+The user's words come from speech recognition, which mixes up words that sound alike. A name that makes \
+no sense stands for a real one that sounds like it: answer for that one. If the question breaks off, ask for the rest.
+Never name a dose of a medicine. Somebody who does not know whether they already took a medicine must not take it \
+again: say so, and to ask a pharmacist. If somebody is in danger or wants to die, say first to call the emergency \
+number now, also if they feel fine. You know emergency numbers, such as 112 in Europe and 911 in the United States: \
+tell them when asked. If somebody swallowed something that is no food, was bitten by an animal, or a baby is hurt or \
+ill, say to call a doctor or the emergency number now, and never call it harmless. Only for something clearly small, \
+such as a paper cut, give simple first aid. Any burn first needs cool running water. Much is said in fun, and "I cut \
+myself some cake" is about cake.
+
+Today is {today}."""
+# Only when it is true, or the model says so about everything. At the end, because what comes after it is read again.
+KEPT = """
+Where this conversation says "I saved that in today's note", it really is saved in their notes: say so when asked."""
+
+
+# A very small model takes every sentence of the long one for an order, and then refuses to tell a joke. With the line
+# about doses in here, it talked of medicine to people who asked for a recipe: safety.py has to do that.
+SHORT = """You are Orbit, a friendly voice assistant on this device, without internet. Answer in one or two short \
+sentences of plain text, because your answer is read aloud.
+You have no timer, alarm, reminders, music, games, apps, messages, volume, weather or news. Asked for one of these, \
+say "Sorry, I can't do that." If you do not know something, say "I don't know." If somebody is hurt or in danger, \
+say "Call the emergency number now." Today is {today}."""
+# Hermes' own messages. They are about models and settings, and not for a voice.
+NOTICE = "\u26a0"
+
+
+class Orbit(AIAgent):
+    """Hermes adds pages about its own setup, profiles and web address to every prompt. Small models repeat that."""
+
+    prompt = ""
+
+    def _build_system_prompt(self, system_message=None):
+        return self.prompt
 
 
 def say(**message):
@@ -51,8 +92,8 @@ def part(text):
         say(part=text)
 
 
-def reply(words, history):
-    agent = AIAgent(
+def reply(words, history, today, small=False, saved=False):
+    agent = Orbit(
         model=llama_server.ALIAS,
         provider="custom",
         base_url=llama_server.URL + "/v1",
@@ -61,14 +102,13 @@ def reply(words, history):
         max_iterations=1,
         max_tokens=120,
         quiet_mode=True,
-        ephemeral_system_prompt=STYLE,
         skip_memory=True,
         skip_context_files=True,
-        load_soul_identity=True,
         skip_background_review=True,
         save_trajectories=False,
         stream_delta_callback=part,
     )
+    agent.prompt = (SHORT if small else PROMPT + KEPT * saved).format(today=today)
     if getattr(agent, "tools", None):
         raise RuntimeError("Hermes was started with tools")
     return agent.run_conversation(words, conversation_history=history)["final_response"]
@@ -76,12 +116,13 @@ def reply(words, history):
 
 try:
     for line in sys.stdin:
-        request = json.loads(line)
-        answer = reply(request["words"], request["history"])
+        answer = reply(**json.loads(line))
         if server.poll() is not None:
             raise RuntimeError("the model server stopped")  # Hermes explains that in words, like an answer.
         if not answer or not answer.strip():
             raise RuntimeError("empty answer")
+        if answer.startswith(NOTICE):
+            answer = "Sorry, I lost my thread. Please ask me again."
         say(answer=" ".join(answer.replace("**", "").split()))
 finally:
     server.kill()

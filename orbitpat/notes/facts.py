@@ -8,7 +8,7 @@ import json
 import re
 import textwrap
 
-from .. import processes
+from .. import processes, safety
 from ..models import SideModel
 from ..transcript import pair
 
@@ -100,7 +100,7 @@ def plain(words):
 def statements(words):
     """The pieces in which the user says something about themselves that may last. Questions give none."""
     found, sentences = [], re.split(r"(?<=[.!?…:])\s+", plain(words))
-    if any(map(ACTING.match, sentences)):
+    if any(map(ACTING.match, sentences)) or safety.urgent(words):  # An emergency is not what lasts about a person.
         return []
     for sentence in sentences:
         if sentence.endswith("?") or ASKING.match(sentence):
@@ -158,6 +158,8 @@ def request(words):
     words = plain(words)
     if TELL.fullmatch(words):
         return "tell", ""
+    if safety.urgent(words):
+        return None
     if FORGET.fullmatch(words):
         return "forget", ""
     match = FORGET_THIS.fullmatch(words)
