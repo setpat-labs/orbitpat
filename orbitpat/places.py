@@ -11,7 +11,7 @@ import re
 import threading
 import unicodedata
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import processes
 from .chart import World
@@ -99,6 +99,7 @@ class Place:
     # Clues from the lookup, independent of the town's geographic identity.
     qualifier: str = field(default="", compare=False)
     doubtful: bool = field(default=False, compare=False)
+    shared_region: bool = field(default=False, compare=False)
 
     @property
     def identity(self):
@@ -130,7 +131,7 @@ class Place:
             return self.name
         more = self.country.removeprefix("the ")
         same_country = any(p.country == self.country for p in others)
-        if (
+        if not self.shared_region and (
             self.region_given
             or (others or self.doubtful)
             and self.region not in ("", self.name)
@@ -313,8 +314,8 @@ class Atlas:
             return [], ""
         rows = self.towns.get(fold(words))
         if place:
-            # A country can stand for its same-named capital, never for a namesake abroad.
-            return self._capital(place) if fold(words) == fold(place.name) else [], ""
+            # The spelling may be an alias registered for both the country and its capital.
+            return self._capital(place, fold(words)), ""
         if rows:
             return self._towns(rows), "" if kind else rows[0].split("\t")[7].replace("c", "")
         # "in" may belong to either the town or its region. Prefer a comma,
@@ -334,10 +335,10 @@ class Atlas:
                 matches.extend(self._towns(rows, country))
         return list(dict.fromkeys(matches)), ""
 
-    def _capital(self, place):
+    def _capital(self, place, key=None):
         if place.kind != "country":
             return []
-        key = fold(place.name)
+        key = key or fold(place.name)
         return [
             town
             for town in self._towns(self.towns.get(key, ()), place.country)
@@ -369,6 +370,10 @@ class Atlas:
             )
             if all(distance(town, other) > TWICE for other in places):
                 places.append(town)
+        # A region name can match in several countries. Keep that distinction
+        # even when a distance or a follow-up shows just one of these towns.
+        if area and len({p.country for p in places if p.region_given}) > 1:
+            return [replace(p, shared_region=True) if p.region_given else p for p in places]
         return places
 
     # Questions
@@ -612,7 +617,7 @@ class Atlas:
     def _full_name(self, place, towns):
         """ "Paris in Texas" or "Paris in France" if there are several places with this name."""
         if place.region_given:
-            return f"{place.name} in {place.region}"
+            return f"{place.name} in {place.country if place.shared_region else place.region}"
         others = self._others(place, towns)
         if not others or place.name == place.country:
             return place.name

@@ -380,6 +380,28 @@ class PlacesTest(unittest.TestCase):
         ):  # fmt: skip
             self.assertEqual(self.answer(words), answer)
 
+    def test_a_country_alias_must_name_its_own_capital_to_be_a_route_endpoint(self):
+        extra = ["MO", ["", "Macau", "Macao"], "Eastern Asia", [[0]]]
+        shapes = SHAPES | {"countries": [*SHAPES["countries"], extra]}
+        rows = """
+macao|Macao|MO||22.2006|113.5461|649335|c
+macau|Macau|MO||22.2006|113.5461|649335|c
+macau|Macau|BR|Rio Grande do Norte|-5.1150|-36.6344|32039|
+usa|USA|US|Elsewhere|38|-85|20000|
+us|US|FR|Elsewhere|48|2|20000|c
+"""
+        text = self.file.read_text().replace(json.dumps(SHAPES), json.dumps(shapes))
+        map_file(self.folder, text.replace("\nend\n", rows.replace("|", "\t") + "end\n"))
+        for spelling in ("Macao", "Macau"):
+            for first, last in ((spelling, "Lisbon"), ("Lisbon", spelling)):
+                route = self.atlas.find(f"How far is it from {first} to {last} in miles?")
+                self.assertEqual(route.line, "6,800 miles, straight line")
+                self.assertEqual([p.name for p in route.places], [first, last])
+                self.assertEqual({p.country for p in route.places}, {"Macau", "Portugal"})
+                self.assertEqual(self.atlas.find(f"Show me a map of {first} and {last}.").places, route.places)
+        for country in ("US", "USA", "Portugal", "the country of Macao"):
+            self.assertIsNone(self.atlas.find(f"How far is {country} from Lisbon?"), country)
+
     def test_a_distance_is_about_the_places_that_people_mean(self):
         for words, answer in (
             # However close the small one is, people may mean the large one.

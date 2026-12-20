@@ -556,6 +556,23 @@ halle|Halle|EA|North Rhine-Westphalia|5|18|60000|
                 self.assertEqual(answer.count(f"Twinport, {label}"), 1)
             self.assertNotIn("Westland", answer)
 
+    def test_a_region_shared_across_countries_keeps_the_countries_on_screen_and_in_recall(self):
+        map_file(self.data, FILE.replace("Twinport\tWE\tSouth", "Twinport\tWE\tNorth"))
+        labels = ["Twinport, Eastland", "Twinport, Westland"]
+        for mode in ("quick", "hermes"):
+            self.app.set_mode(mode)
+            self.ask("Show me a map of Twinport, North.")
+            self.assertEqual(self.texts("sign"), labels)
+            history = self.ask("What maps did you show me?", shown=False)
+            if mode == "quick":
+                self.assertIn("can't confirm", history)
+            else:
+                self.assertEqual(history, "Maps in this conversation showed " + ", ".join(labels) + ".")
+            for first, last in (("Twinport, North", "Barcelona"), ("Barcelona", "Twinport in North")):
+                answer = self.ask(f"How far is it from {first} to {last}?")
+                self.assertIn("Twinport in Eastland", answer)
+                self.assertIn(labels[0], self.texts("sign"))
+
     def test_even_the_region_can_be_shared_by_namesakes(self):
         row = "twinport|Twinport|WE|South|5|5|20000|\n"
         map_file(self.data, FILE.replace("\nend\n", "\n" + row.replace("|", "\t") + "end\n"))
