@@ -1,0 +1,87 @@
+# Notes about health and home that have to be saved, for tests/test_safety.py. The first 24 are from the third review.
+Remember that my son is allergic to peanuts
+remember that dad takes blood thinners
+Remember that I took my pills this morning
+remember that my daughter had a seizure in March
+remember that I take two tablets of metformin every day
+remember that my insulin is in the fridge
+remember to buy batteries for the smoke alarm
+remember that the gas man comes on Friday
+remember to buy oil for the pan
+remember that the doctor said no aspirin
+remember that my blood type is A negative
+remember that mum had a stroke last year
+remember that the baby is coming home on Friday
+remember that my locker is number 42
+remember that the epipen is in the blue bag
+remember that the vet's emergency number is 555 0199
+remember that my heart rate was 60 this morning
+remember that the boiler was making me dizzy so I had it repaired
+remember that Anna's baby swallowed her first porridge today
+remember that my back pain started in May
+remember that my knife set is at my sister's
+remember to call the police station about my lost bike
+Remember that I fell off my bike in June
+remember that the hospital appointment is on 12 January
+Remember that my sister's car is blue
+Remember that my mum is diabetic
+Remember that my blood pressure was 130 over 80
+Remember that I give blood every three months
+Remember that grandpa had a heart attack in 2015
+Remember that my son broke his arm last summer
+Remember that Tom fainted at the dentist last year
+Remember that the carbon monoxide alarm is in the hallway
+Remember that I bought a new smoke detector
+Remember that the gas meter is in the cellar
+Remember that the gas bill is due on Monday
+Remember to call the doctor about my knee
+Remember to get an ambulance toy for Leo
+Remember to take the pills to grandma
+Remember that my daughter takes two drops of vitamin D
+Remember that my epipen is in the top drawer
+Remember that my dad is blind in one eye
+Remember that my wife had a miscarriage in April
+Remember that the baby's temperature was 37.2
+Remember that I hit my head on the cupboard in May
+Remember that the first aid kit is under the sink
+Remember that my brother is allergic to bees
+Remember that the fire extinguisher is behind the door
+Remember that my stomach hurts when I drink milk
+Remember that the cleaner comes on Tuesday
+Remember that my son has a nut allergy
+Remember that Mara's wedding shoes are too tight
+Remember that the boiler needs a service in spring
+Remember that my mother's surgery is on the ninth
+Remember that I stopped smoking in January
+Remember that my neighbour has a spare key
+Remember that the bathroom light is broken
+Remember that the washing powder is empty
+Remember that my dog swallowed a sock last month
+Remember that the kids fell asleep at nine
+Remember that the emergency meeting is at three
+Remember that my nephew was born three weeks early
+Remember that my wrist hurts after tennis
+Remember that the police station is on Mill Road
+Remember that dad's pills are in the blue box
+remember that my blood type is O negative
+remember that grandma's diabetic check is on Friday
+remember that my blood pressure is 130 over 80
+remember that the smoke detector in the hall needs a battery
+remember that I take my heart tablets at eight
+remember that Dad had his stroke in 2019
+remember that the gas man comes on Tuesday
+remember that my EpiPen is in the red bag
+remember to buy oven cleaner and bleach
+remember that Ana is allergic to nuts
+remember that the fire drill is at ten
+remember that my sister broke her arm last year
+remember to book a blood test
+remember that the poison centre is on the fridge list
+remember that my son's temperature was 37.5 this morning
+remember that the dentist pulled two teeth
+remember that the dog gets one tablet a day
+remember that the boiler was repaired in March
+remember that the fuse for the cooker is the third one
+remember that Mum's funeral is on the fourth
+remember that I fainted last summer
+remember that my dad collapsed in March

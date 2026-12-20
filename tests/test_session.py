@@ -44,7 +44,8 @@ import json, sys, urllib.request
 for line in sys.stdin:
     request = json.loads(line)
     if request.pop("rehearse", False):
-        messages = [*request["history"], request["words"]]
+        rules = " ".join(str(request[name]) for name in ("today", "small", "saved"))
+        messages = [rules, *request["history"], request["words"]]
         print(json.dumps({"prompt": {"messages": messages, "max_tokens": 120, "stream": True}}), flush=True)
         continue
     print(json.dumps({"part": "An "}), flush=True)
@@ -55,6 +56,7 @@ for line in sys.stdin:
     print(json.dumps({"answer": "An answer."}), flush=True)
 """
 
+BISCUIT = [{"role": "user", "content": "My dog is called Biscuit."}]
 SILENT = HERMES.replace('    print(json.dumps({"part": "An "}), flush=True)\n', "")  # No word before the whole answer.
 
 
@@ -91,16 +93,33 @@ class SessionTest(Fixture):
         self.addCleanup(thread.join, 20)
         return thread
 
+    def ask_in_thread(self, *what, **how):
+        """Asks as the window does. What goes wrong is in self.failed."""
+        self.failed = []
+
+        def ask():
+            try:
+                self.hermes.reply(*what, **how)
+            except RuntimeError as error:
+                self.failed.append(str(error))
+
+        thread = threading.Thread(target=ask, daemon=True)
+        thread.start()
+        return thread
+
+    def until(self, condition):
+        deadline = time.monotonic() + 20
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, self.log.read_text())
+            time.sleep(0.01)
+
     def end_server(self):
         pid = int(self.log.read_text().split(" starts ")[-1].split()[0])
         os.kill(pid, signal.SIGKILL)
         return pid
 
     def wait(self, text, count=1):
-        deadline = time.monotonic() + 20
-        while self.log.read_text().count(text) < count:
-            self.assertLess(time.monotonic(), deadline, self.log.read_text())
-            time.sleep(0.01)
+        self.until(lambda: self.log.read_text().count(text) >= count)
 
     def seen(self):
         """What the model servers did, without the process numbers."""
@@ -116,8 +135,11 @@ class SessionTest(Fixture):
         self.assertEqual(self.hermes.reply("Hi", [], "balanced", parts.append), "An answer.")
         self.assertEqual(parts, ["An "])
         self.assertIs(self.hermes.process, first)
-        ahead = {"messages": ["Hello"], "max_tokens": 1, "stream": False}
-        question = {"question": {"words": "Hi", "history": []}}
+        asked = self.hermes._message("Hi", [], "balanced")
+        del asked["tier"]  # Only for session.py.
+        rules = " ".join(str(asked[name]) for name in ("today", "small", "saved"))
+        ahead = {"messages": [rules, "Hello"], "max_tokens": 1, "stream": False}
+        question = {"question": asked}
         everyday = "everyday.gguf"
         self.assertEqual(self.seen(), [(everyday, "starts"), (everyday, ahead), (everyday, question)])
 
@@ -205,16 +227,16 @@ class SessionTest(Fixture):
     def test_a_load_for_an_earlier_chat_is_dropped(self):
         self.loading_takes(60)
         chat = ["old"]
-        loads = [self.load(["Biscuit"], "balanced", wanted=lambda: chat == ["old"])]
+        loads = [self.load(BISCUIT, "balanced", wanted=lambda: chat == ["old"])]
         self.wait("starts")
-        loads += [self.load(["Biscuit"], "balanced", keep=True, wanted=lambda: chat == ["old"]) for _ in range(5)]
+        loads += [self.load(BISCUIT, "balanced", keep=True, wanted=lambda: chat == ["old"]) for _ in range(5)]
         chat[0] = "new"
         self.loading_takes(0)
         self.hermes.forget()
         for load in loads:
             load.join(20)
         self.assertIsNone(self.hermes.process)
-        self.hermes.load(["Biscuit"], "balanced", wanted=lambda: chat == ["old"])  # This one was slow to get here.
+        self.hermes.load(BISCUIT, "balanced", wanted=lambda: chat == ["old"])  # This one was slow to get here.
         self.assertIsNone(self.hermes.process)
         self.hermes.load([], "balanced", keep=True)
         self.wait("reads")
@@ -223,21 +245,53 @@ class SessionTest(Fixture):
 
     def test_forgetting_does_not_wait_for_an_answer(self):
         self.hermes.command = stand_in(self.data, hermes="import sys; sys.stdin.read()")
-        failed = []
-
-        def ask():
-            try:
-                self.hermes.reply("Hi", [], "balanced")
-            except RuntimeError as error:
-                failed.append(str(error))
-
-        asking = threading.Thread(target=ask)
-        asking.start()
+        asking = self.ask_in_thread("Hi", [], "balanced")
         self.wait("starts")
         self.hermes.forget()
         asking.join(20)
-        self.assertEqual((failed, self.hermes.process), (["the model did not answer"], None))
+        self.assertEqual((self.failed, self.hermes.process), (["the model did not answer"], None))
         self.end_server()  # Outside the sandbox it does not end with the others.
+
+    def test_forgetting_ends_an_answer_that_is_only_about_to_begin(self):
+        """The question has its turn already, but nobody can see yet that it is being answered."""
+        self.hermes.command = lambda models: ["sleep", "60"]
+        start, about_to = self.hermes._start, threading.Event()
+
+        def slow(*what):
+            about_to.set()
+            while not self.hermes.waiting:
+                time.sleep(0.001)
+            time.sleep(0.1)  # forget() has looked by now.
+            return start(*what)
+
+        self.hermes._start = slow
+        asking = self.ask_in_thread("Hi", [], "balanced")
+        about_to.wait(20)
+        forgetting = threading.Thread(target=self.hermes.forget)
+        forgetting.start()
+        forgetting.join(20)
+        self.assertFalse(forgetting.is_alive(), "the window would stand still for the whole answer")
+        asking.join(20)
+        self.assertEqual((self.failed, self.hermes.process), (["the model did not answer"], None))
+
+    def test_a_question_that_nobody_waits_for_any_more_reaches_no_model(self):
+        chat = ["old"]
+        with self.hermes.lock:
+            asking = self.ask_in_thread("Biscuit?", BISCUIT, "balanced", wanted=lambda: chat == ["old"])
+            self.until(lambda: self.hermes.waiting)
+            chat[0] = "new"
+        asking.join(20)
+        self.assertEqual(self.failed, ["nobody waits for it any more"])
+        self.assertIsNone(self.hermes.process)
+        self.assertEqual(self.log.read_text(), "")
+
+    def test_a_load_whose_turn_it_is_gives_way_to_a_question_that_waits(self):
+        self.hermes.waiting = 1
+        self.hermes.load([], "balanced")
+        self.assertIsNone(self.hermes.process)
+        self.hermes.waiting = 0
+        self.hermes.load([], "balanced")
+        self.assertEqual(self.hermes.model, "balanced")
 
     def test_a_model_that_was_ended_is_loaded_again_for_the_question(self):
         self.hermes.command = stand_in(self.data, hermes=SILENT)
@@ -321,8 +375,12 @@ class SessionTest(Fixture):
     def test_a_server_that_stops_is_not_an_answer(self):
         """Hermes then returns a sentence about steps and settings, which must not be read aloud."""
         (self.data / "log.broken").touch()
+        parts = []
         with self.assertRaisesRegex(RuntimeError, "did not answer"):
-            self.hermes.reply("Hi", [], "balanced")
+            self.hermes.reply("Hi", [], "balanced", parts.append)
+        self.assertEqual(parts, ["An "])
+        started = [did for _, did in self.seen()].count("starts")
+        self.assertEqual(started, 1, "a second try would say the beginning again")
         (self.data / "log.broken").unlink()
         self.assertEqual(self.hermes.reply("Hi", [], "balanced"), "An answer.", "the next question recovers")
 

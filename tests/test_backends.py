@@ -17,8 +17,10 @@ from unittest import mock
 
 from orbitpat import agent, bench, config, models, processes, speech
 from orbitpat.config import Config
+from orbitpat.sentences import HOW_TO_SAVE, cut
 from orbitpat.workers import llama_server
 
+ROOT = Path(__file__).resolve().parent.parent
 # Answers like the real worker: one JSON line per request, plus noise that must be ignored.
 ECHO = """
 import json, sys
@@ -28,23 +30,23 @@ for line in sys.stdin:
     print(json.dumps({"answer": sys.argv[1] + " " + json.dumps(request)}), flush=True)
 """
 
-# Answers with the identity it would give the model, like the real one.
+# Answers with the prompt it would give the model, like the real one. {answer} replaces that.
 FAKE_HERMES = """
 import json, os, urllib.request
 class AIAgent:
     tools = None
     def __init__(self, **options):
         self.url = options["base_url"]
-        self.own = options.get("load_soul_identity")
         self.part = options.get("stream_delta_callback")
+    def _build_system_prompt(self, system_message=None):
+        return "the documentation of Hermes Agent"
     def run_conversation(self, words, conversation_history):
         if ":18549" not in self.url:
             body = json.dumps({"messages": [words]}).encode()
             assert b"Hello." in urllib.request.urlopen(self.url + "/chat/completions", body).read()
         for text in ("You ", None, "are"):
             self.part(text)
-        path = os.path.join(os.environ["HERMES_HOME"], "SOUL.md")
-        return {"final_response": open(path).read() if self.own else "what's verified, and what's left"}
+        return {"final_response": ANSWER or self._build_system_prompt()}
 """
 # A recogniser with a fault, in the worker's own protocol. Whisper has none. It is told its name as the real one is.
 FAULTY = """
@@ -234,6 +236,40 @@ print(json.dumps({"answer": "One. Two."}), flush=True)
 
         self.assertEqual(hermes.reply("Hello", [], "fast", on_part), "One. Two.")
         self.assertEqual(parts, ["One. "])
+
+    def test_no_answer_claims_a_note_that_nobody_saved(self):
+        """With words that the real model wrote."""
+        hermes, saved = agent.Hermes(self.config), "I saved that in today’s note."
+        self.assertIn(f'"{agent.SAVED}"', (ROOT / "orbitpat/ui/remember.py").read_text(encoding="utf-8"))
+        before = [{"role": "user", "content": "Remember that I need milk"}, {"role": "assistant", "content": saved}]
+        for history, words, written, shown in (
+            ([], "my car is on level three", "Okay, I have noted that your car is on level three.", HOW_TO_SAVE),
+            ([], "my car is on level three", "That sounds like a safe spot.", "That sounds like a safe spot."),
+            (before, "are you sure you saved it", "Yes, I have recorded that you need milk.", None),
+            (before, "have you noted it", "Yes, I have noted that you need milk.", None),
+            (before, "my sister is called Freja", "I have noted that your sister is named Freja.", HOW_TO_SAVE),
+            (before, "the plumber comes on Thursday", "I saved that in today's note.", HOW_TO_SAVE),
+            (before, "did you save that too", "Yes, I saved that in today's note.", None),
+            ([], "how do you say I won't forget you in Spanish", '"I won\'t forget you" is "No te olvidaré."', None),
+            (
+                [],
+                "write a text message that says I will remember your birthday",
+                "I will remember your birthday.",
+                None,
+            ),
+        ):
+            parts = []
+
+            def request(tier, command, message, timeout, on_part, written=written, saved=bool(history), **_):
+                self.assertEqual(message["saved"], saved)
+                for word in written.split():
+                    on_part(word + " ")
+                return {"answer": written}
+
+            with self.subTest(words), mock.patch.object(hermes, "request", request):
+                self.assertEqual(hermes.reply(words, history, "balanced", parts.append), shown or written)
+                self.assertEqual("".join(parts).strip() == written, shown in (None, written))
+                self.assertFalse(shown == HOW_TO_SAVE and cut("".join(parts)), "nothing of it was spoken")
 
 
 class VoiceTest(Fixture):
@@ -507,7 +543,10 @@ class HermesTest(Fixture):
         seen = set()
         for tier in ("fast", "fast", "balanced", "deep", "fast"):
             request = hermes.reply("Hello", turns(5), tier).split(" ", 1)[1]
-            self.assertEqual(json.loads(request), {"words": "Hello", "history": turns(5), "tier": tier})
+            request = json.loads(request)
+            self.assertRegex(request.pop("today"), r"^\w+day, \d+ \w+ \d{4}$")
+            more = {"tier": tier, "small": tier == "fast", "saved": False}
+            self.assertEqual(request, {"words": "Hello", "history": turns(5), **more})
             self.assertEqual(processes.children, {hermes.process})
             seen.add(hermes.process)
         self.assertEqual(len(seen), 1, "session.py exchanges the model inside it")
@@ -530,23 +569,49 @@ class HermesTest(Fixture):
         self.addCleanup(hermes.stop)
         self.assertTrue(hermes.reply("Hello", [], "fast").startswith("hermes"))
 
-    def converse(self, **more):
+    def test_sums_need_no_model(self):
+        hermes, parts = agent.Hermes(self.config), []
+        hermes.command = mock.Mock(side_effect=AssertionError("a model was started"))
+        self.assertEqual(hermes.reply("What's 17 times 23?", [], "fast", parts.append), "That is 391.")
+        self.assertEqual(parts, ["That is 391."], "the voice gets it too")
+
+    def converse(self, answer="", **more):
         """One question to the real worker."""
         home, source = self.data / "home", self.data / "source"
         home.mkdir()
         source.mkdir()
-        (source / "run_agent.py").write_text(FAKE_HERMES)
+        (source / "run_agent.py").write_text(f"ANSWER = {answer!r}\n{FAKE_HERMES}", encoding="utf-8")
         worker = [sys.executable, str(speech.WORKERS / "conversation.py"), str(source)]
-        request = json.dumps({"words": "Look up Mount Everest", "history": [], **more}).encode()
-        return sp.run(worker, input=request, capture_output=True, env={"HERMES_HOME": str(home)}, timeout=30)
+        request = {"words": "Look up Mount Everest", "history": [], "today": "Friday, 1 May 2026", **more}
+        data = json.dumps(request).encode()
+        return sp.run(worker, input=data, capture_output=True, env={"HERMES_HOME": str(home)}, timeout=30)
 
-    def test_hermes_gets_the_identity_of_a_voice_assistant(self):
-        """Its own asks for a report of what is verified and what is left, and models put that in answers."""
-        result = self.converse()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        *parts, answer = map(json.loads, result.stdout.splitlines())
-        self.assertIn("voice assistant", answer["answer"])
-        self.assertEqual(parts, [{"part": "You "}, {"part": "are"}])
+    def test_the_model_gets_orbits_own_prompt(self):
+        """Hermes' own is about profiles and a web address, and models put that in answers."""
+        for small in (False, True):
+            with self.subTest(small=small):
+                result = self.converse(small=small)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                *parts, answer = map(json.loads, result.stdout.splitlines())
+                self.assertIn("You are Orbit", answer["answer"])
+                self.assertIn("Friday, 1 May 2026", answer["answer"])
+                self.assertNotIn("Hermes", answer["answer"])
+                self.assertIn("emergency number" if small else "Never name a dose", answer["answer"])
+                self.assertEqual(parts, [{"part": "You "}, {"part": "are"}])
+                shutil.rmtree(self.data / "home")
+                shutil.rmtree(self.data / "source")
+
+    def test_the_model_hears_of_a_saved_note_only_when_there_is_one(self):
+        for saved in (False, True):
+            with self.subTest(saved=saved):
+                answer = json.loads(self.converse(saved=saved).stdout.splitlines()[-1])["answer"]
+                self.assertEqual("it really is saved" in answer, saved)
+                shutil.rmtree(self.data / "home")
+                shutil.rmtree(self.data / "source")
+
+    def test_notices_of_hermes_are_not_read_aloud(self):
+        result = self.converse(answer="\u26a0\ufe0f **Response Stopped** The model fell into a loop.")
+        self.assertIn("ask me again", json.loads(result.stdout.splitlines()[-1])["answer"])
 
     def test_a_rehearsal_gives_the_prompt_and_no_answer(self):
         result = self.converse(rehearse=True)

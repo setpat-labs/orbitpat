@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from .. import processes, sandbox
+from .. import processes, safety, sandbox
 from ..context import Snippet
 from .rules import search_words
 
@@ -24,7 +24,7 @@ class Wiki:
     def find(self, words, history=()):
         """Snippets from the best articles. Empty when nothing is installed or the question is not factual."""
         file = self.file() if self.config.wikipedia else None
-        question = search_words(words, history) if file else None
+        question = search_words(words, history) if file and not safety.answer(words, history) else None
         if not question:
             return []
         libzim, file = self.config.libzim_dir.resolve(), file.resolve()

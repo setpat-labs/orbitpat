@@ -52,15 +52,18 @@ class WarmModel:
                 process.wait()
         process.stdout.close()
 
-    def request(self, key, command, message, timeout, on_part=None, data=b""):
+    def request(self, key, command, message, timeout, on_part=None, data=b"", wanted=lambda: True):
         """The reply to `message` from the process for `key`. command() gives its arguments.
 
         on_part(text) gets every part of the answer as soon as it is written. `data` follows the
-        message as it is. `timeout` covers sending as well as the answer.
+        message as it is. `timeout` covers sending as well as the answer. Fails when wanted() says no by the time it
+        is the turn of this question: nothing of it reaches a process then.
         """
         deadline, last = time.monotonic() + timeout, False
         with self._go_first():
             while True:
+                if not wanted():
+                    raise RuntimeError("nobody waits for it any more")
                 process = self._start(key, command, message)
                 self.answering, begun = True, False
 
@@ -89,12 +92,17 @@ class WarmModel:
             return reply
 
     @contextlib.contextmanager
-    def _go_first(self):
-        """Holds the lock. Whatever only loads ahead gives it up for this, and what still waits for it is dropped."""
+    def _go_first(self, end=False):
+        """Holds the lock. Whatever only loads ahead gives it up for this, and what still waits for it is dropped.
+
+        With `end`, an answer that holds it is broken off, also one that begins only now.
+        """
         with self.counting:
             self.waiting += 1
         try:
-            self.lock.acquire()
+            while not self.lock.acquire(timeout=0.02 if end else -1):
+                if self.answering and (process := self.process):
+                    process.kill()
         finally:
             with self.counting:
                 self.waiting -= 1
@@ -105,10 +113,7 @@ class WarmModel:
 
     def forget(self):
         """Ends the process and all that it knows. Nothing that was asked or loaded until now goes on afterwards."""
-        process = self.process
-        if self.answering and process:
-            process.kill()
-        with self._go_first():
+        with self._go_first(end=True):
             self.stop()
 
     def get_ready(self, choose, unload_after, sure=False):

@@ -176,7 +176,12 @@ class Talk:
         self.show("thinking", "", words)
         self.get_ready(tier)  # It loads while the sources are searched.
         self.timers["wait"] = self.root.after(EXPLAIN_MS, self.explain_wait, self.turn)
-        self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part))
+        asked = self.turn
+
+        def wanted():
+            return asked == self.turn
+
+        self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part, wanted))
 
     def pick(self, words):
         """(model, reason) for a question to Hermes."""
