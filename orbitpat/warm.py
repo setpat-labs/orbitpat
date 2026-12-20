@@ -131,7 +131,7 @@ class WarmModel:
                         # Each is a short line, and written at once.
                         if not (block := os.read(process.stdout.fileno(), 65536)):
                             raise RuntimeError("the model did not load")
-                        self.loading = b'"ready"' not in block
+                        self.loading = not any(self._says_ready(line) for line in block.splitlines())
             except Exception:
                 self.stop()
                 self.loading = False
@@ -183,8 +183,14 @@ class WarmModel:
                 except BlockingIOError:
                     pass
 
-    @staticmethod
-    def _answer(process, deadline, on_part):
+    def _says_ready(self, line):
+        """Whether the model that is wanted now is loaded. The one before may have said so just before it ended."""
+        try:
+            return self.model is not None and json.loads(line).get("ready") == self.model
+        except (ValueError, AttributeError):
+            return False
+
+    def _answer(self, process, deadline, on_part):
         # Reads the pipe directly: select() cannot see lines that a buffered reader already holds.
         waiting = b""
         while time.monotonic() < deadline:
@@ -199,10 +205,7 @@ class WarmModel:
                     reply = json.loads(line)
                     if "answer" in reply:
                         return reply
-                    if "ready" in reply:
-                        on_part("")  # The model is loaded, but has not written anything yet.
-                        continue
-                    part = reply["part"]
+                    part = "" if self._says_ready(line) else reply["part"]
                 except (ValueError, TypeError, KeyError):
                     continue
                 on_part(part)
