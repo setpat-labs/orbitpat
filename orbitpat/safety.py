@@ -72,7 +72,7 @@ def case(words):
     """The fixed answer that these words need on their own, or None."""
     text = HARMLESS.sub(" ", plain(words))
     lasting = LASTING.search(text) and not NOW.search(text)
-    if fits(text, LIFE):
+    if fits(text, LIFE[:2] if lasting else LIFE):
         return "danger"  # Whatever else the sentence says.
     if ELSEWHERE.search(text):
         return None
