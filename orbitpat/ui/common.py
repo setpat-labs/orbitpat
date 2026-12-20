@@ -14,13 +14,13 @@ STEP = 70  # how far the conversation scrolls at once
 def credits(snippets):
     """The titles that were looked at, by source.
 
-    The last source comes first. That is Wikipedia, whose licence must not be cut off by long notes.
+    The last source comes first: the map, then Wikipedia. Long notes must not cut off their licences.
     """
     titles = {}
     for snippet in snippets:
         title = textwrap.shorten(snippet.title, width=40, placeholder="…")
-        titles.setdefault(snippet.source, {})[f"“{title}”"] = None
-    return ", ".join(f"{source} {', '.join(names)}" for source, names in reversed(titles.items()))
+        titles.setdefault(snippet.source, {})[f" “{title}”" if title else ""] = None
+    return ", ".join(source + ",".join(names) for source, names in reversed(titles.items()))
 
 
 def badge(cv, x, y, key, ink, paper, **options):

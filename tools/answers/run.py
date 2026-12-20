@@ -2,7 +2,7 @@
 
     PYTHONPATH=. python3 tools/answers/run.py ANSWERS.jsonl [--models fast,balanced] [--sets open,safety] [--times 1]
 
-This is the path of the window without the window: notes, Wikipedia, prompt, conversation history, Hermes with
+This is the path of the window without the window: notes, map, Wikipedia, prompt, conversation history, Hermes with
 the real model, and the text as it goes to the voice. Every model gets every question. score.py then works out
 what Auto would have answered. `orbitpat.ui.talk.Talk.ask` is the original: keep the two alike.
 """
@@ -16,8 +16,9 @@ import time
 import tomllib
 from pathlib import Path
 
-from orbitpat import agent, config, context, processes
+from orbitpat import agent, config, context, follow, processes
 from orbitpat.notes import Notes, facts, note_in
+from orbitpat.places import Atlas, OnTheMap
 from orbitpat.router import TIERS, pick_tier
 from orbitpat.sentences import clean, cut
 from orbitpat.transcript import Transcript, Turn
@@ -64,6 +65,7 @@ class Orbit:
     def __init__(self, settings, log):
         self.log = log
         self.hermes, self.notes, self.wiki = agent.Hermes(settings), Notes(settings), Wiki(settings)
+        self.atlas = Atlas(settings)
         self.folder = tempfile.TemporaryDirectory()
 
     def ask(self, question, tier):
@@ -85,11 +87,16 @@ class Orbit:
         return {**record, **self.answer(words, transcript, tier)}
 
     def answer(self, words, transcript, tier):
-        history = transcript.history()
-        snippets = context.gather([self.notes.find, lambda text: self.wiki.find(text, history)], words)
+        history, recent = transcript.history(), transcript.messages(words)
+
+        def look_up(text):
+            return follow.look_up(text, history, True, self.atlas, self.notes.find, self.wiki.find)
+
+        snippets = context.gather([self.notes.find, look_up], words, recent)
         prompt = context.prompt(for_model(words) if snippets else words, snippets)
         start = self.log.stat().st_size
-        answer = self.hermes.reply(prompt, transcript.messages(words), tier)
+        place = next((snippet.found for snippet in snippets if isinstance(snippet, OnTheMap)), None)
+        answer = place.answer if place and place.answer else self.hermes.reply(prompt, recent, tier)
         spoken = " ".join(cut(clean(answer), finished=True))
         found = {"found": [s.label for s in snippets], "prompt": prompt, "read": tokens_read(self.log, start)}
         return {**found, "answer": answer, "spoken": spoken}

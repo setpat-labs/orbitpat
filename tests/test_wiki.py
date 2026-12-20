@@ -10,6 +10,7 @@ from unittest import mock
 
 from orbitpat import context, processes
 from orbitpat.config import Config
+from orbitpat.places import BOTH, Found, OnTheMap
 from orbitpat.wiki import SOURCE, Wiki, worker
 from orbitpat.wiki.rules import for_model, search_words
 
@@ -50,6 +51,39 @@ with Creator(sys.argv[2]).config_indexing(True, "eng") as zim:
     for path, html in json.load(sys.stdin).items():
         zim.add_item(Article(path, f"<html><body><h1>{path}</h1>{html}</body></html>"))
     zim.add_redirection("Red_Planet", "Red Planet", "Mars", {Hint.FRONT_ARTICLE: True})
+"""
+
+# A note, the people in it whose names are towns or countries too, and the towns and countries in it.
+NOTES = """
+My daughter Florence is at Ana's house until six.|Florence|
+My son Sydney plays football on Monday.|Sydney|
+My sister is called Charlotte.|Charlotte|
+My wife gave the car keys to Florence.|Florence|
+My daughter got a letter from Sydney.|Sydney|
+My son's present is from Sydney.|Sydney|
+My son is at Florence’s house, and his book is in Sydney's bag.|Florence;Sydney|
+My brother is married to Sofia.|Sofia|
+My mother was angry at Charlotte.|Charlotte|
+My son Sydney was born in Sydney.|Sydney|
+My sister visits Paris on Sundays.|Paris|
+My daughter Florence lives in Sydney.|Florence|Sydney
+My sister Sofia comes from Milan.|Sofia|Milan
+My friend Jackson is flying to Boston.|Jackson|Boston
+My sister lives in Porto and Florence is my niece.|Florence|Porto
+My wife Charlotte is from Berlin.|Charlotte|Berlin
+My brother works in Lisbon.||Lisbon
+My mother was born in Florence.||Florence
+My wife is from Sydney.||Sydney
+My parents travel to Paris in May.||Paris
+My son studies at Cambridge.||Cambridge
+My daughter is flying to New York on Friday.||New York
+My uncle moved to Berlin last year.||Berlin
+My friends live near Florence.||Florence
+My boss is on a business trip to Tokyo.||Tokyo
+My aunt lives in Porto, Portugal.||Porto;Portugal
+My brother went to Rio de Janeiro.||Rio de Janeiro
+My parents are on holiday in the Netherlands.||the Netherlands
+My colleague commutes from Leeds to Manchester.||Leeds;Manchester
 """
 
 
@@ -115,6 +149,22 @@ class RulesTest(unittest.TestCase):
         sources = [lambda words: [note], lambda words: [article]]
         self.assertEqual(context.gather(sources, "How old is Noah?"), [note])
         self.assertEqual(context.gather(sources, "How old is the ark?"), [note, article])
+
+    def test_a_person_in_a_note_is_no_town(self):
+        place = OnTheMap(BOTH, "", "It is on the map.", Found(()))
+        article = context.Snippet(SOURCE, "Namesake", "It is a town.")
+        for line in NOTES.strip().split("\n"):
+            text, people, towns = line.split("|")
+            note = context.Snippet("Note", "About me", f"- 2026-12-01: {text}")
+            sources = [lambda words, note=note: [note], lambda words: [article, place]]
+            for name in filter(None, people.split(";")):
+                with self.subTest(text, person=name):
+                    self.assertEqual(context.gather(sources, f"Where is {name}?"), [note])
+                    for words in (f"Show me {name} on the map.", f"How far is {name} from London?"):
+                        self.assertEqual(context.gather(sources, words), [note, place])
+            for name in filter(None, towns.split(";")):
+                with self.subTest(text, town=name):
+                    self.assertEqual(context.gather(sources, f"Where is {name}?"), [note, place])
 
     def test_a_model_may_tell_what_a_note_says(self):
         note = context.Snippet("Note", "Pancakes", "Two eggs.")
