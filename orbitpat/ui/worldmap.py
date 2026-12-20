@@ -169,7 +169,12 @@ class WorldMap:
     """The part of the window that has the map. It belongs to the last question, and goes with it."""
 
     chart = chart_of = picture = None
-    mapped_names = ()  # Only a successfully drawn map in this conversation. Never saved.
+
+    @property
+    def mapped_names(self):
+        """Only completed turns count. A correction or a stop can still take a map back."""
+        turns = self.transcript.turns
+        return turns[-1].mapped_names if self.mode == "hermes" and turns else ()
 
     def find_map(self, found):
         """The window goes on meanwhile, and so does the answer."""
@@ -201,7 +206,7 @@ class WorldMap:
                 self.picture = Picture(self.cv, chart)
                 if self.mode == "hermes":
                     names = tuple(place.name for place in chart.places)
-                    self.mapped_names = tuple(dict.fromkeys(names + self.mapped_names))[:6]
+                    self.chart_of.mapped_names = tuple(dict.fromkeys(names + self.chart_of.mapped_names))[:6]
             except Exception as error:  # The window must go on: this runs in the same timer as everything else.
                 processes.note(f"map not drawn: {type(error).__name__}: {error}")
                 self.chart = None

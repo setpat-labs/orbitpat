@@ -40,6 +40,12 @@ class Turn:
     answer: str = ""
     found: str = ""
 
+    # Session only, deliberately outside the dataclass fields saved by asdict().
+    # Each turn carries the last displays up to that point and how far a follow-up
+    # may look back, including this turn. Taking a turn back restores both.
+    mapped_names = ()
+    map_depth = 1
+
 
 def pair(question, answer):
     return [{"role": "user", "content": question}, {"role": "assistant", "content": answer}]

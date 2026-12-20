@@ -9,7 +9,7 @@ import threading
 import time
 
 from .. import audio, context, processes
-from ..places import OnTheMap, question
+from ..places import OnTheMap, map_topic, question
 from ..router import TIERS, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
 from ..transcript import Turn
@@ -149,7 +149,12 @@ class Talk:
             self.unlearn(fixed[1], turn)
         self.turns.append(turn)
         if self.mode == "hermes":
-            self.right_after, self.got_reply = self.got_reply, False
+            turn.mapped_names = self.mapped_names
+            if self.got_reply and self.transcript.turns:
+                turn.map_depth = self.transcript.turns[-1].map_depth + 1
+            if fixed:
+                turn.map_depth = min(turn.map_depth, fixed[1].map_depth)
+            self.got_reply = False
         self.start_reply()
         self.new_exchange()
         wish = self.wish()
@@ -190,7 +195,7 @@ class Talk:
     def by_code(self, words, recent):
         """Whether code most likely answers this. If not after all, the model loads when the question gets there."""
         a_map = question(words)[0] in ("far", "show") and self.config.map_file.is_file()
-        return bool(a_map or self.hermes.known(words, recent))
+        return bool(a_map or map_topic(words) or self.hermes.known(words, recent))
 
     def pick(self, words):
         """(model, reason) for a question to Hermes."""
@@ -205,7 +210,7 @@ class Talk:
     def look_up(self, sources, words, ask, history=()):
         """Asks with whatever the sources found. The chat history keeps only the words themselves."""
         turn = self.turn
-        shown = self.mapped_names if self.mode == "hermes" else ()
+        shown = self.mapped_names
 
         def answer():
             snippets = context.gather(sources, words, history)

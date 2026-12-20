@@ -55,9 +55,10 @@ CAPABILITY = (
 HISTORY = (
     r"(?:what|which) maps? (?:did|have) you (?:just )?(?:show|shown)(?: me)?(?: earlier)?",
     r"what did you (?:just )?show me on (?:the|your) map",
-    r"(?:did|have|didn't) you (?:just )?(?:show|shown)(?: me)? (?:a |any |the )?maps?(?: of .+)?",
-    r"(?:(?:that's (?:strange|odd) because|but|earlier) )?(?:you|he|she|it) "
-    r"(?:just |already )?showed me (?:a |the )?maps?(?: of .+)?",
+    r"(?:did|have|didn't) you (?:just )?(?:show|shown)(?: me)? (?:a |any |the )?maps?(?: of (?P<names>[\w' -]+))?",
+    r"(?:(?:that's (?:strange|odd) because|but|earlier) )?you "
+    r"(?:just |already )?showed me (?:a |the )?maps?(?: of (?P<names>[\w' -]+))?",
+    r"he just showed me a map",  # A clipped challenge. Do not take other people's maps for ours.
 )
 UNIT = r"(?P<unit>miles|kilomet(?:re|er)s|km)"
 LINE = rf"(?:,? (?:in {UNIT}|in a straight line|as the crow flies|please))*"
@@ -154,8 +155,25 @@ SAID = {
 
 def looks_like_name(words):
     """Names have capitals, and speech recognition writes them: "where is the bathroom" asks for no place."""
-    words = [word for word in re.split(r"[\s-]+", words) if word.lower() not in SMALL]
+    words = [word for word in re.split(r"[\s-]+", words) if word and word.lower() not in SMALL]
     return bool(words) and all(word[0].isupper() or word[0].isdigit() or word[0] == "'" for word in words)
+
+
+def map_topic(words):
+    """A question about the map itself, or an explicit request for a map of a place. No file access."""
+    if "map" not in words.lower():
+        return ""
+    if history := match(HISTORY, words):
+        names = history.groupdict().get("names")
+        return "history" if not names or looks_like_name(names) else ""
+    if match(COUNT, words):
+        return "count"
+    if match(CAPABILITY, words):
+        return "capability"
+    kind, parts = question(words)
+    if kind == "show" or kind == "where" and re.search(MAP, words, re.I):
+        return "show" if looks_like_name(parts["a"]) else ""
+    return ""
 
 
 class Atlas:
@@ -163,6 +181,7 @@ class Atlas:
         self.file, self.lock, self.loaded = config.map_file, threading.Lock(), False
         self.shapes, self.towns, self.shaped = {}, {}, None
         self.countries, self.areas, self.codes, self.regions = {}, {}, {}, defaultdict(set)
+        self.country_names = {}
 
     def load(self):
         """Reads the file once. Returns whether there is a whole one."""
@@ -228,8 +247,7 @@ class Atlas:
         if parts:
             country = self._country(parts[2])
             region = fold(parts[2])
-            places = self._towns(self.towns.get(fold(parts[1]), ()))
-            return [p for p in places if fold(p.region) == region or p.country == country], ""
+            return self._towns(self.towns.get(fold(parts[1]), ()), country, region), ""
         # Speech often omits the comma. Keep exact names first, then try a whole country
         # suffix. A matching town must actually be in that country.
         matches = []
@@ -237,16 +255,19 @@ class Atlas:
             country = self._country(words[space.end() :])
             if country:
                 rows = self.towns.get(fold(words[: space.start()]), ())
-                matches.extend(p for p in self._towns(rows) if p.country == country)
+                matches.extend(self._towns(rows, country))
         return list(dict.fromkeys(matches)), ""
 
     def _country(self, words):
         return self.country_names.get(fold(re.sub(r"^the ", "", words, flags=re.IGNORECASE)))
 
-    def _towns(self, rows):
+    def _towns(self, rows, country=None, area=None):
         places = []
         for row in rows:
             _, name, code, region, lat, lon, people, marks = row.split("\t")
+            # Border towns can share a name and be much closer than TWICE.
+            if (country or area) and self.codes[code] != country and fold(region) != area:
+                continue
             town = Place("town", name, self.codes[code], region, float(lat), float(lon), int(people), "c" in marks)
             if all(distance(town, other) > TWICE for other in places):
                 places.append(town)
@@ -256,26 +277,23 @@ class Atlas:
 
     def about(self, words, shown=()):
         """Answer about the installed map or previous displays without asking a language model."""
-        if "map" not in words.lower():
-            return ""
-        if match(HISTORY, words):
+        topic = map_topic(words)
+        if topic == "history":
             if shown:
                 return "Maps in this conversation showed " + ", ".join(shown) + "."
             return "I can't confirm which maps appeared in this conversation."
-        count = match(COUNT, words)
-        capable = match(CAPABILITY, words)
-        if not count and not capable and question(words)[0] != "show":
+        if not topic:
             return ""
         if not self.load():
             return "The offline map is unavailable on this device."
-        if not count and not capable:
+        if topic == "show":
             return ""
-        if count:
+        if topic == "count":
             # Alternate names can change both text fields. Count distinct entries
             # by country, region, position and population, ignoring spelling and flags.
             towns = {tuple(row.split("\t")[2:7]) for rows in self.towns.values() for row in rows}
             return f"My offline map lists {len(towns):,} towns and cities."
-        return "I can show offline maps of countries and towns. Which place would you like to see?"
+        return 'I can show offline maps of countries and towns. Try asking "Show me a map of Lisbon."'
 
     def look_up(self, words, more):
         """Snippets for a question, together with those that `more` finds. Code answers some questions alone."""

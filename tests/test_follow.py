@@ -48,6 +48,8 @@ NOTES = ["My brother lives in Lisbon.", "My sister lives in Porto, in the north.
 
 # What was asked before > what is said now = the question that it stands for.
 FOLLOW = """
+Show me a map of Lisbon and Madrid. > Can you show me the map again? = Show me a map of Lisbon and Madrid.
+How far is Lisbon from Madrid? > Can you show me a map? = How far is Lisbon from Madrid?
 Show me a map of Porto Portugal. > Can you > Can you find out where it is? = Show me a map of Porto.
 Show me a map of Porto Portugal and give me context about the city. > Can you show me a map? = Show me a map of Porto.
 Show me a map of Porto, Portugal. > Can you find out where it is? = Show me a map of Porto.
@@ -99,6 +101,8 @@ Where does my brother live? > Show me that on the map. > And Oslo? = Show me Osl
 """
 # What was asked before > what is said now. Today's way stays: notes, Wikipedia, and then a model.
 ORDINARY = """
+Show me a map of Lisbon and Madrid. > Can you find out where it is?
+Show me Lisbon on the map. > What is my password? > Can you > Can you find out where it is?
 Show me Lisbon on the map. > And how tall is it?|How many people live there?|What can I eat there?|Is it big?|And you?
 Show me Lisbon on the map. > And then?|And why?|Thanks.|And the weather?|What about dinner?|What about my sister?
 Show me Lisbon on the map. > And Marta?|How far is it?|How far is it from here?|How far is it from my house?|And now?
@@ -212,6 +216,22 @@ class FollowTest(unittest.TestCase):
                 self.assertTrue(self.look_up(words, history))
                 self.assertIsNone(self.look_up(words, history, right_after=False))
                 self.assertIsNone(self.look_up(words, ()))
+
+    def test_a_cold_or_unavailable_map_keeps_the_wikipedia_follow_up(self):
+        history = pair("Tell me about cities.", "There are many.")
+        file = self.atlas.file
+        article = context.Snippet("Wikipedia", "New York", "An offline article.")
+        for state in ("cold", "missing", "corrupt"):
+            if state == "missing":
+                file.unlink()
+            if state == "corrupt":
+                file.write_text("invalid")
+            atlas = Atlas(Config(data_dir=file.parent.parent))
+            wiki = mock.Mock(return_value=[article])
+            words = "What about New York?"
+            found = follow.look_up(words, history, True, atlas, notes, wiki)
+            wiki.assert_called_once_with(words, history)
+            self.assertIn(article.text, context.prompt(words, found))
 
     def test_somebody_in_a_note_is_not_the_place_before(self):
         def own(words):

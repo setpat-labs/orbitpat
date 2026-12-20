@@ -241,12 +241,92 @@ class MapWindowTest(unittest.TestCase):
         self.assertFalse(self.asked)
 
     def test_ask_once_has_the_map_but_no_display_history(self):
+        self.ask("Show me a map of Barcelona.")
         self.app.set_mode("quick")
         self.ask("Show me a map of Westport Westland.")
         self.assertFalse(self.app.mapped_names)
         self.assertIn("can show", self.ask("Can you show me a map?", shown=False))
         self.assertIn("can't confirm", self.ask("What maps did you show me?", shown=False))
         self.assertIn("7 towns", self.ask("How many cities do you have on the map?", shown=False))
+        self.app.set_mode("hermes")
+        self.assertEqual(self.app.mapped_names, ("Barcelona",))
+        self.assertIn("Barcelona", self.ask("What maps did you show me?", shown=False))
+        self.app.set_mode("quick")
+        self.app.reset_chat()
+        self.app.set_mode("hermes")
+        self.assertIn("can't confirm", self.ask("What maps did you show me?", shown=False))
+
+    def test_map_history_follows_corrections_and_their_rollback(self):
+        app = self.app
+        rows = "paris|Paris|WE|West|5|5|70000|\nperris|Perris|EA|North|9|12|80000|\n"
+        map_file(self.data, FILE.replace("\nend\n", "\n" + rows.replace("|", "\t") + "end\n"))
+        self.ask("Show me a map of Westport.")
+        self.ask("Show me a map of Paris.")
+        self.ask("No, I meant Perris.")
+        self.assertIs(app.fixed, app.turns[-1])
+        self.assertEqual(app.mapped_names, ("Perris", "Westport"))
+        self.assertNotIn("Paris", app.transcript.path.read_text())
+        self.assertIn("Perris, Westport", self.ask("What maps did you show me?", shown=False))
+        saved = app.transcript.path.read_text()
+        for text in ("Paris", "mapped_names", "map_depth"):
+            self.assertNotIn(text, saved)
+
+        # Stop while the corrected map is already visible but the answer is still pending.
+        app.reset_chat()
+        self.ask("Where is Paris?")
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        with mock.patch.object(app, "hermes_reply", side_effect=lambda *_: gate.wait(10) and "Late."):
+            app.auto = True
+            app.heard("No, I meant Perris.")
+            app.ask()
+            self.wait_for(lambda: app.picture and app.chart_of is app.fixed and app.writing, "the corrected map")
+            app.stop_auto()
+            gate.set()
+        self.assertEqual(app.mapped_names, ("Paris",))
+        self.assertIn("Paris", self.ask("What maps did you show me?", shown=False))
+        self.assertNotIn("Perris", app.transcript.path.read_text())
+
+    def test_a_clipped_retry_cannot_skip_a_failed_or_stopped_turn(self):
+        app = self.app
+        retry = "Can you find out where it is?"
+        for stop in (True, False):
+            app.reset_chat()
+            self.ask("Show me a map of Westport.")
+            gate = threading.Event()
+            self.addCleanup(gate.set)
+            reply = (lambda *_, gate=gate: gate.wait(10) and "Late.") if stop else OSError
+            with mock.patch.object(app, "hermes_reply", side_effect=reply):
+                app.auto = stop
+                app.heard("Where is my wallet?")
+                app.ask()
+                if stop:
+                    app.stop_auto()
+                    gate.set()
+                else:
+                    self.wait_for(lambda: app.state == "error", "the failed answer")
+            self.ask("Can you", shown=False)
+            self.assertEqual(self.ask(retry, shown=False), "It is there.")
+            self.assertIsNone(app.picture)
+            self.assertEqual(self.ask(retry, shown=False), "It is there.")
+            self.ask("Show me a map of Barcelona.")
+            self.ask("Can you", shown=False)
+            self.assertIn("Barcelona", self.ask(retry))
+
+    def test_unrelated_maps_reach_the_model_in_both_modes(self):
+        app = self.app
+        app.ask_model = lambda *_: "It is there."
+        app.atlas.file.unlink()
+        for mode in ("hermes", "quick"):
+            app.set_mode(mode)
+            for words in (
+                "You showed me a map of Lisbon. What is the population there?",
+                "He showed me a map of the solar system. Can you explain the planets?",
+                "Show me a map of my network topology.",
+                "Show me a map of the human brain.",
+            ):
+                self.assertEqual(self.ask(words, shown=False), "It is there.", words)
+            self.assertIn("unavailable", self.ask("Where is Paris on the map?", shown=False))
 
     def test_anything_else_gets_no_map(self):
         for words in (
@@ -335,7 +415,13 @@ class MapWindowTest(unittest.TestCase):
     def test_no_model_loads_for_a_map_that_code_answers(self):
         app, loads = self.app, []
         app.get_ready = lambda needed=None: needed and loads.append(needed)
-        for words in ("How far is Westport from Barcelona?", "Show me Westport on the map."):
+        for words in (
+            "Can you show me a map?",
+            "How many cities do you have um on the map?",
+            "What maps did you show me?",
+            "How far is Westport from Barcelona?",
+            "Show me Westport on the map.",
+        ):
             app.heard(words)
             app.ask()
             self.wait_for(lambda: app.state == "done", "the answer")

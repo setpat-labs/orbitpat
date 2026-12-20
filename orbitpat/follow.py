@@ -33,9 +33,12 @@ APART = re.compile(r"(?:(?:so|and) )*how far (?:apart )?are they(?: apart| (?:aw
 IN = re.compile(r"\bin ((?:[A-Z][\w'-]*)(?:(?:,? (?:(?:of|the|de|da|do|la) )?|-)[A-Z][\w'-]*)*)")
 
 
-def look_up(words, history, right_after, atlas, notes, wiki):
+def look_up(words, history, right_after, atlas, notes, wiki, *, depth=None):
     """Snippets for the question that the words stand for, if they come `right_after` the end of `history`."""
-    full = complete(words, history, atlas, notes) if right_after else words
+    # A stopped or failed turn is missing from history. Even a retry that skips
+    # a clipped question must stay on this side of it. Wikipedia keeps its usual history.
+    recent = history[-2 * depth :] if depth else history
+    full = complete(words, recent, atlas, notes) if right_after else words
     return atlas.look_up(full, lambda text: wiki(text, history))
 
 
@@ -61,9 +64,9 @@ def _before(history, atlas, notes):
     return *question(asked), asked
 
 
-def _place(history, atlas, notes):
+def _place(history, atlas, notes, before):
     """The name of the one place that the exchange before was about, or an empty string."""
-    kind, parts, _ = _before(history, atlas, notes)
+    kind, parts, _ = before
     if kind:
         return parts["a"] if kind != "far" and atlas.named(parts["a"])[0] else ""
     asked, answer = history[-2]["content"], history[-1]["content"]
@@ -76,10 +79,15 @@ def _place(history, atlas, notes):
 
 
 def _it(text, history, atlas, notes):
-    if re.fullmatch(r"(?:(?:can|could) you )?(?:show me (?:a|the) map(?: again)?|find out where it is)", text, re.I):
+    retry = re.fullmatch(
+        r"(?:(?:can|could) you )?(?:(show me (?:a|the) map(?: again)?)|find out where it is)", text, re.I
+    )
+    if retry:
         # A clipped start followed by the whole question is still one request.
         if len(history) >= 4 and history[-2]["content"].lower().rstrip(" ?.") in ("can you", "could you"):
             history = history[:-2]
+            if safety.given(history[-1]["content"]):
+                return ""
         text = "Show me a map of it"
     kind, parts = question(text)
     keys = [
@@ -87,10 +95,13 @@ def _it(text, history, atlas, notes):
     ]
     if len(keys) != 1:
         return ""
-    (key,), name = keys, _place(history, atlas, notes)
+    before = _before(history, atlas, notes)
+    earlier, said, asked = before
+    if retry and retry[1] and earlier in ("show", "far"):
+        return asked  # The same map, even if it had two towns.
+    (key,), name = keys, _place(history, atlas, notes, before)
     if not name:
-        earlier, said, asked = _before(history, atlas, notes)
-        if earlier == "far" and kind == "show":
+        if earlier == "far" and kind == "show" and not retry:
             return asked  # The same two places again.
         # "How far is Porto from Lisbon? And how far is it from Madrid?" is about Porto.
         if earlier == "far" and key == "a" and parts["a"].lower() == "it" and not _way(said, "a"):
@@ -142,5 +153,5 @@ def _belongs(text, history, atlas, notes):
     named = [atlas.named(name)[0] for name in said["a"].split(" or ")] if said and said["a"] else []
     if not said or not all(places and places[0].kind == "country" for places in named):
         return ""
-    name = _place(history, atlas, notes)
+    name = _place(history, atlas, notes, _before(history, atlas, notes))
     return f"Where is {name}" if name and not atlas.named(name)[0][0].country else ""

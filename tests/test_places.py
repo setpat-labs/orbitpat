@@ -72,6 +72,7 @@ springfield|Springfield|US|Illinois|39.8017|-89.6437|114394|
 suva|Suva|FJ|Central|-18.1416|178.4415|77366|c
 sydney|Sydney|AU|New South Wales|-33.8678|151.2073|5638830|
 the hague|The Hague|FR|Elsewhere|52.0767|4.2986|474292|
+vigo|Vigo|ES|Galicia|42.2328|-8.7226|293642|
 """
 NOTHING = """
 Where is Nemo?|Where is my phone?|Where is the bathroom?|Where is Jupiter?|Where is Florida?|Where is reading?
@@ -161,6 +162,14 @@ class PlacesTest(unittest.TestCase):
         self.atlas = Atlas(Config(data_dir=self.folder))
 
     def test_a_country_after_a_town_without_punctuation(self):
+        for words in (
+            "Can you show me a map of Vigo Spain?",
+            "Can you show me a map of Vigo, Spain and give me some context about the city?",
+            "Can you show me a map of Vigo Spain and give me some context about the city?",
+        ):
+            found = self.atlas.find(words)
+            self.assertEqual([p.name for p in found.places], ["Vigo"])
+            self.assertEqual(found.answer, "Vigo is in Spain, in Galicia.")
         for town, country in (
             ("Lisbon", "Portugal"),
             ("Paris", "France"),
@@ -181,12 +190,57 @@ class PlacesTest(unittest.TestCase):
         rows = [first, "harbour|Harbour|PT||1|2|2000|?", "port|Port|US||3|4|5000|"]
         map_file(self.folder, "\n".join([json.dumps(SHAPES), *[row.replace("|", "\t") for row in rows], "end", ""]))
         self.assertIn("2 towns", self.atlas.about("How many towns are on the map?"))
-        self.assertIn("can show", self.atlas.about("Can you display maps?"))
+        self.assertIn("Show me a map of Lisbon", self.atlas.about("Can you display maps?"))
         self.assertFalse(self.atlas.about("How many cities are on the map of my game?"))
         self.file.unlink()
         offline = Atlas(Config(data_dir=self.folder))
         for words in ("Can you show maps?", "How many cities are on your map?", "Show me a map of Paris"):
             self.assertIn("unavailable", offline.about(words))
+
+    def test_a_country_selects_between_neighbours_before_merging_nearby_towns(self):
+        rows = [
+            "falls|Falls|FR|North|1|2|90000|",
+            "falls|Falls|US|South|1|2.1|40000|",
+            "falls|Falls|US|South|1|2.2|30000|",
+        ]
+        map_file(self.folder, "\n".join([json.dumps(SHAPES), *[row.replace("|", "\t") for row in rows], "end", ""]))
+        for name in ("Falls USA", "Falls, USA", "Falls in the United States", "Falls, South"):
+            with self.subTest(name):
+                result = self.atlas.find("Show me a map of " + name)
+                self.assertEqual([(p.country, p.people) for p in result.places], [("the United States", 40000)])
+        self.assertEqual(self.atlas.find("Show me a map of Falls France").places[0].country, "France")
+        self.assertFalse(self.atlas.find("Show me a map of Falls Portugal").places)
+
+    def test_only_questions_about_the_offline_map_get_a_map_answer(self):
+        for text in (None, "corrupt"):
+            if text is None:
+                self.file.unlink()
+            else:
+                self.file.write_text(text)
+            atlas = Atlas(Config(data_dir=self.folder))
+            for words in (
+                "Where is Paris on the map?",
+                "Can you show me a map of Vigo Spain?",
+                "How many cities do you have um on the map?",
+                "Can you show me a map?",
+            ):
+                self.assertIn("unavailable", atlas.about(words), words)
+            for words in (
+                "Show me a map of my network topology.",
+                "Show me a map of the human brain.",
+                "Where is Paris?",
+            ):
+                self.assertFalse(atlas.about(words), words)
+        for words in (
+            "You showed me a map of Lisbon. What is the population there?",
+            "You just showed me a map of Lisbon, why is it so far from Madrid?",
+            "He showed me a map of the solar system. Can you explain the planets?",
+            "She showed me a map of her family tree.",
+            "Did you show me a map of my story in the book?",
+        ):
+            self.assertFalse(self.atlas.about(words, ("Lisbon",)), words)
+        for words in ("He just showed me a map.", "Did you show me a map of Lisbon?", "Which maps did you show me?"):
+            self.assertIn("Lisbon", self.atlas.about(words, ("Lisbon",)), words)
 
     def test_questions_about_places(self):
         for words, facts in FOUND.items():
