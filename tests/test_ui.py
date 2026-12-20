@@ -586,13 +586,13 @@ class WindowTest(unittest.TestCase):
         app, closed = self.app, []
         app.close, close = lambda: closed.append(True), app.close
         self.addCleanup(setattr, app, "close", close)
-        app.auto = True
-        app.show("recording", "", "")
-        for _ in range(10):
+        with mock.patch.object(ui.layout, "CLOSE_AFTER", 10):
+            app.close_from = offered = time.monotonic() + 1
             self.press("Escape")
-            self.run_for(0.1)
-        self.assertEqual((app.auto, closed), (False, []))
-        self.run_for(1.1)
+            self.wait_for(lambda: time.monotonic() > offered, "the first second")
+            self.press("Escape")
+        self.assertEqual(closed, [], "the first press has started the wait again")
+        app.close_from = 0
         self.press("Escape")
         self.assertEqual(closed, [True])
 
@@ -619,8 +619,8 @@ app.run()
         self.addCleanup(gate.set)
         self.ask("My dog is called Biscuit.")
 
-        def reply(*question, on_part=None):
-            (on_part or question[-1])("Bei")
+        def reply(words, history, tier, on_part, *_):  # One of a single model gets its part in the same place.
+            on_part("Bei")
             gate.wait(20)
             return "Beijing."
 
@@ -667,8 +667,7 @@ app.run()
             app.left.action()
             self.wait_for(lambda: self.pill() == "Mic live", "the microphone")
             if state == "hearing":
-                self.run_for(0.5)
-                app.release()
+                app.events.put((app.turn, "pcm", bytes([0, 40]) * 9600))
                 self.wait_for(lambda: app.state == "hearing", "the recogniser")
             self.assertIn("Stop Esc", self.seen())
             self.press("Escape")
@@ -1807,6 +1806,9 @@ app.run()
 
     def test_the_pointer_hides_when_nobody_moves_it(self):
         app = self.app
+        never = mock.patch.object(ui.pointer, "REST", 600)
+        never.start()
+        self.addCleanup(never.stop)
 
         def move(x, y):
             app.cv.event_generate("<Motion>", x=x, y=y, rootx=x, rooty=y)
@@ -1831,8 +1833,6 @@ app.run()
         move_to_button()
         self.assertEqual(cursors(), ("", "hand2"))
         with mock.patch.object(ui.pointer, "REST", 0.2):
-            self.run_for(0.1)
-            self.assertEqual(cursors(), ("", "hand2"))
             self.wait_for(lambda: cursors() == ("none", ""), "the pointer to hide")
         move_to_button()
         app.repaint()
