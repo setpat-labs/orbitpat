@@ -235,6 +235,17 @@ class Layout:
     def update_view(self):
         """Called many times a second. It only draws what has changed."""
         self.show_mic()
+        if (
+            self.remembered
+            and self.state in QUIET
+            and not (self.page or self.reading or self.auto or self.checking or self.retry_undo or self.undoing)
+        ):
+            # Closing Earlier chat redraws the view without refreshing the buttons.
+            if self.deferred:
+                self.just_saved.extend(self.deferred)
+                self.deferred = []
+            if self.state != "error":
+                self.offered = True
         moment = Moment() if self.reading or self.page else self.moment()
         self.show_map(moment)
         self.words_view.draw(moment)
@@ -444,10 +455,10 @@ class Layout:
             and self.muted()
         ):
             advice = MUTED
-        if undo and state != "error" and not self.auto and not self.reading and not self.retry_undo:
-            self.offered = True
         if self.retry_undo and (not undo or self.auto) and not self.checking:
             advice = "Undo failed. You can retry when you finish."
+        if self.correction_warning and advice in CAPTIONS:
+            advice = self.correction_warning
         self.advise(advice)
         self.update_view()
         self.chat.draw(self.conversation())

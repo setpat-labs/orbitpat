@@ -140,6 +140,32 @@ class IndexTest(VaultFixture):
             self.open().save("text", "2026-12-17", "14:32")
         self.assertEqual(target.read_text(), "untouched")
 
+    def test_retry_restores_an_edit_after_the_last_revision_check(self):
+        index = self.open()
+        original = "- I like tea\n"
+        edited = original + "## Added elsewhere\n- I like coffee\n"
+        for replace in (False, True):
+            with self.subTest(replace=replace):
+                path = self.write(f"{FOLDER}/About me.md", original)
+                expected = worker.revision(path.stat())
+                exchange = worker.exchange
+
+                def edit(first, second, path=path, replace=replace, exchange=exchange):
+                    if path.read_text() == original:
+                        if replace:
+                            other = path.with_suffix(".new")
+                            other.write_text(edited)
+                            other.replace(path)
+                        else:
+                            with path.open("a") as out:
+                                out.write(edited[len(original) :])
+                    exchange(first, second)
+
+                with mock.patch.object(worker, "exchange", edit), self.assertRaises(worker.Changed):
+                    index.drop("About me", ["I like tea"], expected, retry=True)
+                self.assertEqual(path.read_text(), edited)
+                self.assertEqual(list(path.parent.iterdir()), [path])
+
     def test_a_damaged_index_is_removed(self):
         database = self.home / "index.db"
         database.write_bytes(b"not a database" * 100)

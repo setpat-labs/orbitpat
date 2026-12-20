@@ -32,6 +32,10 @@ class NoteChanged(RuntimeError):
     """The original entry can no longer be identified safely."""
 
 
+class Unconfirmed(RuntimeError):
+    """A complete request reached the pipe, but the worker did not report its outcome."""
+
+
 class Notes:
     def __init__(self, config):
         self.vault = config.vault
@@ -42,6 +46,7 @@ class Notes:
         self.process = None
         self.can_save = False
         self.saved = ""  # the last line that save() wrote, as facts() gives it
+        self.saved_in = self.saved_revision = None
         self.interrupted = None  # The exchange whose write could not be confirmed.
         self.learned = {}  # The original lines, so Undo cannot remove a later, equal fact.
         self.revision = None  # Last confirmed revision of the note about the user.
@@ -90,7 +95,7 @@ class Notes:
             raise NoteChanged
         if "error" in answer:
             raise RuntimeError(answer["error"])
-        if revisions := answer.get("revisions"):
+        if (revisions := answer.get("revisions")) and message.get("from", facts.NOTE) == facts.NOTE:
             before, after = revisions
             if before != self.revision:
                 self.learned.clear()  # An intervening edit was not ours.
@@ -98,8 +103,11 @@ class Notes:
         return answer
 
     def _exchange(self, process, request, seconds):
+        sent = False
         try:
-            process.stdin.write(request)
+            sent = process.stdin.write(request) == len(request)
+            if not sent:
+                raise RuntimeError("incomplete note request")
             answer, deadline = b"", time.monotonic() + seconds
             while not answer.endswith(b"\n"):
                 if not select.select([process.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
@@ -108,8 +116,10 @@ class Notes:
                 if not block:
                     raise RuntimeError("the notes program stopped")
                 answer += block
-        except Exception:
+        except Exception as error:
             self._discard()  # A late answer must not be taken for the next one.
+            if sent:
+                raise Unconfirmed(str(error)) from error
             raise
         return answer
 
@@ -139,14 +149,22 @@ class Notes:
             entry = f"{clock} {' '.join(text.split())}"
             self.interrupted = None
             try:
-                title = self._request({"save": text, "day": day, "time": clock}, 10, wanted)["saved"]
+                result = self._request({"save": text, "day": day, "time": clock}, 10, wanted)
             except (OSError, RuntimeError):
                 self.interrupted = receipt
                 raise
             self.saved = f"{day} {entry}"
+            self.saved_in, self.saved_revision = receipt, result["revision"]
             if receipt is not None:
                 receipt.append(self.saved)
-            return title
+            return result["saved"]
+
+    def saved_for(self, receipt):
+        """Wait for a stopped save to relinquish the worker before interpreting 'that'."""
+        with self.lock:
+            if self.interrupted is receipt:
+                raise Unconfirmed
+            return self.saved if self.saved_in is receipt else None
 
     def _open_folder(self):
         if not self.vault.is_dir():
@@ -185,10 +203,18 @@ class Notes:
             return []
         return sorted(self._request({"lines": facts.NOTE}, 5)["lines"], key=facts.day)
 
-    def unlearn(self, lines, *, wanted=lambda: True, owned=False):
+    def unlearn(self, lines, *, wanted=lambda: True, owned=False, retry=False, receipt=None):
         with self.lock:
             processes.check_request()
+            if not self.on or not wanted():
+                raise RuntimeError("the note request was stopped")
             message = {"from": facts.NOTE}
+            if receipt is not None:
+                if self.saved_in is not receipt or self.saved_revision is None:
+                    raise NoteChanged
+                day, entry = self.saved.split(" ", 1)
+                self._request({"from": day, "drop": [entry], "revision": self.saved_revision}, 10, wanted)
+                return
             if owned:
                 if self.revision is None or any(line not in self.learned for line in lines):
                     raise NoteChanged
@@ -196,6 +222,8 @@ class Notes:
                 if not lines:
                     return
                 message["revision"] = self.revision
+                if retry:
+                    message["retry"] = True
             self._open_folder()
             self._request({"drop": lines, **message}, 10, wanted)
             for line in lines:

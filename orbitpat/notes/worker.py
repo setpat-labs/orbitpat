@@ -2,7 +2,7 @@
 
 Reads one JSON object per line and answers each with one line:
   {"find": "a question"}                                   {"found": [{"title": ..., "text": ...}]}
-  {"save": "a text", "day": "2026-12-17", "time": "14:32"}  {"saved": "2026-12-17"}
+  {"save": "a text", "day": "2026-12-17", "time": "14:32"}  {"saved": "2026-12-17", "revision": [...]}
   {"lines": "About me"}        {"lines": ["2026-12-17: My name is Ana", "2026-12-17 14:32 a text"]}
   {"add": ["2026-12-17: ..."], "to": "About me", "day": "2026-12-17"}   {"lines": [...]}
   {"drop": ["2026-12-17: ..."], "from": "About me"}                     {"lines": [...]}
@@ -11,6 +11,7 @@ Indexing happens between requests, one file at a time, so a request never waits 
 """
 
 import contextlib
+import ctypes
 import json
 import math
 import os
@@ -90,6 +91,33 @@ class Changed(Exception):
 
 def revision(info):
     return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+def exchange(first, second):
+    """Linux RENAME_EXCHANGE keeps the displaced file available for verification."""
+    rename = getattr(ctypes.CDLL(None), "renameat2", None)
+    if not rename or rename(-100, os.fsencode(first), -100, os.fsencode(second), 2):
+        raise Changed  # No safe retry on this filesystem.
+
+
+def retry_drop(backup, full, before, written):
+    """Keep the original until we know the exchange displaced the expected revision."""
+    try:
+        exchange(backup, full)
+    except Changed:
+        os.remove(backup)  # The copy never went live.
+        raise
+    if revision(os.stat(backup, follow_symlinks=False))[:-1] != before[:-1]:
+        # An editor won the race after the last check. Restore it unless there has
+        # already been a further edit, in which case retain both files.
+        if revision(os.stat(full, follow_symlinks=False))[:-1] == written[:-1]:
+            exchange(backup, full)
+            if revision(os.stat(backup, follow_symlinks=False))[:-1] == written[:-1]:
+                os.remove(backup)
+        raise Changed
+    os.remove(backup)
+    after = revision(os.stat(full, follow_symlinks=False))
+    return before, after if written[:-1] == after[:-1] else None
 
 
 class Index:
@@ -193,8 +221,8 @@ class Index:
         return [{"title": title, "text": text} for title, text in zip(titles, found.values(), strict=True)]
 
     def save(self, text, day, clock):
-        self.append(day, day, f"- {clock} {' '.join(text.split())}\n")
-        return day
+        _, after = self.append(day, day, f"- {clock} {' '.join(text.split())}\n")
+        return {"saved": day, "revision": after}
 
     def append(self, title, day, lines):
         path = os.path.join(self.folder, title + ".md")
@@ -232,7 +260,7 @@ class Index:
                 entries[number] = entry[1].strip()
         return lines, entries
 
-    def drop(self, title, texts, expected=None):
+    def drop(self, title, texts, expected=None, retry=False):
         """Removes list entries. The rest of the note stays exactly as the user left it."""
         path = os.path.join(self.folder, title + ".md")
         full = os.path.join(self.vault, path)
@@ -241,13 +269,13 @@ class Index:
                 raise Changed
             return
         for _ in range(5):
-            if revisions := self._drop(full, title, texts, expected):
+            if revisions := self._drop(full, title, texts, expected, retry):
                 self.update(path, {})
                 self.db.commit()
                 return revisions
         raise OSError("the note keeps changing")
 
-    def _drop(self, full, title, texts, expected=None):
+    def _drop(self, full, title, texts, expected=None, retry=False):
         """False when somebody else, such as Obsidian, saved the note in the meantime."""
 
         before = revision(os.stat(full))
@@ -262,6 +290,10 @@ class Index:
         # A finished copy takes the place of the note, so a crash cannot leave half of it.
         flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
         copy = os.path.join(self.vault, self.folder, ".orbitpat-copy")
+        if retry:
+            # Never leave a displaced note at the reusable path, even if the worker dies.
+            copy += "-" + os.urandom(12).hex()
+            flags |= os.O_EXCL
         with open(os.open(copy, flags, 0o600), "wb") as note:
             note.writelines(lines)
             note.flush()
@@ -271,6 +303,8 @@ class Index:
         if revision(os.stat(full)) != before:
             os.remove(copy)
             return False
+        if retry:
+            return retry_drop(copy, full, before, written)
         os.replace(copy, full)
         after = revision(os.stat(full))
         # Rename can change ctime. A different inode, size or mtime is not our copy.
@@ -301,15 +335,15 @@ def serve(index, requests=0, answers=1):
     def answer(request):
         nonlocal scan
         if "save" in request:
-            return {"saved": index.save(request["save"], request["day"], request["time"])}
+            return index.save(request["save"], request["day"], request["time"])
         revisions = None
         if "add" in request:
             revisions = index.append(request["to"], request["day"], "".join(f"- {line}\n" for line in request["add"]))
         title = request.get("lines") or request.get("to") or request.get("from")
         if title:
             if "drop" in request:
-                if "revision" in request:  # Undo only ever concerns the note about the user.
-                    revisions = index.drop(title, request["drop"], request["revision"])
+                if "revision" in request:
+                    revisions = index.drop(title, request["drop"], request["revision"], request.get("retry", False))
                 else:
                     known = index.entries(title)
                     places = [known[line] for line in request["drop"] if line in known]

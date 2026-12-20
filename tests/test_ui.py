@@ -1075,7 +1075,7 @@ signal.pause()
         app.picker.pick = lambda statements, stop: (statements, len(statements))
         app.notes.unknown = lambda statements: [fact for fact in statements if fact not in map(facts.bare, lines)]
         app.notes.learn, app.notes.facts = learn, lambda: list(lines)
-        app.notes.unlearn = lambda gone, *, wanted=None, owned=False: [lines.remove(line) for line in gone]
+        app.notes.unlearn = lambda gone, **options: [lines.remove(line) for line in gone]
         idle = mock.patch("orbitpat.ui.remember.IDLE_MS", 10)
         idle.start()
         self.addCleanup(idle.stop)
@@ -1449,7 +1449,7 @@ signal.pause()
         app.picker.pick = lambda statements, stop: self.picked.append(statements) or (list(kept), len(statements))
         app.notes.unknown = list
         app.notes.learn = lambda found: [f"2026-12-17: {fact}" for fact in found]
-        app.notes.unlearn = lambda lines, *, owned: self.dropped.extend(lines)
+        app.notes.unlearn = lambda lines, **options: self.dropped.extend(lines)
         self.dropped = []
         with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
             self.ask(words)
@@ -1624,6 +1624,176 @@ signal.pause()
                 self.assertFalse(app.undo_button.visible)
                 self.assertEqual(path.read_bytes(), edited)
 
+    def fail_undo(self, lines):
+        app = self.app
+        app.added.extend(lines)
+        app._offer(lines)
+        with mock.patch.object(app.notes, "unlearn", side_effect=OSError):
+            app.undo()
+            self.wait_for(lambda: app.retry_undo, "Retry Undo")
+
+    def test_correction_after_failed_undo_preserves_an_external_replacement(self):
+        app, notes = self.app, self.notes_worker()
+        self.ask("I live in Paris.")
+        app.said_in["I live in Paris"] = [app.turns[-1]]
+        self.fail_undo(notes.learn(["I live in Paris"]))
+        path = notes.vault / "Orbitpat" / "About me.md"
+        original = path.read_bytes()
+        replacement = path.with_suffix(".new")
+        replacement.write_bytes(original)
+        replacement.replace(path)
+        self.ask("No, I said Perris.")
+        self.wait_for(lambda: not app.added, "the correction")
+        self.assertEqual(path.read_bytes(), original)
+        self.assertIn("The note changed", self.line())
+        self.assertFalse(app.retry_undo)
+
+    def test_forget_keeps_pending_facts_when_cancelled_or_refused_before_writing(self):
+        app, notes = self.app, self.notes_worker()
+        notes.learn(["I like tea"])
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda words, stop: (words, len(words))
+        with mock.patch("orbitpat.ui.remember.IDLE_MS", 60000):
+            for cancel in (True, False):
+                with self.subTest(cancel=cancel):
+                    self.ask("I like tea and I like coffee.")
+                    owners = {key: list(value) for key, value in app.said_in.items()}
+                    self.review("Forget that.")
+                    if cancel:
+                        entered, resume = threading.Event(), threading.Event()
+                        self.addCleanup(resume.set)
+                        unlearn = notes.unlearn
+
+                        def wait(*args, entered=entered, resume=resume, unlearn=unlearn, **kwargs):
+                            entered.set()
+                            resume.wait(5)
+                            unlearn(*args, **kwargs)
+
+                        with mock.patch.object(notes, "unlearn", wait):
+                            app.auto = True
+                            app.ask()
+                            self.wait_for(entered.is_set, "the selected fact")
+                            self.press("Escape")
+                            resume.set()
+                            self.wait_for(lambda: not app.note_jobs, "cancellation")
+                    else:
+                        scratch = notes.vault / "Orbitpat" / ".orbitpat-copy"
+                        scratch.mkdir()
+                        app.ask()
+                        self.wait_for(lambda: app.state == "error", "the failed write")
+                        scratch.rmdir()
+                    self.assertEqual(app.waiting, ["I like tea", "I like coffee"])
+                    self.assertEqual(app.said_in, owners)
+        with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+            app.mind_memory()
+            self.wait_for(lambda: not app.waiting, "idle learning")
+        self.assertEqual(list(map(facts.bare, notes.facts())), ["I like tea", "I like coffee"])
+
+    def test_a_deferred_offer_becomes_a_target_only_when_shown(self):
+        app, notes = self.app, self.notes_worker()
+        for cover, uncover in ((app.read, app.stop_reading), (app.open_settings, app.close_settings)):
+            with self.subTest(cover=cover.__name__):
+                self.ask("What is Mars?")
+                cover()
+                lines = notes.learn(["I like coffee"])
+                app.added.extend(lines)
+                app.learned(None, [], lines)
+                self.assertFalse(app.just_saved)
+                uncover()
+                self.assertIn("I’ll remember: “I like coffee”", self.seen())
+                self.ask("Forget that.")
+                self.assertFalse(notes.facts())
+
+    def test_forget_that_cannot_target_a_replacement_of_the_displayed_offer(self):
+        app, notes = self.app, self.notes_worker()
+        lines = notes.learn(["I like coffee"])
+        app.added.extend(lines)
+        app.learned(None, [], lines)
+        self.assertIn("I like coffee", self.seen())
+        path = notes.vault / "Orbitpat" / "About me.md"
+        original = path.read_bytes()
+        replacement = path.with_suffix(".new")
+        replacement.write_bytes(original)
+        replacement.replace(path)
+        self.ask("Forget that.")
+        self.assertEqual(path.read_bytes(), original)
+        self.assertIn("The note changed", app.response)
+
+    def test_failed_undo_stays_in_its_conversation_and_requires_notes(self):
+        app, notes = self.app, self.notes_worker()
+        for boundary, drink in (
+            (app.reset_chat, "tea"),
+            (lambda: app.set_mode("quick"), "coffee"),
+            (app.toggle_notes, "water"),
+        ):
+            with self.subTest(drink=drink):
+                app.set_mode("hermes")
+                lines = notes.learn([f"I like {drink}"])
+                self.fail_undo(lines)
+                boundary()
+                self.assertFalse(app.undo_button.visible or app.remembered)
+                self.assertNotIn(drink, repr(app.moment()))
+                app.undo()
+                self.assertIsNone(app.undoing)
+                if not notes.on:
+                    app.toggle_notes()
+                self.assertIn(lines[0], notes.facts())
+
+    def test_queued_undo_cannot_reappear_or_write_after_clear_chat(self):
+        app, notes = self.app, self.notes_worker()
+        lines = notes.learn(["I like tea"])
+        app._offer(lines)
+        real, workers = notes.unlearn, []
+
+        def queued(*args, **kwargs):
+            workers.append(threading.current_thread())
+            real(*args, **kwargs)
+
+        with mock.patch.object(notes, "unlearn", queued), notes.lock:
+            app.undo()
+            self.wait_for(lambda: workers, "Undo to queue")
+            app.reset_chat()
+        workers[0].join(5)
+        self.assertFalse(workers[0].is_alive())
+        self.wait_for(app.events.empty, "the late Undo event")
+        self.assertFalse(app.remembered or app.undo_button.visible)
+        self.assertEqual(notes.facts(), lines)
+
+    def test_a_failed_undo_does_not_hide_the_outcome_of_a_later_save(self):
+        app, notes = self.app, self.notes_worker()
+        self.fail_undo(notes.learn(["I like tea"]))
+        exchange = notes._exchange
+
+        def lost(process, request, seconds):
+            reply = exchange(process, request, seconds)
+            if b'"save"' in request:
+                raise OSError("the reply was lost")
+            return reply
+
+        with mock.patch.object(notes, "_exchange", lost):
+            self.review("Remember that my locker is 42.")
+            app.ask()
+            self.wait_for(lambda: app.state == "error", "the lost receipt")
+        before = notes.facts()
+        self.ask("Forget that.")
+        self.assertIn("couldn’t confirm", app.response)
+        self.assertEqual(notes.facts(), before)
+        self.ask("Remember that my locker is 43.")
+        self.ask("Forget that.")
+        self.assertEqual(notes.facts(), before)
+        self.assertTrue(app.retry_undo)
+
+    def test_a_confirmed_save_cannot_target_an_external_duplicate(self):
+        notes = self.notes_worker()
+        self.ask("Remember that my locker is 42.")
+        path = next((notes.vault / "Orbitpat").glob("*.md"))
+        raw = path.read_bytes()
+        edited = raw + b"## Editor\n" + raw.splitlines(keepends=True)[-1]
+        path.write_bytes(edited)
+        self.ask("Forget that.")
+        self.assertEqual(path.read_bytes(), edited)
+        self.assertIn("The note changed", self.app.response)
+
     def test_a_remembered_fact_is_what_stands_out(self):
         app = self.app
         app._offer(["2026-12-17: I have a dog"])
@@ -1662,7 +1832,7 @@ signal.pause()
         self.assertIn("“I have a dog • I have a cat”", self.seen())
         app.undo()
         self.wait_for(lambda: undone.called, "Undo")
-        undone.assert_called_once_with([dog, cat], owned=True)
+        undone.assert_called_once_with([dog, cat], owned=True, retry=False, wanted=mock.ANY)
 
     def test_remembering_never_gets_in_the_way(self):
         app = self.app
@@ -1727,7 +1897,7 @@ signal.pause()
 
         app.picker.ready = lambda: True
         app.notes.unknown, app.notes.learn, app.notes.facts = list, learn, lambda: list(lines)
-        app.notes.unlearn = lambda gone, *, wanted=None: [lines.remove(line) for line in gone]
+        app.notes.unlearn = lambda gone, **options: [lines.remove(line) for line in gone]
         meanwhile("We are moving to Oslo in March and I ski.", "Forget that.")
         self.assertEqual(app.response, "I forgot that you're moving to Oslo in March; you ski.".replace("'re", " are"))
         self.assertEqual((lines, app.remembered), (["2026-12-01: I am allergic to peanuts"], []))

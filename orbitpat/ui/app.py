@@ -165,20 +165,23 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
     def pump(self):
         while not self.events.empty():
             turn, key, data = self.events.get()
-            if key == "note" or (turn is not None and (key, data) == ("fail", "note")):
+            if key == "note" or (isinstance(turn, int) and (key, data) == ("fail", "note")):
                 self.note_jobs -= 1
                 self.mind_memory()
-            if key == "learned":
-                self.learned(*data)
-            elif key == "undo_changed":
-                self.undo_changed()
-            elif key == "undone" or (turn, key, data) == (None, "fail", "note"):
-                self.finish_undo(key == "fail")
+            if turn is self.memory:
+                if key == "learned":
+                    self.learned(*data)
+                elif key == "undo_changed":
+                    self.undo_changed()
+                elif key == "forgot":
+                    self.forgot(*data)
+                elif key == "correction_changed":
+                    self.correction_warning = "The note changed. Please check the correction in your notes."
+                    self.forgot(*data)
+                elif key in ("undone", "fail"):
+                    self.finish_undo(key == "fail")
             elif key == "armed" and turn != self.turn:
                 end(data[0])  # Stop between the detector becoming ready and the microphone opening.
-            elif key == "forgot":
-                if turn is None or turn == self.turn:  # A correction or a still-current request.
-                    self.forgot(*data)
             elif (key, data) == ("fail", "map"):
                 pass  # The answer does without it, in a conversation too.
             elif key == "map":
