@@ -57,6 +57,7 @@ class Settings:
         self.hermes.stop()
         self.leave_memory()
         self.clear()
+        self.get_ready()
 
     # The pages
 

@@ -47,6 +47,7 @@ class AudioCheck:
         state, title, body, self.words, self.wav, self.source = self.saved_view
         self.saved_view = None
         self.not_new()
+        self.get_ready()
         self.show(state, title, body)
 
     def leave_check(self):
@@ -90,6 +91,7 @@ class AudioCheck:
 
     def check_heard(self, words):
         self.step = QUESTION
+        self.get_ready()  # Not earlier: until here, the voice and the recogniser were loading.
         self.show("idle", "It works. I heard you say:", words)
 
     def check_action(self):

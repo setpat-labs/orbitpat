@@ -141,6 +141,8 @@ class HandsFree:
         # Keep the loaded model, unless it is busy with an answer nobody wants any more.
         model = None if writing else self.hermes.process
         processes.kill_all(keep=(model, self.speech_engine.speaker.process))
+        if writing:
+            self.get_ready()
         self.mic_level = 0.0
         self.source = self.words = ""
         self.wav = b""
@@ -178,6 +180,7 @@ class HandsFree:
         self.turn += 1
         self.source, self.words, self.wav = "auto", "", b""
         self.note = note
+        self.get_ready()
         self.show("hearing", "Getting ready", "")
         try:
             detector = self.speech_engine.start_detector()

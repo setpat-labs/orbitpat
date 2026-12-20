@@ -55,10 +55,10 @@ def default_vault():
     return Path.home() / "Documents" / f"{APP_NAME} Vault"
 
 
-def memory_gb(file=Path("/proc/meminfo")):
-    """All the memory of this computer in GB, or None when the system does not say."""
+def memory_gb(file=Path("/proc/meminfo"), kind="MemTotal"):
+    """All the memory of this computer in GB, or None when the system does not say. "MemAvailable" is the free part."""
     try:
-        return int(re.search(r"^MemTotal:\s+(\d+) kB", file.read_text(), re.MULTILINE)[1]) / 1e6
+        return int(re.search(rf"^{kind}:\s+(\d+) kB", file.read_text(), re.MULTILINE)[1]) / 1e6
     except (OSError, TypeError):
         return None
 

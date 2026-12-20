@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import APP_NAME, SCREEN_NAME, audio, config, context, processes, scene, ui
+from orbitpat import APP_NAME, SCREEN_NAME, agent, audio, config, context, processes, scene, speech, ui
 from orbitpat.config import Config, load
 from orbitpat.notes import facts
 from orbitpat.skins import SKINS
@@ -1736,6 +1736,69 @@ class WindowTest(unittest.TestCase):
         self.assertNotIn("seconds", self.seen())
         gate.set()
         self.wait_for(lambda: app.state == "done", "the answer")
+
+    def loads(self):
+        """What is loaded before anybody asks, from here on: a list that grows."""
+        loads, spoken = [], []
+        patch = mock.patch.object(agent.Hermes, "load", lambda hermes, *what, keep: loads.append((*what, keep)))
+        patch.start()
+        self.addCleanup(patch.stop)
+        voice = mock.patch.object(speech.Speech, "voice", lambda engine, text, name: spoken.append((text, name)))
+        voice.start()
+        self.addCleanup(voice.stop)
+        return loads, spoken
+
+    def test_the_model_and_the_voice_load_before_the_first_question(self):
+        loads, spoken = self.loads()
+        self.ask("My dog is called Biscuit.")
+        self.reopen()
+        self.app.speech = True
+        self.wait_for(lambda: spoken, "the voice, after the model")
+        self.assertEqual(loads, [(self.app.transcript.messages(""), "balanced", True)], "with what was said before")
+        self.assertIn("Biscuit", str(loads))
+        self.assertEqual(spoken, [("", "joe")])
+
+        loads.clear()
+        self.clear_chat()
+        self.wait_for(lambda: loads, "the model after Clear chat")
+        self.assertEqual(loads, [([], "balanced", True)], "nothing of the old chat")
+        loads.clear()
+        self.app.set_mode("quick")
+        self.run_for(0.05)
+        self.assertEqual(loads, [], "a tab with a model of its own")
+        self.app.set_mode("hermes")
+        self.app.set_policy("deep")
+        loads.clear()
+        self.app.get_ready()
+        self.wait_for(lambda: loads, "the chosen model")
+        self.assertEqual(loads, [([], "deep", False)])
+
+    def test_the_first_start_loads_no_model_while_it_tests_the_sound(self):
+        loads, _ = self.loads()
+        with mock.patch.object(audio, "muted", return_value=True):
+            self.reopen_with(Config(data_dir=self.data, vault=self.data / "vault", file=self.data / "config.toml"))
+        app = self.app
+        self.assertTrue(app.checking)
+        app.speech_engine.get_ready = lambda: None
+        self.converse()
+        app.check_microphone()
+        app.record()
+        app.release()
+        self.run_for(0.5)  # Longer than a window waits that has no test to do.
+        self.assertEqual(loads, [])
+        app.check_heard("What is the capital of China?")
+        self.wait_for(lambda: loads, "the model, when the recogniser has done its work")
+
+    def test_an_answer_that_is_broken_off_loads_the_model_again(self):
+        app, gate = self.app, threading.Event()
+        self.addCleanup(gate.set)
+        self.converse("What is Mars?")
+        app.hermes_reply = lambda words, history, tier, on_part: gate.wait(20) and "Red."
+        self.press()
+        self.wait_for(lambda: app.state == "thinking", "the question")
+        loads, _ = self.loads()
+        self.press("Escape")
+        self.wait_for(lambda: loads, "the model")
 
     def test_a_long_answer_scrolls_with_the_voice(self):
         app = self.app

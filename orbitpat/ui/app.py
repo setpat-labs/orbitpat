@@ -127,6 +127,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.audio_check(first=True)
         else:
             self.not_new()
+            self.timers["ready"] = self.root.after(300, self.get_ready)  # When the window is there.
 
     def work(self, key, function):
         turn = self.turn

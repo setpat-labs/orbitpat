@@ -30,24 +30,22 @@ for line in sys.stdin:
 
 # Answers with the identity it would give the model, like the real one.
 FAKE_HERMES = """
-import os
+import json, os, urllib.request
 class AIAgent:
     tools = None
     def __init__(self, **options):
+        self.url = options["base_url"]
         self.own = options.get("load_soul_identity")
         self.part = options.get("stream_delta_callback")
     def run_conversation(self, words, conversation_history):
+        if ":18549" not in self.url:
+            body = json.dumps({"messages": [words]}).encode()
+            assert b"Hello." in urllib.request.urlopen(self.url + "/chat/completions", body).read()
         for text in ("You ", None, "are"):
             self.part(text)
         path = os.path.join(os.environ["HERMES_HOME"], "SOUL.md")
         return {"final_response": open(path).read() if self.own else "what's verified, and what's left"}
 """
-FAKE_SERVER = """
-from unittest import mock
-URL = ALIAS = "local"
-start = mock.Mock(**{{"return_value.poll.return_value": {ended}}})
-"""
-
 # A recogniser with a fault, in the worker's own protocol. Whisper has none. It is told its name as the real one is.
 FAULTY = """
 import json, sys
@@ -130,7 +128,7 @@ class AskOnceTest(Fixture):
     def test_hermes_and_a_single_model_share_the_memory(self):
         backend, llama = self.llama()
         hermes = agent.Hermes(self.config)
-        hermes.command = lambda tier: [sys.executable, "-c", ECHO, tier]
+        hermes.command = lambda models: [sys.executable, "-c", ECHO, "hermes"]
         self.addCleanup(hermes.stop)
         hermes.reply("Hello", [], "deep")
         backend.ask("quick", "Hello")
@@ -226,7 +224,7 @@ input()
 print(json.dumps({"answer": "One. Two."}), flush=True)
 """
         hermes, parts = agent.Hermes(self.config), []
-        hermes.command = lambda tier: [sys.executable, "-c", program]
+        hermes.command = lambda models: [sys.executable, "-c", program]
         self.addCleanup(hermes.stop)
 
         def on_part(text):
@@ -250,7 +248,7 @@ for line in sys.stdin:
 """
         voice, hermes = speech.Speech(self.config), agent.Hermes(self.config)
         voice._voice_command = lambda name: [sys.executable, "-c", program, name]
-        hermes.command = lambda tier: [sys.executable, "-c", ECHO, tier]
+        hermes.command = lambda models: [sys.executable, "-c", ECHO, "hermes"]
         self.addCleanup(hermes.stop)
         hermes.reply("Hello", [], "fast")
         self.assertEqual(voice.voice(" one", "joe"), b"joe one")
@@ -487,7 +485,9 @@ class HermesTest(Fixture):
             folder.mkdir(parents=True)
         python.touch()
         (home / ".env").touch()
-        cmd = agent.Hermes(self.config).command("balanced")
+        hermes = agent.Hermes(self.config)
+        (self.data / "models/quick.gguf").unlink()
+        cmd = hermes.command(hermes.models())
         self.assertIn("--unshare-all", cmd)
         covered = [cmd[i + 1] for i, word in enumerate(cmd) if word == "--tmpfs"]
         self.assertIn(str(home), covered)
@@ -497,44 +497,47 @@ class HermesTest(Fixture):
         self.assertIn(str(home / "hermes-agent"), shown)
         self.assertNotIn(str(home / "sessions"), shown)
         self.assertNotIn(str(home / ".env"), shown)
-        self.assertEqual([p for p in shown if p.endswith(".gguf")], [str(self.data / "models/everyday.gguf")])
+        models = [str(self.data / f"models/{name}.gguf") for name in ("deep", "everyday")]
+        self.assertEqual(sorted(p for p in shown if p.endswith(".gguf")), models, "those that are installed")
 
-    def test_one_process_per_model(self):
+    def test_one_process_for_every_model(self):
         hermes = agent.Hermes(self.config)
-        hermes.command = lambda tier: [sys.executable, "-c", ECHO, tier]
+        hermes.command = lambda models: [sys.executable, "-c", ECHO, "hermes"]
         self.addCleanup(hermes.stop)
-        seen = []
+        seen = set()
         for tier in ("fast", "fast", "balanced", "deep", "fast"):
-            name, request = hermes.reply("Hello", turns(5), tier).split(" ", 1)
-            self.assertEqual(name, tier)
-            self.assertEqual(json.loads(request), {"words": "Hello", "history": turns(5)})
-            self.assertEqual(processes.children, {hermes.process}, "only one model is loaded at a time")
-            if hermes.process not in seen:
-                seen.append(hermes.process)
-        self.assertEqual(len(seen), 4, "the same model is reused between turns")
+            request = hermes.reply("Hello", turns(5), tier).split(" ", 1)[1]
+            self.assertEqual(json.loads(request), {"words": "Hello", "history": turns(5), "tier": tier})
+            self.assertEqual(processes.children, {hermes.process})
+            seen.add(hermes.process)
+        self.assertEqual(len(seen), 1, "session.py exchanges the model inside it")
+        self.config.model_path("deep").unlink()
+        with self.assertRaises(FileNotFoundError):
+            hermes.reply("Hello", [], "deep")
+        hermes.reply("Hello", [], "fast")
+        self.assertNotIn(hermes.process, seen, "other models are installed now, so the sandbox shows others")
         hermes.stop()
         self.assertFalse(processes.children)
         self.assertTrue(all(process.poll() is not None for process in seen))
 
     def test_a_crash_is_an_error_and_the_next_turn_recovers(self):
         hermes = agent.Hermes(self.config)
-        hermes.command = lambda tier: [sys.executable, "-c", "input()"]
+        hermes.command = lambda models: [sys.executable, "-c", "input()"]
         with self.assertRaises(RuntimeError):
             hermes.reply("Hello", [], "fast")
         self.assertIsNone(hermes.process)
-        hermes.command = lambda tier: [sys.executable, "-c", ECHO, tier]
+        hermes.command = lambda models: [sys.executable, "-c", ECHO, "hermes"]
         self.addCleanup(hermes.stop)
-        self.assertTrue(hermes.reply("Hello", [], "fast").startswith("fast"))
+        self.assertTrue(hermes.reply("Hello", [], "fast").startswith("hermes"))
 
-    def converse(self, ended=None):
-        """One question to the real worker. `ended` is the exit code of a model server that has stopped."""
+    def converse(self, **more):
+        """One question to the real worker."""
         home, source = self.data / "home", self.data / "source"
         home.mkdir()
         source.mkdir()
         (source / "run_agent.py").write_text(FAKE_HERMES)
-        (source / "llama_server.py").write_text(FAKE_SERVER.format(ended=ended))
-        worker = [sys.executable, str(speech.WORKERS / "conversation.py"), "llama", "model", "4", "0", str(source)]
-        request = json.dumps({"words": "Look up Mount Everest", "history": []}).encode()
+        worker = [sys.executable, str(speech.WORKERS / "conversation.py"), str(source)]
+        request = json.dumps({"words": "Look up Mount Everest", "history": [], **more}).encode()
         return sp.run(worker, input=request, capture_output=True, env={"HERMES_HOME": str(home)}, timeout=30)
 
     def test_hermes_gets_the_identity_of_a_voice_assistant(self):
@@ -545,8 +548,8 @@ class HermesTest(Fixture):
         self.assertIn("voice assistant", answer["answer"])
         self.assertEqual(parts, [{"part": "You "}, {"part": "are"}])
 
-    def test_a_server_that_stops_is_not_an_answer(self):
-        """Hermes then returns a sentence about steps and settings, which must not be read aloud."""
-        result = self.converse(ended=-9)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertNotIn(b'"answer"', result.stdout)
+    def test_a_rehearsal_gives_the_prompt_and_no_answer(self):
+        result = self.converse(rehearse=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (line,) = result.stdout.splitlines()
+        self.assertEqual(json.loads(line), {"prompt": {"messages": ["Look up Mount Everest"]}})

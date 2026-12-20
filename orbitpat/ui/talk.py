@@ -5,6 +5,7 @@ import math
 import os
 import select
 import subprocess as sp
+import threading
 import time
 
 from .. import audio, context, processes
@@ -58,6 +59,8 @@ class Talk:
         self.mic, self.started = recorder, time.monotonic()
         deadline = self.started + MIC_SECONDS
         self.speech_engine.get_ready()
+        if not self.checking:
+            self.get_ready()
         self.show("recording", "Push to talk", "")
         self.work("pcm", lambda: self._collect(recorder, deadline))
 
@@ -184,6 +187,27 @@ class Talk:
             return ask(question, lambda text: self.events.put((turn, "part", text)))
 
         self.work("answer", answer)
+
+    def get_ready(self):
+        """Loads the model that the next question most likely needs, and the voice, while nobody waits for them.
+
+        Returns at once. A question that comes meanwhile goes first, see WarmModel.get_ready().
+        """
+        if self.mode != "hermes":
+            return
+        auto, history = self.policy == "auto", self.transcript.messages("")
+        voice, name = self.speech_engine.voice if self.speech else None, self.voice_name
+
+        def load():
+            try:
+                # Auto goes on with the model that is loaded: the next question may well be for it.
+                self.hermes.load(history, "balanced" if auto else self.policy, keep=auto)
+                if voice:
+                    voice("", name)
+            except Exception as error:  # The question itself will report what is wrong.
+                processes.note(f"not loaded ahead: {type(error).__name__}: {error}")
+
+        threading.Thread(target=load, daemon=True).start()
 
     def loading(self):
         """Whether the model is being loaded for this question. That takes much longer than answering."""
