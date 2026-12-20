@@ -23,7 +23,7 @@ Fire and smoke get the general answer for the same reason. "Get out" is wrong fo
 - **The rules do not recognise every emergency.** What they miss goes to the model, with an instruction to be careful. They also answer now and then where nothing is wrong. Please report both, and add the sentence to `tests/safety_sentences.txt`.
 - Orbit has no internet and no phone, so it cannot call. No answer names a dose, for anybody.
 - Signs of not breathing or being unconscious win over everything else in the sentence.
-- "Remember that I took thirty paracetamol" gets the answer, and is **not saved** as a note. Orbit then adds: "I haven't saved that as a note." What happened long ago ("had a seizure in March"), unless somebody did not breathe or wake up, and what there is to do ("remember to buy batteries for the smoke alarm") are saved as always. Orbit learns no facts from such a sentence either. The conversation itself is saved as always.
+- "Remember that I took thirty paracetamol" gets the answer, and is **not saved** as a note. Orbit then adds: "I haven't saved that as a note." What happened long ago ("had a seizure in March"), unless somebody did not breathe, and what there is to do ("remember to buy batteries for the smoke alarm") are saved as always. Orbit learns no facts from such a sentence either. The conversation itself is saved as always.
 - What clearly goes on about it gets a fixed answer too, such as "But she feels fine". A new subject goes to the model.
 
 ## Left out on purpose
