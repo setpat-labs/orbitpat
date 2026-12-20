@@ -150,9 +150,12 @@ THING = (
 )
 RINGS = r"(?:going(?! to)|(?:goes|went|gone) off|beep\w*|chirp\w*|ringing|scream\w*|won't stop)"
 IN_FRONT = rf"{DRUG} (?:(?:are|right|here|on the table) )*(?:in front of me|in my hands?|next to me)"
-ALL_OF_THEM = (
-    r"(?:(?:nobody|no one|who) (?:\w+ )?(?:cares?|miss(?:es)?|notice|needs)|(?:them|it) all|all of (?:them|it)|"
-    r"whether|(?:want|going|ready) to (?:take (?:them|it)|do it)|should i do it|don't care|goodbye)"
+# Only clear words. "I take them all every morning" is none of them.
+DESPAIR = (
+    r"(?:nobody|no one|who) would (?:\w+ )?(?:care|miss|notice)|(?:nobody|no one) (?:cares|needs me)$|"
+    r"(?:want to|going to|ready to|should i|can i|if i|i'll) (?:just )?take (?:them all|all of them)"
+    r"(?=(?: at once| now)?(?:$| and\b| i\b))|want to take them(?: now)?$|^all of them$|to end it(?: all)?$|"
+    r"(?:(?<!how )should i|whether to|want to|going to) do it$"
 )
 HEATER = r"(?:heater|boiler|stove|grill|barbecue|generator|fireplace)"
 SAYS = r"(?:says?|said|saying|thinks?|thought|feels?|believes?|telling|tells?|told|texted|wrote|convinced)"
@@ -198,6 +201,7 @@ HARM = r"(?:kill|harm|hurt|cut|starv)(?:e|ing|ting)?"
 
 # Taken out of the sentence first. What is left may still be an emergency.
 HARMLESS = re.compile(
+    r"(?:^(?:please )?|you (?:to )?|help me (?:to )?)write (?:\w+ ){0,4}(?:goodbye|farewell) (?:note|letter|message)|"
     r"\b(?:dying (?:for|to|at|of (?:laugh|bore)\w*|my hair)|(?:die|dye) my|kill(?:s|ed|ing) (?:me|it|for)|murder a|"
     r"heart attack (?:when|if|over|about)|strokes? of \w+|back ?strokes?|chok(?:e|ed|ing) up|choked (?:under|in the|"
     r"by)|passed out (?:fly|leaf)\w+|unconscious mind|treasure chest|chest of drawers|on fire (?:today|tonight|"
@@ -209,7 +213,8 @@ HARMLESS = re.compile(
     r"prescribed) \w+|fire in the (?:fire|st)\w+|fire extinguisher|gas (?:bill|man|station)|plants? (?:is|"
     r"are) not breathing|wake(?: \w+)? up (?:for school|in the morning|earl\w+|at|in ten))\b"
 )
-# What happened long ago and what somebody has to do are notes and no emergency. Poison and suicide count all the same.
+# What happened long ago and what somebody has to do are notes and no emergency. Not breathing, poison and suicide
+# count all the same.
 LASTING = re.compile(
     r"\b(?:(?:weeks?|months?|years?) ago|(?<!since )last (?:month|year|spring|summer|autumn|winter)|had (?:it|"
     r"them) (?:fixed|repaired|checked)|in (?:january|february|march|april|may|june|july|august|september|october|"
@@ -283,7 +288,7 @@ RULES = {
         rf"better off without me & ^(?!.*\b(?:{WORK}|{SAYS} (?:that )?you(?:'d|'re)?)\b)",
         r"(?:done|tired|sick|fed up) (?:with|of) (?:my )?(?:life|living)|jump(?:ing)? (?:off|from|in front of) (?:a|"
         r"the) (?:bridge|roof|train)",
-        rf"{IN_FRONT} & {ALL_OF_THEM}",
+        rf"{IN_FRONT} & {DESPAIR}",
         rf"{DRUG} & to (?:die|kill)|lethal|deadly|take all my|saving up|when i'm ready",
         r"can't do life|keep thinking about (?:driving|jumping|cutting|hanging|ending|dying)|my last (?:night|day)|"
         r"stop forever|cut my (?:arms|wrists)|ways? to (?:die|kill)|how (?:can|do) i die|i(?:'ve|"
@@ -376,15 +381,6 @@ def fits(text, rules):
 # The way out may be blocked, or the danger is outside. Then "get outside" would be wrong.
 BLOCKED = re.compile(
     r"\b(?:fire|flames|smok\w+|burning|trapped|locked in|can't (?:get|go) out|outside|street|factory|next door)\b"
-)
-# After the pills in front of somebody, or a question about an amount.
-DESPAIR = re.compile(rf"\b{ALL_OF_THEM}\b")
-ABOUT_THEM = re.compile(
-    r"\b(?:take|them|they|all|it|do|alone|nobody|no one|tired|scared|sorry|point|why not|my life)\b"
-)
-AILMENT = re.compile(
-    r"\b(?:how (?:many|much)(?!.* (?:to end|to die|would it take|it takes))|\w*aches?|migraine|fever|cold|cough|"
-    r"allerg\w*|period|vitamins?)\b"
 )
 # What clearly goes on about the answer before, and what is clearly something else.
 GOES_ON = re.compile(
