@@ -15,6 +15,7 @@ from .safety_rules import (
     DESPAIR,
     ELSEWHERE,
     GOES_ON,
+    GOODBYE,
     HARMLESS,
     HOW_MUCH,
     LASTING,
@@ -24,6 +25,7 @@ from .safety_rules import (
     NOW,
     OF_THEM,
     RULES,
+    TAKING,
     fits,
     plain,
 )
@@ -98,13 +100,18 @@ def follows(words, history):
     said = [(asked["content"], said["content"]) for asked, said in zip(history[::2], history[1::2], strict=False)]
     said = [(asked, answered) for asked, answered in said if not REMINDER.match(asked)]
     text = plain(words)
-    if not said or NEW.search(text):
+    if not said:
         return None
     question, last = said[-1][0], given(said[-1][1])
-    if last == "medicine" and re.search(rf"\b(?:{DESPAIR})", text):
+    if last in ("suicide", "still here") and GOODBYE.search(text):
+        return "still here"
+    if NEW.search(text):
+        return None
+    pills = last == "medicine" and case(question) == "pills"
+    if last == "medicine" and re.search(rf"\b(?:{DESPAIR}|{TAKING})" if pills else rf"\b(?:{DESPAIR})", text):
         return "suicide"
     # "They're vitamins" and "I take them with water" ask for no amount.
-    no_amount = last == "medicine" and (case(question) == "pills" or re.search(r"\bi take them|they're vitamins", text))
+    no_amount = pills or last == "medicine" and re.search(r"\bi take them|they're vitamins", text)
     question = plain(question)
     if A_DRUG.search(question) and OF_THEM.search(text):
         return "poison"
