@@ -148,7 +148,7 @@ def _it(text, history, atlas, notes):
     if not place:
         return None
     start, end = parts.span(key)
-    full = f"{parts.string[:start]}{place.name}{parts.string[end:]}"
+    full = f"{parts.string[:start]}{atlas.reference(place)}{parts.string[end:]}"
     if kind == "far":
         a, b = (place, parts["b"]) if key == "a" else (parts["a"], place)
         return full, atlas.between(a, b, parts["unit"], ways(parts))

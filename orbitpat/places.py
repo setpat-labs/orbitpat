@@ -300,8 +300,9 @@ class Atlas:
         if kind and kind[1] == "country":
             return [], ""
         rows = self.towns.get(fold(words))
-        if place and not (rows and "\tc" in rows[0] and fold(rows[0].split("\t")[1]) == fold(words)):
-            return [], ""  # Jamaica is not the part of New York here. Singapore is a town as well.
+        if place:
+            # A country can stand for its same-named capital, never for a namesake abroad.
+            return self._capital(place) if fold(words) == fold(place.name) else [], ""
         if rows:
             return self._towns(rows), "" if kind else rows[0].split("\t")[7].replace("c", "")
         # "in" may be part of the town name. Try the last separator first,
@@ -322,6 +323,16 @@ class Atlas:
                 rows = self.towns.get(fold(words[: space.start()]), ())
                 matches.extend(self._towns(rows, country))
         return list(dict.fromkeys(matches)), ""
+
+    def _capital(self, place):
+        if place.kind != "country":
+            return []
+        key = fold(place.name)
+        return [
+            town
+            for town in self._towns(self.towns.get(key, ()), place.country)
+            if town.capital and fold(town.name) == key
+        ]
 
     def _country(self, words):
         return self.country_names.get(fold(re.sub(r"^the ", "", words, flags=re.IGNORECASE)))
@@ -387,8 +398,48 @@ class Atlas:
             return [OnTheMap(BOTH, "", found.answer, found)]
         # An article is about one of several places with one name, and often not about the largest.
         others = more(words) if not found or len(found.places) == 1 else []
+        if found and len(found.places) == 1:
+            (place,) = found.places
+            qualifiers = self._qualifiers(place)
+            if qualifiers is not None:
+                # Full-text search can still return the other town. Without a matching
+                # article, give the location from the map alone.
+                others = [s for s in others if self._matches(place, qualifiers, s)]
+                if not others:
+                    found = self.describe(found.places, found.kind)
+                    return [OnTheMap(BOTH, "", found.answer, found)]
         # With Wikipedia there is only room for the credit that the licence asks for.
         return [*others, OnTheMap(GEONAMES if others else BOTH, "", found.facts, found)] if found else others
+
+    def _qualifiers(self, place):
+        """Country or region names that distinguish this town. None for an unambiguous name."""
+        others = self._others(place, ()) if place.kind == "town" else []
+        if not others:
+            return None
+        country = place.country.removeprefix("the ")
+        choices = (place.region, country) if country == "United States" else (country, place.region)
+        shared = {fold(place.name)}
+        for other in others:
+            shared.update((fold(other.country.removeprefix("the ")), fold(other.region)))
+        return [q for q in choices if q and fold(q) not in shared]
+
+    def reference(self, place):
+        """Keep a resolved namesake distinct when expanding a question for Wikipedia."""
+        qualifiers = self._qualifiers(place)
+        return f"{place.name}, {qualifiers[0]}" if qualifiers else place.name
+
+    def _matches(self, place, qualifiers, article):
+        title = fold(article.title)
+        if title != fold(place.name):
+            return any(title == fold(f"{place.name}, {q}") for q in qualifiers)
+        # A capital's article often has just the town name as its title. A
+        # sentence mentioning both namesakes does not tell us which it covers.
+        lead = f" {fold(article.text.partition('. ')[0])} "
+        if not any(f" {fold(q)} " in lead for q in qualifiers):
+            return False
+        return not any(
+            f" {fold(q)} " in lead for other in self._others(place, ()) for q in self._qualifiers(other) or ()
+        )
 
     def find(self, words):
         """Found, or None when the question is not clearly about a place on the map."""
@@ -480,7 +531,7 @@ class Atlas:
 
         def choices(value):
             if isinstance(value, Place):
-                return ([value] if value.kind == "town" else []), ""
+                return ([value] if value.kind == "town" else self._capital(value)), ""
             return self.named(value, countries=False)
 
         (a, doubt), (b, other) = choices(one), choices(two)
@@ -489,15 +540,21 @@ class Atlas:
         pairs = self._meant(a, b)
         if not pairs:
             return None
+        miles = bool(unit) and unit.lower() == "miles"
         if len(pairs) > 2:
             firsts, seconds = (list(dict.fromkeys(places)) for places in zip(*pairs, strict=True))
             name, towns = (one, firsts) if len(firsts) > 1 else (two, seconds)
             one, two = (self._full_name(town, towns) for town in towns[:2])
             answer = f"There are several places called {name.strip(' ,')}, such as {one} and {two}."
             return Found(
-                tuple(towns[:2]), answer=f"{answer} Please ask again with the country or the region.", kind="far"
+                tuple(towns[:2]),
+                answer=f"{answer} Please ask again with the country or the region.",
+                kind="far",
+                pairs=tuple(pairs),
+                ways=ways,
+                miles=miles,
             )
-        miles, sentences, lines = bool(unit) and unit.lower() == "miles", [], []
+        sentences, lines = [], []
         for first, second in pairs:
             number = rounded(distance(first, second) / (MILE if miles else 1))
             unit = ("mile" if miles else "kilometre") + "s" * (number != "1")

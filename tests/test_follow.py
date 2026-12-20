@@ -32,11 +32,15 @@ oslo|Oslo|NO|Oslo|59.9127|10.7461|709037|c
 paris|Paris|FR|Île-de-France|48.8534|2.3488|2138551|c
 paris|Paris|US|Texas|33.6609|-95.5555|24782|
 porto|Porto|PT|Porto|41.1496|-8.6110|249633|
+portugal|Portugal|US|Elsewhere|40|-80|20000|
 sarajevo|Sarajevo|BA||43.8486|18.3564|696731|c
 simferopol|Simferopol|||44.9572|34.1108|336460|
+singapore|Singapore|SG||1.2897|103.8501|5638700|c
+singapore|Singapore|US|Elsewhere|41|-80|20000|
 springfield|Springfield|US|Missouri|37.2153|-93.2982|170188|
 springfield|Springfield|US|Massachusetts|42.1015|-72.5898|155929|
 springfield|Springfield|US|Illinois|39.8017|-89.6437|114394|
+sydney|Sydney|AU|New South Wales|-33.8679|151.2073|5557233|
 """
 OTHERS = SHAPES["others"] | {"NO": "Norway", "BA": "Bosnia and Herzegovina"}
 COUNTRIES = [*SHAPES["countries"], ["RU", ["", "Russia"], "", [[0]]], ["SY", ["", "Syria"], "", [[0]]]]
@@ -361,6 +365,61 @@ class FollowTest(unittest.TestCase):
         self.assertIsNone(self.look_up(locate, history))
         self.assertIsNone(self.look_up("And from Madrid?", history))
         self.assertEqual(self.look_up(replay, history), self.look_up(first))
+
+    def test_a_clarification_keeps_the_agreed_end_and_the_unit(self):
+        for first, direction in (
+            ("How far is Lisbon from Springfield in miles?", "from"),
+            ("How far is it from Springfield to Lisbon in miles?", "from"),
+            ("How far is it from Lisbon to Springfield?", "to"),
+        ):
+            with self.subTest(first):
+                initial = self.look_up(first)
+                self.assertIn("Please ask again", initial.answer)
+                self.assertEqual([p.name for p in initial.places], ["Springfield", "Springfield"])
+                self.assertFalse(initial.line)
+                answer = self.look_up(f"And {direction} Springfield, Illinois?", self.chat([first]))
+                self.assertEqual(answer, self.look_up(first.replace("Springfield", "Springfield, Illinois")))
+                self.assertIn("4,100 miles" if "miles" in first else "km", answer.line)
+        for first in ("How far is Cambridge from Springfield?", "How far apart are Lisbon and Springfield?"):
+            self.assertIsNone(self.look_up("And from Springfield, Illinois?", self.chat([first])))
+
+    def test_only_a_countrys_own_same_named_capital_can_stand_for_it(self):
+        for country in ("Singapore", "Portugal", "Crimea"):
+            history = self.chat([f"Show me a map of {country}."])
+            for words in ("How far is it from Sydney?", "How far is Sydney from there?"):
+                with self.subTest(country, words=words):
+                    found = self.look_up(words, history)
+                    if country != "Singapore":
+                        self.assertIsNone(found)
+                        continue
+                    self.assertIn("6,300 km", found.line)
+                    self.assertEqual({p.country for p in found.places}, {"Singapore", "Australia"})
+                    self.assertEqual(found, self.look_up(words.replace("it", country).replace("there", country)))
+
+    def test_a_namesake_keeps_its_qualifier_when_searching_for_an_article(self):
+        texas = context.Snippet("Wikipedia", "Paris, Texas", "A city in Texas.")
+        france = context.Snippet("Wikipedia", "Paris", "Paris is the capital of France.")
+        illinois = context.Snippet("Wikipedia", "Springfield, Illinois", "The capital of Illinois.")
+        other = context.Snippet("Wikipedia", "Springfield, Missouri", "A city in the United States.")
+        mixed = context.Snippet("Wikipedia", "Paris", "Paris in Texas shares its name with the capital of France.")
+        for name, right, wrong in (
+            ("Paris, Texas", texas, france),
+            ("Paris, France", france, texas),
+            ("Springfield, Illinois", illinois, other),
+        ):
+            with self.subTest(name):
+                history = self.chat([f"Show me a map of {name}."])
+                wiki = mock.Mock(return_value=[wrong, right])
+                articles = follow.look_up("Where is it?", history, True, self.atlas, notes, wiki)
+                wiki.assert_called_once_with(f"Where is {name}", history)
+                self.assertEqual(articles[:-1], [right])
+                self.assertIn(name.split(", ")[1], articles[-1].text)
+                for results in ([wrong], [mixed], []):
+                    wiki.return_value = results
+                    for words in ("Where is it?", f"Where is {name}?"):
+                        (source,) = follow.look_up(words, history, True, self.atlas, notes, wiki)
+                        self.assertIn(name.split(", ")[1], source.found.answer)
+                        self.assertNotIn("Wikipedia", source.source)
 
 
 if __name__ == "__main__":

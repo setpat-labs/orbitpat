@@ -377,6 +377,57 @@ class MapWindowTest(unittest.TestCase):
         self.app.reset_chat()
         self.assertEqual(self.ask("Can you find out where it is?", shown=False), "It is there.")
 
+    def test_a_reopened_clarification_keeps_the_capital_but_no_old_displays(self):
+        rows = """
+westland|Westland|WE|West|5|4|50000|c
+harbour|Harbour|EA|North|8|18|70000|
+harbour|Harbour|EA|Central|5|17|60000|
+harbour|Harbour|EA|South|2|18|50000|
+"""
+        map_file(self.data, FILE.replace("\nend\n", rows.replace("|", "\t") + "end\n"))
+        for first, retry, names in (
+            ("How far is it from Harbour in miles?", "And from Harbour, South?", ("Westland", "Harbour")),
+            ("How far is it from Harbour to there?", "And from Harbour, South?", ("Harbour", "Westland")),
+        ):
+            self.app.reset_chat()
+            self.ask("Show me a map of Westland.")
+            self.close(self.app)
+            self.open()
+            self.assertIn("Please ask again", self.ask(first))
+            self.assertEqual(self.app.mapped_names, ("Harbour", "Harbour"))
+            self.close(self.app)
+            self.open()
+            self.assertFalse(self.app.mapped_places)
+            self.ask(retry)
+            self.assertEqual(self.app.mapped_names, names)
+            self.assertIn("miles" if "miles" in first else "km", self.texts("sign")[-1])
+            self.assertEqual({p.region for p in self.app.mapped_places}, {"West", "South"})
+            self.assertNotIn('"lookup"', self.app.transcript.path.read_text())
+            self.app.reset_chat()
+            self.assertEqual(self.ask(retry, shown=False), "It is there.")
+
+    def test_a_reopened_namesake_never_credits_an_article_about_the_other_town(self):
+        wrong = context.Snippet("Wikipedia", "Twinport", "Twinport is in Eastland.")
+        right = context.Snippet("Wikipedia", "Twinport, Westland", "The smaller town is in Westland.")
+        for articles in ([wrong, right], [wrong], []):
+            self.app.reset_chat()
+            self.ask("Show me a map of Twinport, Westland.")
+            self.close(self.app)
+            self.open()
+            self.app.wiki.find = mock.Mock(return_value=articles)
+            self.asked.clear()
+            answer = self.ask("Where is it?")
+            self.assertEqual(self.texts("sign"), ["Twinport, Westland"])
+            self.assertNotIn("Eastland", self.app.transcript.path.read_text())
+            if right in articles:
+                self.assertIn(right.text, self.asked[0])
+                self.assertNotIn(wrong.text, self.asked[0])
+                self.assertIn(right.label, self.app.turns[-1].found)
+            else:
+                self.assertFalse(self.asked)
+                self.assertNotIn("Wikipedia", self.app.transcript.path.read_text())
+                self.assertEqual(answer, "Twinport is in Westland, in South.")
+
     def test_an_alias_uses_one_display_slot_with_the_latest_spelling(self):
         row = "port west|Port West|WE|West|5|5|70000|\n"
         map_file(self.data, FILE.replace("\nend\n", "\n" + row.replace("|", "\t") + "end\n"))
