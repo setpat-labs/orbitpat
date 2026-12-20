@@ -227,14 +227,14 @@ class Talk:
             snippets = context.gather(sources, words, history)
             if turn != self.turn:
                 raise RuntimeError("nobody waits for it any more")
-            self.events.put((turn, "found", credits(snippets)))
             place = next((snippet.found for snippet in snippets if isinstance(snippet, OnTheMap)), None)
+            if about and not place:
+                return about  # No sources contributed to the capability answer.
+            self.events.put((turn, "found", credits(snippets)))
             if place and place.places:
                 self.events.put((turn, "place", place))
             if place and place.answer:
                 return place.answer
-            if about:
-                return about
             asked = context.prompt(for_model(words) if snippets else words, snippets)
             return ask(asked, lambda text: self.events.put((turn, "part", text)))
 

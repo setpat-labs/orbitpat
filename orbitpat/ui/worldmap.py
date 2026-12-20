@@ -201,7 +201,10 @@ class WorldMap:
                 self.picture = Picture(self.cv, chart)
                 if self.mode == "hermes":
                     places = (*chart.places, *self.chart_of.mapped_places)
-                    self.chart_of.mapped_places = tuple(dict.fromkeys(places))[:6]
+                    recent = {}
+                    for place in places:
+                        recent.setdefault(place.identity, place)
+                    self.chart_of.mapped_places = tuple(recent.values())[:6]
             except Exception as error:  # The window must go on: this runs in the same timer as everything else.
                 processes.note(f"map not drawn: {type(error).__name__}: {error}")
                 self.chart = self.chart_of = None

@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import places
+from orbitpat import places, sentences
 from orbitpat.config import Config
 from orbitpat.places import Atlas, distance
 from tools.map import build
@@ -208,8 +208,19 @@ class PlacesTest(unittest.TestCase):
             with self.subTest(name):
                 result = self.atlas.find("Show me a map of " + name)
                 self.assertEqual([(p.country, p.people) for p in result.places], [("the United States", 40000)])
-        self.assertEqual(self.atlas.find("Show me a map of Falls France").places[0].country, "France")
+        french = self.atlas.find("Show me a map of Falls France").places
+        self.assertEqual(french[0].country, "France")
+        self.assertIn("Falls, France", self.atlas.about("What maps did you show me?", french))
         self.assertFalse(self.atlas.find("Show me a map of Falls Portugal").places)
+
+    def test_long_display_labels_keep_all_six_locations_in_the_spoken_answer(self):
+        shown = tuple(
+            places.Place("town", "Riverton", "Westland", "The Long Northern District", lat=i, lon=10) for i in range(6)
+        )
+        answer = self.atlas.about("What maps did you show me?", shown)
+        self.assertEqual(sentences.clean(answer), answer)
+        for town in shown:
+            self.assertIn("Riverton" + town.coordinates, answer)
 
     def test_in_can_belong_to_the_town_before_a_country(self):
         towns = "lake in the hills|Lake in the Hills|US|Illinois|42|-88|29000|\n"

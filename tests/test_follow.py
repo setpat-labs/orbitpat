@@ -20,6 +20,9 @@ TOWNS = """
 barcelona|Barcelona|ES|Catalonia|41.3888|2.1590|1686208|
 berlin|Berlin|DE||52.5244|13.4105|3426354|c
 bergen|Bergen|NO|Vestland|60.3930|5.3242|291940|
+boston|Boston|US|Massachusetts|42.3584|-71.0598|653833|
+cambridge|Cambridge|GB|England|52.2000|0.1167|145674|
+cambridge|Cambridge|US|Massachusetts|42.3751|-71.1056|118403|
 florence|Florence|IT|Tuscany|43.7793|11.2463|349296|
 florida|Florida|US|Elsewhere|21.5246|-78.2258|63007|!
 jupiter|Jupiter|US|Florida|26.9342|-80.0942|62707|?
@@ -29,12 +32,13 @@ oslo|Oslo|NO|Oslo|59.9127|10.7461|709037|c
 paris|Paris|FR|Île-de-France|48.8534|2.3488|2138551|c
 paris|Paris|US|Texas|33.6609|-95.5555|24782|
 porto|Porto|PT|Porto|41.1496|-8.6110|249633|
+sarajevo|Sarajevo|BA||43.8486|18.3564|696731|c
 simferopol|Simferopol|||44.9572|34.1108|336460|
 springfield|Springfield|US|Missouri|37.2153|-93.2982|170188|
 springfield|Springfield|US|Massachusetts|42.1015|-72.5898|155929|
 springfield|Springfield|US|Illinois|39.8017|-89.6437|114394|
 """
-OTHERS = SHAPES["others"] | {"NO": "Norway"}
+OTHERS = SHAPES["others"] | {"NO": "Norway", "BA": "Bosnia and Herzegovina"}
 COUNTRIES = [*SHAPES["countries"], ["RU", ["", "Russia"], "", [[0]]], ["SY", ["", "Syria"], "", [[0]]]]
 FILE = "\n".join(
     [
@@ -323,6 +327,40 @@ class FollowTest(unittest.TestCase):
                     self.assertIn("miles" if "miles" in first else "km", replay.line)
                     for words in ("How far is it from Porto?", "Can you find out where it is?", "And from Porto?"):
                         self.assertIsNone(self.look_up(words, history), words)
+
+    def test_a_conjunction_inside_an_endpoint_does_not_change_the_pair(self):
+        city = "Sarajevo, Bosnia and Herzegovina"
+        for a, b in ((city, "Madrid"), ("Madrid", city)):
+            for first in (
+                f"How far is {a} from {b} in miles?",
+                f"How far is it from {a} to {b}?",
+                f"How far apart are {a} and {b}?",
+                f"Show me a map of {a} and {b}.",
+            ):
+                with self.subTest(first):
+                    initial = self.look_up(first)
+                    distance = self.look_up("How far apart are they?", self.chat([first]))
+                    self.assertEqual(distance.places, initial.places)
+                    self.assertIn("miles" if "miles" in first else "km", distance.line)
+                    history = self.chat([first, "How far apart are they?", "Show me the map again."])
+                    for words in ("Can you find out where it is?", "How far is it from Porto?", "And from Porto?"):
+                        self.assertIsNone(self.look_up(words, history))
+
+    def test_retries_keep_the_resolved_endpoint_or_leave_it_open(self):
+        locate = "Can you find out where it is?"
+        replay = "Can you show me the map again?"
+        for first in ("How far is Paris from Madrid?", "How far is Paris, Texas from Madrid?"):
+            history = self.chat([first])
+            original = self.look_up(first)
+            self.assertEqual(self.look_up(locate, history).places, original.places[:1])
+            self.assertEqual(self.look_up(replay, history), original)
+            self.assertEqual(self.look_up("And from Porto?", history).places[0], original.places[0])
+        first = "How far is Cambridge from Boston?"
+        history = self.chat([first])
+        self.assertIn("Cambridge in Massachusetts", history[-1]["content"])
+        self.assertIsNone(self.look_up(locate, history))
+        self.assertIsNone(self.look_up("And from Madrid?", history))
+        self.assertEqual(self.look_up(replay, history), self.look_up(first))
 
 
 if __name__ == "__main__":

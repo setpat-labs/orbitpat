@@ -11,7 +11,7 @@ from itertools import combinations
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import chart, context, safety
+from orbitpat import chart, context, safety, sentences
 from orbitpat.chart import HEIGHT, WIDTH, Chart, World
 from orbitpat.config import Config
 from orbitpat.places import Atlas, Found, Place
@@ -347,6 +347,71 @@ class MapWindowTest(unittest.TestCase):
         self.open()
         self.assertIn("can't confirm", self.ask("What maps did you show me?", shown=False))
 
+    def test_distance_context_survives_restart_without_new_namesakes(self):
+        extra = "westport|Westport|EA|South|1|19|900|\n"
+        data = FILE.replace("\nend\n", "\n" + extra.replace("|", "\t") + "end\n")
+        map_file(self.data, data.replace('"Eastland"', '"East and North"'))
+        for a, b in (("Westport", "Barcelona, East and North"), ("Barcelona, East and North", "Westport")):
+            self.app.reset_chat()
+            self.ask(f"How far is {a} from {b} in miles?")
+            signs = self.texts("sign")
+            self.assertIn("miles", signs[-1])
+            self.close(self.app)
+            self.open()
+            self.assertFalse(self.app.mapped_places)
+            self.ask("How far apart are they?")
+            self.assertEqual(self.texts("sign"), signs)
+            self.ask("Can you show me the map again?")
+            self.assertEqual(self.texts("sign"), signs)
+            self.close(self.app)
+            self.open()
+            self.assertEqual(self.ask("Can you find out where it is?", shown=False), "It is there.")
+            self.assertFalse(self.app.mapped_places)
+        self.ask("How far is Westport from Barcelona?")
+        self.close(self.app)
+        self.open()
+        self.ask("Can you find out where it is?")
+        self.assertEqual(self.texts("sign"), ["Westport, Westland"])
+        self.assertEqual(self.app.mapped_names, ("Westport",))
+        self.assertNotIn('"lookup"', self.app.transcript.path.read_text())
+        self.app.reset_chat()
+        self.assertEqual(self.ask("Can you find out where it is?", shown=False), "It is there.")
+
+    def test_an_alias_uses_one_display_slot_with_the_latest_spelling(self):
+        row = "port west|Port West|WE|West|5|5|70000|\n"
+        map_file(self.data, FILE.replace("\nend\n", "\n" + row.replace("|", "\t") + "end\n"))
+        for name in ("Oversea", "Barcelona", "Farpoint", "Edgeville", "Westport", "Port West", "Eastland"):
+            self.ask("Show me a map of " + name)
+        self.assertEqual(
+            self.app.mapped_names, ("Eastland", "Port West", "Edgeville", "Farpoint", "Barcelona", "Oversea")
+        )
+        answer = self.ask("What maps did you show me?", shown=False)
+        self.assertIn("Port West", answer)
+        self.assertNotIn("Westport", answer)
+        self.assertIn("Oversea", answer)
+
+    def test_six_namesakes_fit_in_the_final_answer_with_their_qualifiers(self):
+        rows = """
+ashford|Ashford|WE|England|1|2|70000|
+ashford|Ashford|WE|England|5|6|60000|
+springfield|Springfield|EA|Massachusetts|2|12|70000|
+springfield|Springfield|EA|Missouri|3|14|60000|
+halle|Halle|EA|Saxony-Anhalt|9|16|70000|
+halle|Halle|EA|North Rhine-Westphalia|5|18|60000|
+"""
+        map_file(self.data, FILE.replace("\nend\n", rows.replace("|", "\t") + "end\n"))
+        signs = []
+        for name in ("Ashford", "Springfield", "Halle"):
+            self.ask("Show me a map of " + name)
+            signs.extend(self.texts("sign"))
+        self.assertEqual(len(set(signs)), 6)
+        for words in ("What maps did you show me?", "Did you show me a map of Springfield, Illinois?"):
+            answer = self.ask(words, shown=False)
+            self.assertLessEqual(len(answer), sentences.LONGEST)
+            self.assertNotIn("Illinois", answer)
+            for label in signs:
+                self.assertIn(label, answer)
+
     def test_reopening_does_not_turn_an_unresolved_clip_into_a_map_reference(self):
         self.ask("Show me a map of Westport.")
         with mock.patch.object(self.app, "hermes_reply", side_effect=OSError):
@@ -557,6 +622,15 @@ class MapWindowTest(unittest.TestCase):
                 self.assertEqual(app.turns[-1].found, "")
         app.wiki.find.assert_not_called()
         self.assertFalse(self.asked)
+
+    def test_a_capability_fallback_does_not_save_unrelated_credits(self):
+        self.ask("Tell me a story.", shown=False)
+        note = context.Snippet("Note", "Synthetic itinerary", "Fold the map.")
+        self.app.sources[0] = lambda _: [note]
+        self.app.wiki.find = lambda *_: [context.Snippet("Wikipedia", "Map", "Cartography.")]
+        self.assertIn("can show", self.ask("Can you show me a map?", shown=False))
+        self.assertFalse(self.app.turns[-1].found)
+        self.assertNotIn(note.title, self.app.transcript.path.read_text())
 
     def test_an_emergency_stands_alone(self):
         app = self.app

@@ -46,8 +46,16 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
 
         def facts(words):
             depth = self.turns[-1].map_depth - 1 if self.turns else 0
+            lookups = tuple(t.lookup for t in self.transcript.turns[-depth:]) if depth else ()
             return follow.look_up(
-                words, self.history, bool(depth), self.atlas, self.notes.find, self.wiki.find, depth=depth
+                words,
+                self.history,
+                bool(depth),
+                self.atlas,
+                self.notes.find,
+                self.wiki.find,
+                depth=depth,
+                lookups=lookups,
             )
 
         # Each takes a question and returns context.Snippets. Ask once promises not to use notes.
@@ -182,6 +190,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         elif key == "found":
             self.turns[-1].found = data
         elif key == "place":
+            if self.mode == "hermes":
+                self.turns[-1].lookup = data
             self.find_map(data)
         elif key == "map":
             if self.turns and data[0] is self.turns[-1]:
