@@ -14,6 +14,8 @@ PYTHONPATH=. python3 tools/waits/measure.py ~/waits.json --idle 60
 - `--open 0 15`: seconds between opening the window and the first question. Newer versions load the Everyday model
   meanwhile.
 - `--cache warm cold`: with the model files in the disk cache, and without them. Needs no root.
+- `--confirm 3`: seconds between recognising a question and sending it, as with push to talk. The wait counts from
+  sending it.
 - `--first deep`: begins with the question for Deep, while Everyday may still be loading.
 - `--idle 60`: also what a loaded model costs while nobody asks: processor time, and on battery the power in watts.
 

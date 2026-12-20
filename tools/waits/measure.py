@@ -75,11 +75,18 @@ def open_window(hermes, speech, voice):
         threading.Thread(target=load, daemon=True).start()
 
 
+def confirm(hermes, history, tier, seconds):
+    """What push to talk does while the words wait for a yes: newer versions load the model that they need."""
+    if seconds and hasattr(hermes, "load") and "sure" in hermes.load.__code__.co_varnames:
+        threading.Thread(target=hermes.load, args=[list(history), tier], kwargs={"sure": True}, daemon=True).start()
+    time.sleep(seconds)
+
+
 def available():
     return config.memory_gb(kind="MemAvailable") if "kind" in config.memory_gb.__code__.co_varnames else None
 
 
-def converse(settings, seconds_open, turns):
+def converse(settings, seconds_open, turns, seconds_confirm):
     """One conversation from a standstill. {name of the wait: seconds}, and the free memory in GB."""
     hermes, speech = agent.Hermes(settings), Speech(settings)
     voice = settings.installed_voices()[0] if settings.speech_python.is_file() else None
@@ -88,6 +95,7 @@ def converse(settings, seconds_open, turns):
         open_window(hermes, speech, voice)
         time.sleep(seconds_open)
         for name, words, tier in turns:
+            confirm(hermes, history, tier, seconds_confirm)
             answer, waits[name] = ask(hermes, speech, voice, words, history, tier)
             history += [{"role": "user", "content": words}, {"role": "assistant", "content": answer}]
             memory[tier] = available()
@@ -156,6 +164,7 @@ def main():
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--open", type=float, nargs="+", default=[0, 15], help="seconds from opening to the question")
     parser.add_argument("--cache", nargs="+", choices=("warm", "cold"), default=["warm", "cold"])
+    parser.add_argument("--confirm", type=float, default=0, help="seconds between hearing a question and the yes to it")
     parser.add_argument("--first", choices=("everyday", "deep"), default="everyday", help="the model to begin with")
     parser.add_argument("--idle", type=float, default=0, help="also watch a loaded model rest for so many seconds")
     options = parser.parse_args()
@@ -172,7 +181,7 @@ def main():
                         with file.open("rb") as handle:
                             while handle.read(1 << 24):
                                 pass
-                waits, memory = converse(settings, seconds, turns)
+                waits, memory = converse(settings, seconds, turns, options.confirm)
                 results.append({"cache": cache, "open": seconds, "waits": waits, "available_gb": memory})
                 said = ", ".join(f"{name} {wait:.1f}" for name, wait in waits.items())
                 print(f"run {run + 1}, {cache}, open for {seconds:g} s: {said}", flush=True)
