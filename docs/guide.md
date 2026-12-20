@@ -163,7 +163,7 @@ These are typical times on a Steam Deck, from sending the question to having the
 | One question, Everyday | 8.4 | 4.5 | 5.3 | 2.0 |
 | One question, Deep | 13.8 | 7.6 | 6.9 | 3.1 |
 
-This is the middle of five questions each, also from sending the question. A conversation gains less, because it often answers in a single sentence. Recognising your words takes about half a second before that, and looking something up in Wikipedia can add up to one more. The first question is slower if you ask it before the model is loaded, and Orbit tells you so. These times are from before Orbit loaded the model when it opens, when the first question of a conversation took 15 to 23 seconds.
+This is the middle of five questions each, also from sending the question. A conversation gains less, because it often answers in a single sentence. Recognising your words takes about half a second before that, and looking something up in Wikipedia can add up to one more. The first question is slower if you ask it before the model is loaded, and Orbit tells you so. On the graphics chip, the first answer used to begin after about 18 seconds. Now it begins after 1.4 seconds if Orbit has been open for 15 seconds, and after 14 if you ask at once. When a hard question makes Orbit change to Deep in a conversation, the answer begins after about 15 seconds instead of 25.
 
 If you installed Orbitpat on or before 17 December 2026, get the graphics chip build. In a terminal, go to the folder you cloned and run:
 

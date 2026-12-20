@@ -259,6 +259,24 @@ Words that the rules know already say less: 148 of 151 emergencies of the first 
 
 **What it costs.** The prompt is read once, when a model loads: 562 tokens instead of 368, and 117 for Quick. After a saved note it is 27 longer. A question brings a median of 21 tokens to read instead of 24. A follow-up question that names a fact now needs a look-up and reads about 130 tokens more. Sums, dates and fixed answers need no model. Looking for an emergency takes about 4 milliseconds on a Mac for each question. The wait on a Steam Deck has not been measured yet.
 
+## The long waits
+
+Orbit loads a model when it opens, and the one for a hard question as soon as it has understood it. Measured on 20 December 2026 on the Steam Deck described above, with the graphics chip and the Everyday and Deep models. "Before" is commit `e82b03e`, "now" is `d715271`. Seconds from sending a question to its first spoken word, median of five conversations each (lowest to highest). The two took turns, and the model files were in the disk cache:
+
+| Wait | Before | Now |
+|---|---|---|
+| First question, Orbit open for 15 seconds | 18.4 (17.7 to 19.1) | **1.4** (1.4 to 1.5) |
+| First question, asked at once | 17.9 (17.2 to 20.2) | 13.6 (13.5 to 13.7) |
+| The next one, also for Everyday | 2.4 (1.7 to 2.5) | 2.1 (1.6 to 2.5) |
+| First question for Deep, in this conversation | 25.4 (24.9 to 26.8) | 15.4 (14.6 to 16.7) |
+| The next one, also for Deep | 5.3 (5.2 to 6.5) | 5.5 (5.0 to 5.9) |
+| Back to Everyday | 21.1 (21.0 to 21.5) | 11.4 (11.1 to 11.6) |
+| First question of all for Deep, 1.3 seconds after opening | 25.1 (24.9 to 25.2) | 18.1 (17.2 to 18.4) |
+
+Nobody spoke, and nothing was played. Recognising the words and searching the notes come on top. Of 13 GB that were free, 8.1 GB were left with Everyday loaded and 5.8 GB with Deep. A loaded model that is not asked anything used no processor time worth naming: 0.01 seconds a minute. The battery was full and the Deck plugged in, so its power was not measured.
+
+`tools/waits/compare.sh` does this comparison.
+
 ## Before and after
 
 Until 17 December 2026, Orbitpat ran on the processor and loaded the model again for every question. Commit `1672bff` is the last one before that changed. Here is the same conversation with Hermes on the Everyday model, on the same Deck and day:
