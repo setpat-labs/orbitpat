@@ -1,6 +1,6 @@
 """How long Orbit's long waits take, from a question to its first spoken word. See README.md in this folder.
 
-PYTHONPATH=. python3 tools/waits/measure.py OUT.json [--runs 5] [--open 0 15] [--cache warm cold] [--idle 60]
+PYTHONPATH=. python3 tools/waits/measure.py OUT.json [--runs 5] [--open 0 15] [--cache warm cold] [--first deep] [--idle 60]
 """
 
 import argparse
@@ -62,12 +62,14 @@ def ask(hermes, speech, voice, words, history, tier):
 
 
 def open_window(hermes, speech, voice):
-    """What the window does when it opens: newer versions load the Everyday model, and then the voice."""
+    """What the window does when it opens: newer versions load the Everyday model and the voice, and read Deep ahead."""
 
     def load():
-        hermes.load([], "balanced")
+        hermes.load([], "balanced", keep=True)
         if voice:
             speech.voice("", voice)
+        if hasattr(hermes, "read_ahead"):
+            hermes.read_ahead()
 
     if hasattr(hermes, "load"):
         threading.Thread(target=load, daemon=True).start()
@@ -77,7 +79,7 @@ def available():
     return config.memory_gb(kind="MemAvailable") if "kind" in config.memory_gb.__code__.co_varnames else None
 
 
-def converse(settings, seconds_open):
+def converse(settings, seconds_open, turns):
     """One conversation from a standstill. {name of the wait: seconds}, and the free memory in GB."""
     hermes, speech = agent.Hermes(settings), Speech(settings)
     voice = settings.installed_voices()[0] if settings.speech_python.is_file() else None
@@ -85,7 +87,7 @@ def converse(settings, seconds_open):
     try:
         open_window(hermes, speech, voice)
         time.sleep(seconds_open)
-        for name, words, tier in TURNS:
+        for name, words, tier in turns:
             answer, waits[name] = ask(hermes, speech, voice, words, history, tier)
             history += [{"role": "user", "content": words}, {"role": "assistant", "content": answer}]
             memory[tier] = available()
@@ -154,9 +156,11 @@ def main():
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--open", type=float, nargs="+", default=[0, 15], help="seconds from opening to the question")
     parser.add_argument("--cache", nargs="+", choices=("warm", "cold"), default=["warm", "cold"])
+    parser.add_argument("--first", choices=("everyday", "deep"), default="everyday", help="the model to begin with")
     parser.add_argument("--idle", type=float, default=0, help="also watch a loaded model rest for so many seconds")
     options = parser.parse_args()
     settings, results = config.load(), []
+    turns = TURNS if options.first == "everyday" else TURNS[2:]
     files = [settings.model_path(slot) for slot in ("everyday", "deep")]
     for run in range(options.runs):  # The kinds take turns, so that a slow minute does not hit only one.
         for cache in options.cache:
@@ -168,7 +172,7 @@ def main():
                         with file.open("rb") as handle:
                             while handle.read(1 << 24):
                                 pass
-                waits, memory = converse(settings, seconds)
+                waits, memory = converse(settings, seconds, turns)
                 results.append({"cache": cache, "open": seconds, "waits": waits, "available_gb": memory})
                 said = ", ".join(f"{name} {wait:.1f}" for name, wait in waits.items())
                 print(f"run {run + 1}, {cache}, open for {seconds:g} s: {said}", flush=True)
@@ -177,12 +181,12 @@ def main():
         report["idle"] = idle(settings, options.idle)
         print("idle:", report["idle"])
     options.out.write_text(json.dumps(report, indent=2) + "\n")
-    print("\n| Seconds, median (lowest to highest) | " + " | ".join(name for name, _, _ in TURNS) + " |")
-    print("|---" * (len(TURNS) + 1) + "|")
+    print("\n| Seconds, median (lowest to highest) | " + " | ".join(name for name, _, _ in turns) + " |")
+    print("|---" * (len(turns) + 1) + "|")
     for cache in options.cache:
         for seconds in options.open:
             runs = [r["waits"] for r in results if (r["cache"], r["open"]) == (cache, seconds)]
-            cells = [[run[name] for run in runs] for name, _, _ in TURNS]
+            cells = [[run[name] for run in runs] for name, _, _ in turns]
             cells = [f"{statistics.median(c):.1f} ({min(c):.1f} to {max(c):.1f})" for c in cells]
             print(f"| {cache} cache, open for {seconds:g} s | " + " | ".join(cells) + " |")
 

@@ -11,8 +11,10 @@ PYTHONPATH=. python3 tools/waits/measure.py ~/waits.json --idle 60
 ```
 
 - `--runs 5`: conversations of each kind. The table has the median, the lowest and the highest.
-- `--open 0 15`: seconds between opening the window and the first question. Orbit loads the Everyday model meanwhile.
+- `--open 0 15`: seconds between opening the window and the first question. Newer versions load the Everyday model
+  meanwhile.
 - `--cache warm cold`: with the model files in the disk cache, and without them. Needs no root.
+- `--first deep`: begins with the question for Deep, while Everyday may still be loading.
 - `--idle 60`: also what a loaded model costs while nobody asks: processor time, and on battery the power in watts.
 
 The file also has the free memory before, with Everyday and with Deep. Without an installed voice, the time is
