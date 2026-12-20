@@ -8,7 +8,7 @@ drawing, see Stage.
 import time
 
 from .. import SCREEN_NAME, processes
-from ..scene import SMALL, Scene, W, label, measure, roundbox
+from ..scene import SMALL, W, label, measure, roundbox
 from ..skins import SKINS
 from .chat import Chat
 from .common import MIC_SECONDS, RESTING, STEP, TURN_SECONDS, Button, badge, badge_width
@@ -57,8 +57,8 @@ class Layout:
         self.mic_shown = self.hints_shown = self.beside_text = None
         for i in range(4):  # What the hints do. The last one is that of B.
             cv.tag_bind(f"hint{i}", "<ButtonPress-1>", lambda event, i=i: self.hint_actions[i]())
-        phase = self.scene.phase if self.scene else 0.0
-        self.scene = Scene(cv, 1045, 215, 0.6, None, phase, 850) if self.page else Scene(cv, 640, 208, 0.76, 344, phase)
+        self.picture = None
+        self.place_orbit()
         name = label(cv, 40, 46, SCREEN_NAME.lower() + ".", 38, skin.accent, True)
         if self.page:
             x = cv.box(name)[2] + 22
@@ -229,7 +229,9 @@ class Layout:
     def update_view(self):
         """Called many times a second. It only draws what has changed."""
         self.show_mic()
-        self.words_view.draw(Moment() if self.reading or self.page else self.moment())
+        moment = Moment() if self.reading or self.page else self.moment()
+        self.show_map(moment)
+        self.words_view.draw(moment)
         self.say_beside()
         self.hints()
 

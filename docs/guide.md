@@ -233,6 +233,21 @@ Small models get facts wrong, so Orbit looks them up in a Wikipedia stored on th
 
 **Looked at** names the article the model was given, sometimes two. If no article fits your question, the line is missing and the model answers on its own. It can still get the answer wrong, so check anything that matters. To switch this off, set `wikipedia = false` in the config file.
 
+## Places
+
+Ask where a country or a town is, and a small map appears next to Orbit. It goes away with the next question that is not about a place.
+
+- "Where is Lisbon?" and "Where is Mongolia?"
+- "Show me Paris on the map." "Show me a map of Paris" and "Can I see Paris on a map?" do the same. If several places have this name, you see two of them, with their country or region. You can also ask for two towns: "Show me Lisbon and Madrid on the map."
+- "How far is Madrid from Lisbon?" Orbit works out the straight line, in kilometres, or in miles if you ask for them. Any real route is longer. If it is not clear which of several places you mean, you get two distances, or Orbit asks for the country or region. The map shows the first one. On a long way the line on the map is bent, because the Earth is round and the map is flat.
+- Right after a map of one place, "And how far is it from Madrid?", "Can you show it on the map?" or "And Bergen?" go on from the same place. This also works with a place from your notes: "Where does my sister live?", then "How far is that from Porto?" As soon as you ask about something else, even if you stop that question, or clear the chat, Orbit no longer knows what "it" was.
+
+![A map with Lisbon, Madrid and the straight line between them](guide/map.png)
+
+The map knows all countries, and towns with more than 15,000 people. If Orbit is not sure that you mean one of them, there is no map, and the answer comes from the model as usual. If you asked for the map, Orbit tells you that it can't find the place. Next to a map, the position, the country and the distance come from the map file, not from a model. A distance without a map comes from a model, and is often wrong. Everything else in an answer can still be wrong.
+
+Borders are drawn as [Natural Earth](https://www.naturalearthdata.com) had them in 2022. A dashed line is a disputed border. Places in a disputed area get no country.
+
 ## Skins
 
 Open **Settings** and choose **Skin**. There are six, and High contrast also has larger text. The change is immediate, and Orbit remembers it.
