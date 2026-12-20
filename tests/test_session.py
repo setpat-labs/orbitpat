@@ -165,6 +165,8 @@ class SessionTest(Fixture):
         for load in loads:
             load.join(20)
         self.assertIsNone(self.hermes.process)
+        self.hermes.load(["Biscuit"], "balanced", wanted=lambda: chat == ["old"])  # This one was slow to get here.
+        self.assertIsNone(self.hermes.process)
         self.hermes.load([], "balanced", keep=True)
         self.wait("reads")
         self.assertEqual([did for _, did in self.seen()].count("starts"), 2)

@@ -1807,32 +1807,59 @@ class WindowTest(unittest.TestCase):
         app.release()
         self.assertEqual(loads, [([], "fast", True)])
 
-    def test_after_clear_chat_no_word_of_the_old_chat_reaches_a_model(self):
-        """With the real Hermes class and session.py. The microphone opens while the first model still loads."""
+    def real_hermes(self, seconds):
+        """The real Hermes class and session.py, with a model that needs `seconds` to load. Returns its log."""
         (self.data / "models").mkdir()
         (self.data / "models/quick.gguf").touch()
+        run = stand_in(self.data, seconds)
         command = mock.patch.object(agent.Hermes, "command", lambda hermes, models: run(models))
         command.start()
         self.addCleanup(command.stop)
-        run, log = stand_in(self.data, 60), self.data / "log"
+        return self.data / "log"
+
+    def test_after_clear_chat_no_word_of_the_old_chat_reaches_a_model(self):
+        """The microphone opens while the first model still loads, so another load waits."""
         self.ask("My dog is called Biscuit.")
-        self.app.hermes.forget()  # What this question had loaded.
-        log.write_text("")
+        log = self.real_hermes(60)
         self.reopen()
         self.converse()
         self.wait_for(lambda: "starts" in log.read_text(), "the model")
         self.press()
         self.wait_for(lambda: self.app.state == "recording", "the microphone")
         self.press("Escape")
-        waiting = [thread for thread in threading.enumerate() if thread.name.startswith("load ahead")]
         (self.data / "log.seconds").write_text("0")
         log.write_text("")
         self.clear_chat()
-        for thread in waiting:
-            thread.join(20)
         self.wait_for(lambda: "reads" in log.read_text(), "the model of the new chat")
+        self.run_for(0.5)
         self.assertNotIn("Biscuit", log.read_text())
         self.assertEqual(log.read_text().count("starts"), 1)
+
+    def test_a_load_that_comes_after_clear_chat_brings_nothing_back(self):
+        """Its thread was so slow that Clear chat was there first."""
+        self.ask("My dog is called Biscuit.")
+        log, load, late = self.real_hermes(0), agent.Hermes.load, []
+
+        def slow(hermes, *what, **how):
+            go = threading.Event()
+            late.append((what, go))
+            go.wait(20)
+            load(hermes, *what, **how)
+
+        patch = mock.patch.object(agent.Hermes, "load", slow)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.reopen()
+        self.wait_for(lambda: late, "the load at the start")
+        self.assertIn("Biscuit", str(late[0][0]))
+        self.clear_chat()
+        self.wait_for(lambda: len(late) == 2, "the load after Clear chat")
+        late[0][1].set()
+        self.run_for(0.5)
+        self.assertEqual(log.read_text(), "")
+        late[1][1].set()
+        self.wait_for(lambda: "reads" in log.read_text(), "the model of the new chat")
+        self.assertNotIn("Biscuit", log.read_text())
 
     def test_a_question_that_was_stopped_never_reaches_a_model(self):
         app, gate, searched = self.app, threading.Event(), []

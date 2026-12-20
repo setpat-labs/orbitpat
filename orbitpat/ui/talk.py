@@ -218,7 +218,7 @@ class Talk:
             except Exception as error:  # The question itself will report what is wrong.
                 processes.note(f"not loaded ahead: {type(error).__name__}: {error}")
 
-        threading.Thread(target=load, name="load ahead", daemon=True).start()
+        threading.Thread(target=load, daemon=True).start()
 
     def loading(self):
         """Whether the model is being loaded for this question. That takes much longer than answering."""
