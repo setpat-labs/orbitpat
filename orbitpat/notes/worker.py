@@ -313,22 +313,23 @@ class Index:
                 entries[number] = entry[1].strip()
         return lines, entries
 
-    def drop(self, title, texts, expected=None, retry=False):
-        """Removes list entries. The rest of the note stays exactly as the user left it."""
+    def drop(self, title, texts, expected=None, retry=False, *, require_all=False):
+        """Remove matching entries. A request promising confirmation needs every target."""
         path = os.path.join(self.folder, title + ".md")
         full = os.path.join(self.vault, path)
+        require_all = require_all or expected is not None
         if not os.path.exists(full):
-            if expected is not None:
+            if require_all:
                 raise Changed
             return
         for _ in range(5):
-            if revisions := self._drop(full, title, texts, expected, retry):
+            if revisions := self._drop(full, title, texts, expected, retry, require_all):
                 self.update(path, {})
                 self.db.commit()
                 return revisions
         raise OSError("the note keeps changing")
 
-    def _drop(self, full, title, texts, expected=None, retry=False):
+    def _drop(self, full, title, texts, expected, retry, require_all):
         """False when somebody else, such as Obsidian, saved the note in the meantime."""
 
         before = revision(os.stat(full))
@@ -338,9 +339,12 @@ class Index:
         original = b"".join(lines) if retry else None
         for text in texts:
             number = next((n for n in reversed(entries) if entries[n] == text), None)
-            if number is not None:
-                lines[number] = b""
-                del entries[number]
+            if number is None:
+                if require_all:
+                    raise Changed
+                continue
+            lines[number] = b""
+            del entries[number]
         # A finished copy takes the place of the note, so a crash cannot leave half of it.
         with contextlib.ExitStack() as held:
             copy, written, current = prepare_copy(full, lines, retry, held)
@@ -426,9 +430,12 @@ def serve(index, requests=0, answers=1):
                     revisions = index.drop(title, request["drop"], request["revision"], request.get("retry", False))
                 else:
                     known = index.entries(title)
-                    places = [known[line] for line in request["drop"] if line in known]
+                    if any(line not in known for line in request["drop"]):
+                        raise Changed
+                    places = [known[line] for line in request["drop"]]
                     for note in {note for note, _ in places}:
-                        changed = index.drop(note, [text for place, text in places if place == note])
+                        targets = [text for place, text in places if place == note]
+                        changed = index.drop(note, targets, require_all=True)
                         if note == title:
                             revisions = changed
             return {"lines": list(index.entries(title)), "revisions": revisions}
@@ -454,7 +461,10 @@ def serve(index, requests=0, answers=1):
             try:
                 result = answer(request)
             except Changed as error:
-                result = {"changed": True, "recovery": isinstance(error, Recovery)}
+                if index.removal_started and "revision" not in request:
+                    result = {"error": "another note changed after a removal"}
+                else:
+                    result = {"changed": True, "recovery": isinstance(error, Recovery)}
             except (OSError, sqlite3.OperationalError) as error:
                 result = {"error": str(error)}
                 if "drop" in request:

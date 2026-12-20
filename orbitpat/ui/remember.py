@@ -9,13 +9,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .. import processes
-from ..notes import NoteChanged, RemovalRefused, Unconfirmed, facts, note_in
+from ..notes import NoteChanged, NotSent, RemovalRefused, Unconfirmed, facts, note_in
 
 IDLE_MS = 1500
 MOST_WAITING = 12  # Statements kept for later while the user goes on talking.
 QUIET = ("idle", "done", "error")
 RECOVERY = "Check Orbitpat for .orbitpat-copy and .orbitpat-copy-*."
 UNDO_PROMPT = ("What should I forget?", "Please say the whole sentence.")
+UNDO_CHANGED = "The note changed"
 
 
 @dataclass(eq=False)
@@ -83,6 +84,7 @@ class Remember:
         self.stop_learning = None
         self.pending_offer = None
         self.learner = None
+        self.judged = set()  # Statements finished by the learner before its UI callback.
         self.saving = threading.Lock()  # Held while facts are written, and to call that off.
         self.called_off = threading.Event()
         self.just_saved, self.just_offered, self.just_said = [], (), ()
@@ -189,13 +191,15 @@ class Remember:
         if self.pending_offer is None:
             # An offer can wait through several hands-free requests. Even when
             # it is no longer a voice target, Stop must not reveal it mid-write.
-            lines = self.offering if self.offered is None else []
+            # Offers seen only below a microphone error also return after
+            # recording. Hide them until the deletion's outcome is known.
+            lines = []
+            if not self.offered:
+                lines, self.offering = self.offering, []
             if not self.stop_learning and not lines:
                 return job
             self.pending_offer = PendingOffer(self.stop_learning, lines, self.deferred)
             self.deferred = []
-            if self.offered is None:
-                self.offering = []
         offer, memory = self.pending_offer, self.memory
         offer.pending += 1
 
@@ -234,6 +238,12 @@ class Remember:
             learner.join(10)  # It was stopped. What it had found is in the note then.
         if not wanted():
             raise processes.Cancelled("the note request was stopped")
+        if learner and learner.is_alive():
+            return "I’m still checking your notes. Nothing was removed. Please try again."
+        # A learner may have saved or rejected a statement while we waited.
+        # Its event can still be queued. Never count that statement a second time.
+        judged = self.judged
+        waiting = [words for words in waiting if words not in judged and words in self.waiting]
         try:
             saved = None if thing else self.notes.saved_for(that.receipt)
         except Unconfirmed:
@@ -242,12 +252,12 @@ class Remember:
         if saved and that.fact_shown:
             return "Which should I forget, the fact I showed you or the saved note? Please say the whole sentence."
         elif saved:
-            gone, maybe, never = [saved], [], []
+            gone, never = [saved], []
         elif not thing and (retry or that.offered is None):
             return "What should I forget? Please say exactly what I should forget."
         elif not thing and that.offered:
             # Use the actual objects from the offer, never equal text from a new read.
-            gone, maybe = list(that.offered), []
+            gone = list(that.offered)
             never = [words for words in waiting if words in map(facts.bare, gone)]
         else:
             try:
@@ -259,11 +269,18 @@ class Remember:
                 # Stop can kill the worker during a lookup, before any deletion.
                 processes.check_request()
             if thing:
-                gone, maybe = facts.choose(lines, thing)
-                never = facts.choose(waiting, thing)[0]
+                # Ask once across both sources. A unique pending match must
+                # neither override an ambiguous note nor hide a different match.
+                stored = set(map(facts.bare, lines))
+                pending = [words for words in waiting if words not in stored]
+                chosen, maybe = facts.choose([*lines, *pending], thing)
+                if maybe:
+                    return facts.which(maybe)
+                gone = [line for line in lines if line in chosen]
+                selected = set(map(facts.bare, chosen))
+                never = [words for words in waiting if words in selected]
             else:
                 gone = [line for line in lines if not facts.CLOCK.match(line) and facts.bare(line) in that.said]
-                maybe = []
                 never = [words for words in waiting if words in that.said]
         if gone or never:
             previous = (*self.added, *self.offering, *self.retry_undo, *(self.undoing or ()))
@@ -277,6 +294,9 @@ class Remember:
                         self.notes.unlearn(gone, wanted=wanted, owned=True)
                     else:
                         self.notes.unlearn(gone, wanted=wanted)
+                except NotSent:
+                    processes.check_request()
+                    return "I couldn’t send the request. Nothing was deleted."
                 except RemovalRefused:
                     return "I couldn’t remove that. Nothing was deleted."
                 except NoteChanged as error:
@@ -292,8 +312,6 @@ class Remember:
                     return self.unconfirmed_write(memory, "deletion")
             self.events.put((memory, "forgot", (gone, never, owners, previous)))
             return facts.forgotten([*gone, *never])
-        if maybe:
-            return facts.which(maybe)
         if thing:
             return "I have nothing like that in my notes."
         return "What should I forget? Say the whole sentence, for example: forget that I like tea."
@@ -411,6 +429,7 @@ class Remember:
         statements, stop = list(self.waiting), self.picker.start()
         memory = self.memory
         self.stop_learning = stop
+        judged = self.judged = set()
         called_off = self.called_off = threading.Event()
 
         def job():
@@ -426,6 +445,7 @@ class Remember:
             except Exception as error:
                 processes.note(f"learning failed: {type(error).__name__}")
             done = [words for words in statements if words not in left]
+            judged.update(done)
             self.events.put((memory, "learned", (stop, done, lines)))
 
         self.learner = threading.Thread(target=job, daemon=True)
@@ -435,6 +455,7 @@ class Remember:
         if stop is self.stop_learning:
             self.stop_learning = None
         self.waiting = [words for words in self.waiting if words not in statements]
+        self.judged = set()
         self.mind_memory()
         self.fold_later()  # It waited, so that only one of them uses the processor.
         offer = self.pending_offer
@@ -517,6 +538,7 @@ class Remember:
         if self.stop_learning:
             self.picker.stop()
         self.stop_learning = self.learner = self.pending_offer = None
+        self.judged = set()
 
     def undo(self):
         if self.undoing is not None or not self.remembered:
@@ -565,6 +587,6 @@ class Remember:
         detail = RECOVERY if recovery or RECOVERY in self.note_problem else "Please check your notes."
         self.note_problem, self.shown_warning = "The note changed. " + detail, ""
         if self.turn == self.undo_turn and self.state in QUIET and not (self.auto or self.checking):
-            self.show("error", "The note changed", "I couldn’t verify the original entry. " + detail)
+            self.show("error", UNDO_CHANGED, "I couldn’t verify the original entry. " + detail)
         else:
             self.refresh()

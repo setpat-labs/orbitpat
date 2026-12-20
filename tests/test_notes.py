@@ -181,6 +181,39 @@ class IndexTest(VaultFixture):
         self.assertEqual(path.read_text(), "- coffee\n")
         self.assertEqual([json.loads(call.args[1])["refused"] for call in send.call_args_list], [False, True])
 
+    def test_a_missing_entry_cannot_confirm_a_partial_or_empty_removal(self):
+        index = self.open()
+        path = self.write(f"{FOLDER}/About me.md", "- tea\n- coffee\n")
+        with self.assertRaises(worker.Changed):
+            index.drop("About me", ["tea", "missing"], require_all=True)
+        self.assertEqual(path.read_text(), "- tea\n- coffee\n")
+        daily = self.write(f"{FOLDER}/2026-12-17.md", "- 12:00 coffee\n")
+        request = b'{"drop":["tea","2026-12-17 12:00 coffee"],"from":"About me"}\n'
+        # The second note disappears after lookup. One removal did commit,
+        # so the worker must not report either success or an outright refusal.
+        drop = index.drop
+
+        def lose_second(title, texts, **options):
+            if index.removal_started:
+                (path if title == "About me" else daily).unlink()
+            return drop(title, texts, **options)
+
+        with (
+            mock.patch.object(worker.select, "select", return_value=([0], [], [])),
+            mock.patch.object(worker.os, "read", side_effect=[request, b""]),
+            mock.patch.object(worker.os, "write") as send,
+            mock.patch.object(index, "drop", lose_second),
+        ):
+            worker.serve(index)
+        self.assertNotEqual(path.exists(), daily.exists())
+        if path.exists():
+            self.assertEqual(path.read_text(), "- coffee\n")
+        else:
+            self.assertEqual(daily.read_text(), "")
+        result = json.loads(send.call_args.args[1])
+        self.assertIn("error", result)
+        self.assertFalse(result.get("refused"))
+
     def test_retry_refuses_an_edit_before_the_exchange(self):
         index = self.open()
         original = "- I like tea\n"

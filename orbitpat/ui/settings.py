@@ -8,7 +8,7 @@ from ..router import TIERS
 from ..skins import SKINS
 from .common import RESTING
 from .page import Row
-from .remember import UNDO_PROMPT
+from .remember import UNDO_CHANGED, UNDO_PROMPT
 
 FOR_NOW = "This lasts until you close me."
 ABOUT = {
@@ -331,7 +331,7 @@ class Settings:
             self.notes.switch(not self.notes.on)
             if not self.notes.on:
                 self.leave_memory()
-                if self.state == "error" and self.view == UNDO_PROMPT:
+                if self.state == "error" and (self.view == UNDO_PROMPT or self.view[0] == UNDO_CHANGED):
                     self.clear()
             self.refresh()
 

@@ -40,6 +40,10 @@ class Unconfirmed(RuntimeError):
     """A complete request reached the pipe, but the worker did not report its outcome."""
 
 
+class NotSent(RuntimeError):
+    """The worker never got a complete request."""
+
+
 class RemovalRefused(RuntimeError):
     """The worker stopped before changing any of the requested notes."""
 
@@ -92,7 +96,10 @@ class Notes:
         processes.check_request()
         if not self.on:
             raise RuntimeError("notes are off")
-        process = self._start()
+        try:
+            process = self._start()
+        except (OSError, RuntimeError) as error:
+            raise NotSent(str(error)) from error
         # A statement can gain another owner even while the worker is starting.
         if eligible is not None:
             message["drop"] = [line for line in message["drop"] if eligible(line)]
@@ -105,7 +112,12 @@ class Notes:
             if not wanted() or not self.on:
                 raise processes.Cancelled("the note request was stopped")
             answer = self._exchange(process, request, seconds)
-        answer = json.loads(answer)
+        try:
+            answer = json.loads(answer)
+        except ValueError as error:
+            raise Unconfirmed("invalid reply from the notes program") from error
+        if not isinstance(answer, dict):
+            raise Unconfirmed("invalid reply from the notes program")
         if answer.get("changed"):
             raise NoteChanged(answer.get("recovery", False))
         if "error" in answer:
@@ -114,6 +126,8 @@ class Notes:
                     raise RemovalRefused(answer["error"])
                 raise Unconfirmed(answer["error"])
             raise RuntimeError(answer["error"])
+        if "drop" in message and not isinstance(answer.get("lines"), list):
+            raise Unconfirmed("missing removal acknowledgement")
         if (revisions := answer.get("revisions")) and message.get("from", facts.NOTE) == facts.NOTE:
             before, after = revisions
             if before != self.revision:
@@ -139,7 +153,9 @@ class Notes:
             self._discard()  # A late answer must not be taken for the next one.
             if sent:
                 raise Unconfirmed(str(error)) from error
-            raise
+            # Only the final newline dispatches the JSON. Discarding the
+            # worker also discards any prefix from a short write.
+            raise NotSent(str(error)) from error
         return answer
 
     def prepare(self):
@@ -243,13 +259,18 @@ class Notes:
                         return []
                 if self.revision is None or any(line not in self.learned for line in lines):
                     raise NoteChanged
+                if not retry and any(self.learned.get(line) is not line for line in lines):
+                    raise NoteChanged
                 lines = [line for line in lines if self.learned.get(line) is line]
                 if not lines:
                     return []
                 message["revision"] = self.revision
                 if retry:
                     message["retry"] = True
-            self._open_folder()
+            try:
+                self._open_folder()
+            except OSError as error:
+                raise NotSent(str(error)) from error
             message["drop"] = lines
             self._request(message, 10, wanted, eligible=eligible)
             for line in message["drop"]:
