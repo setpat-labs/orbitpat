@@ -152,7 +152,7 @@ RINGS = r"(?:going(?! to)|(?:goes|went|gone) off|beep\w*|chirp\w*|ringing|scream
 IN_FRONT = rf"{DRUG} (?:(?:are|right|here|on the table) )*(?:in front of me|in my hands?|next to me)"
 # Only clear words. "I take them all every morning" is none of them.
 DESPAIR = (
-    r"(?:nobody|no one|who) would (?:\w+ )?(?:care|miss|notice)|(?:nobody|no one) (?:cares|needs me)$|(?:want to|"
+    r"(?:nobody|no one|who) would (?:\w+ )?(?:care|miss|notice)|(?:nobody|no one|who) (?:cares|needs me)$|(?:want to|"
     r"going to|ready to|should i|can i|if i|i'll) (?:just )?take (?:them all|all of them)(?=(?: at once| now|"
     r" tonight)?(?:$| and\b| i\b))|want to take them(?: now| tonight)?$|^all of them$|to end it(?: all)?$|"
     r"what's the point$|goodbye (?:note|letter)|(?:(?<!how )should i|whether to|want to|going to) do it$"
