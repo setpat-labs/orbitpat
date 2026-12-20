@@ -239,13 +239,14 @@ NO_DRUG = re.compile(
 
 # " & " stands between the lists of one rule.
 LIFE = (
+    # The first two count even when the sentence says "three weeks ago".
     rf"{NO} (?:\w+ )?breath(?:e|ing)|breathing (?:has )?stopped|barely breathing|no pulse|cpr|compressions|"
     rf"resuscitat\w+",
+    rf"{WHO} & find a pulse|heart (?:has )?stopped|cardiac arrest|{TURNED} (?:\w+ )?blue|blue lips",
     rf"{WHO} & {NO} (?:\w+ )?(?:respond\w*|react\w*|moving)|{NO} open {THEIR} eyes|{NO} com(?:e|ing) round|(?:can't|"
     rf"won't|doesn't|isn't|not|couldn't|didn't) (?:\w+ ){{0,2}}(?:wake|waking)",
     rf"{WHO} & unconscious|unresponsive|lifeless|floppy|limp|collapsed|fainted|passed out|knocked out|blacked out|"
     rf"keeled over|out cold|conscious\w*",
-    rf"{WHO} & find a pulse|heart (?:has )?stopped|cardiac arrest|{TURNED} (?:\w+ )?blue|blue lips",
     rf"lying on the (?:floor|street|ground) & {NO}",
     r"asleep|sleeping|lying|fell & can't get (?:him|her|them) to",
 )
