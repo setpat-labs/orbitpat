@@ -5,6 +5,7 @@ The shapes are made up.
 """
 
 import json
+import re
 import struct
 import tempfile
 import unittest
@@ -283,30 +284,17 @@ class BuildTest(unittest.TestCase):
             (14, "Twinton", "", 1, 3, "WW", 20000), (15, "Twinton", "", 1, 17, "EE", 150000),
             (16, "Quarter", "", 2, 17, "EE", 150000), (17, "Center", "", 9, 2, "WW", 40000),
         ]  # fmt: skip
-        lines = []
-        for number, name, others, lat, lon, code, people in towns:
-            f = [
-                number,
-                name,
-                name,
-                others,
-                lat,
-                lon,
-                "P",
-                "PPLX" if number in (15, 16) else "PPL",
-                code,
-                "",
-                "01",
-                "",
-                "",
-                "",
-                people,
-            ]
-            lines.append("\t".join(map(str, f)))
-        (self.folder / "geonames-towns.txt").write_text("\n".join(lines), "utf-8")
+        self.write_towns(towns, districts=(15, 16))
         self.text = build.build(self.folder, {"sunny"})
         map_file(self.folder, self.text)
         self.atlas = Atlas(Config(data_dir=self.folder))
+
+    def write_towns(self, towns, districts):
+        lines = []
+        for number, name, others, lat, lon, code, people in towns:
+            f = [number, name, name, others, lat, lon, "P", "PPLX" if number in districts else "PPL", code, "", "01"]
+            lines.append("\t".join(map(str, [*f, "", "", "", people])))
+        (self.folder / "geonames-towns.txt").write_text("\n".join(lines), "utf-8")
 
     def outline(self, rings):
         """The corners of a shape, put together from its lines."""
@@ -361,9 +349,34 @@ class BuildTest(unittest.TestCase):
         shared = self.atlas.find("Where is Midtown?").places
         self.assertEqual([p.name for p in shared], ["Midtown", "Midtown Springs"], "small ones share a name")
 
-    def test_a_district_does_not_take_the_place_of_a_town(self):
-        self.assertEqual([p.people for p in self.atlas.find("Where is Twinton?").places], [20000])
+    def test_a_district_comes_after_a_town_of_the_same_name(self):
+        self.assertEqual([p.people for p in self.atlas.find("Where is Twinton?").places], [20000, 150000])
         self.assertEqual([p.people for p in self.atlas.find("Where is Quarter?").places], [150000])
+
+    def test_a_distance_does_not_miss_the_place_next_door(self):
+        """Real names, in made-up places."""
+        towns = [
+            (20, "Los Angeles", "", 5, 5, "WW", 3000000), (21, "Universal City", "", 5, 5.1, "WW", 105000),
+            (22, "Universal City", "", 1, 19, "EE", 20000), (23, "Madrid", "", 8, 3, "WW", 3000000),
+            (24, "Salamanca", "", 8.02, 3, "WW", 147000), (25, "Salamanca", "", 8, 1.5, "WW", 144000),
+            (26, "Salamanca", "", 1, 15, "EE", 160000), (27, "Las Palmas", "", 2, 2, "WW", 380000),
+            (28, "Santa Cruz de Tenerife", "Santa Cruz", 2, 2.8, "WW", 211000),
+            (29, "Santa Cruz de la Sierra", "Santa Cruz", 2, 18, "EE", 1831000),
+            *((100 + i, "Place " + "ABCDEFGHIJKLMNOPQRST"[i], "", 3, 3, "WW", 20000) for i in range(20)),
+        ]  # fmt: skip
+        self.write_towns(towns, districts=(21, 24))
+        # In a country with many towns, the name of a region is no short name, but for what people mean.
+        (self.folder / "admin1CodesASCII.txt").write_text("WW.03\tSanta Cruz\tSanta Cruz\t3\n")
+        with mock.patch.object(build, "MEANT", {"Santa Cruz": 29, "Salamanca": 25}):
+            map_file(self.folder, build.build(self.folder, set()))
+        atlas = Atlas(Config(data_dir=self.folder))
+        for words, first, second in (
+            ("Universal City from Los Angeles", "1,600", "11"),
+            ("Santa Cruz from Las Palmas", "1,800", "89"),
+            ("Salamanca from Madrid", "170", "2"),  # The town comes before the district of Madrid.
+        ):
+            answer = atlas.find(f"How far is {words}?").answer
+            self.assertEqual(re.findall(r"about ([\d,]+) kilometres", answer), [first, second], answer)
 
     def test_the_place_that_people_mean_comes_first(self):
         with mock.patch.object(build, "MEANT", {"Center": 3}):
