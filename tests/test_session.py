@@ -15,13 +15,18 @@ from .test_backends import Fixture
 
 # Takes a while to load, and writes down what happens to it. "broken" ends at the first question.
 SERVER = """#!{python}
-import json, os, sys, time
+import json, os, sys, threading, time
 from http.server import BaseHTTPRequestHandler
 from socketserver import ThreadingTCPServer
 model = os.path.basename(sys.argv[sys.argv.index("-m") + 1])
 def note(*words):
     with open({log!r}, "a") as file:
         print(model, *words, file=file)
+def end_with(parent):  # In the sandbox everything ends together. Here it would keep the port.
+    while os.getppid() == parent:
+        time.sleep(0.05)
+    os._exit(0)
+threading.Thread(target=end_with, args=[os.getppid()], daemon=True).start()
 note("starts", os.getpid())
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -218,7 +223,6 @@ class SessionTest(Fixture):
         self.hermes.forget()
         asking.join(20)
         self.assertEqual((self.failed, self.hermes.process), (["the model did not answer"], None))
-        self.end_server()  # Outside the sandbox it does not end with the others.
 
     def test_forgetting_ends_an_answer_that_is_only_about_to_begin(self):
         """The question has its turn already, but nobody can see yet that it is being answered."""
