@@ -145,6 +145,15 @@ def discard_scratch(path, written, contents):
         raise Recovery
 
 
+def recovery_files(folder):
+    """The hidden copies left in a note's folder for a human to reconcile."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    return sorted(name for name in names if name == ".orbitpat-copy" or name.startswith(".orbitpat-copy-"))
+
+
 def retry_drop(backup, full, before, written, original, replacement):
     """Exchange once. Neither path can be trusted as a source for rollback."""
     try:
@@ -463,6 +472,10 @@ def serve(index, requests=0, answers=1):
             except Changed as error:
                 if index.removal_started and "revision" not in request:
                     result = {"error": "another note changed after a removal"}
+                    if isinstance(error, Recovery):
+                        names = recovery_files(os.path.join(index.vault, index.folder))
+                        if names:
+                            result["recovery"] = names
                 else:
                     result = {"changed": True, "recovery": isinstance(error, Recovery)}
             except (OSError, sqlite3.OperationalError) as error:

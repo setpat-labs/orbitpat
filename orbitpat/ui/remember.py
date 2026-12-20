@@ -225,9 +225,16 @@ class Remember:
         if offer.uncertain:
             return  # The worker may have removed these facts even though it never replied.
         # A completed deletion may already have removed some of the original lines.
+        # An intervening edit also revokes ownership, so never offer an Undo that
+        # Notes.unlearn would refuse on the click.
         owned = set(map(id, self.added))
-        lines = [line for line in offer.lines if id(line) in owned]
-        fresh = [line for line in offer.fresh or () if id(line) in owned]
+        learned = self.notes.learned
+
+        def kept(line):
+            return id(line) in owned and learned.get(line) is line
+
+        lines = [line for line in offer.lines if kept(line)]
+        fresh = [line for line in offer.fresh or () if kept(line)]
         self.offer_learned(lines, fresh)
 
     def _forget(self, thing, that, waiting, learner, turn, owners, memory, retry):
@@ -304,11 +311,13 @@ class Remember:
                         self.events.put((memory, "note_warning", "The note changed. " + RECOVERY))
                         return "The note changed. Please check the recovery files."
                     return "The note changed. Please check the note. I left it unchanged."
-                except Unconfirmed:
+                except Unconfirmed as error:
                     # Only a dispatched deletion can have committed. Keep pending
                     # statements that were never part of the write.
                     pending = [words for words in map(facts.bare, gone) if words in never]
                     self.events.put((memory, "forgot", ([], pending, owners, previous)))
+                    if error.recovery:
+                        self.events.put((memory, "note_warning", "The note changed. " + RECOVERY))
                     return self.unconfirmed_write(memory, "deletion")
             self.events.put((memory, "forgot", (gone, never, owners, previous)))
             return facts.forgotten([*gone, *never])

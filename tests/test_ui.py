@@ -2628,6 +2628,53 @@ signal.pause()
                         self.assertNotIn("Please try again", self.seen())
                         self.assertFalse(app.undo_button.visible or app.remembered)
 
+    def test_an_intervening_edit_revokes_undo_of_the_pending_offer(self):
+        app, notes = self.app, self.notes_worker()
+        notes.learn(["My cat is named Jet"])
+        path = notes.vault / "Orbitpat" / "About me.md"
+        original = path.read_bytes()
+        for auto in (False, True):
+            for callback in ("during", "after"):
+                with self.subTest(auto=auto, callback=callback):
+                    app.reset_chat()
+                    path.write_bytes(original)
+                    notes.learn(["I like pears"])
+                    mint = notes.learn(["I grow mint"])
+                    app.added.extend(mint)
+                    # An editor appends a line and closes before the next request.
+                    path.write_bytes(path.read_bytes() + b"- Editor addition\n")
+                    stop = app.stop_learning = threading.Event()
+                    answer = self.forget_during_learning(
+                        "Forget that I like pears.",
+                        auto,
+                        lambda s=stop, new=mint, callback=callback: app.learned(s, [], new)
+                        if callback == "during"
+                        else None,
+                    )
+                    if callback == "after":
+                        app.learned(stop, [], mint)
+                    self.assertIn("forgot", answer)
+                    self.assertNotIn(b"I like pears", path.read_bytes())
+                    for kept in (b"My cat is named Jet", b"I grow mint", b"Editor addition"):
+                        self.assertIn(kept, path.read_bytes())
+                    # The intervening edit revoked ownership, so mint is not offered.
+                    self.assertFalse(notes.learned)
+                    self.assertFalse(app.remembered or app.undo_button.visible)
+
+    def test_a_partial_deletion_shows_uncertainty_and_recovery_advice(self):
+        notes = self.notes_worker()
+        notes.learn(["I like pears"])
+        path = notes.vault / "Orbitpat" / "About me.md"
+        original = path.read_bytes()
+        error = Unconfirmed("another note changed after a removal", recovery=True)
+        self.review("Forget that I like pears.")
+        with mock.patch.object(notes, "unlearn", side_effect=error):
+            self.app.ask()
+            self.wait_for(lambda: not self.app.note_jobs and self.app.state == "error", "the deletion")
+        self.assertIn("couldn’t confirm the deletion", self.seen())
+        self.assertIn(".orbitpat-copy", self.seen())
+        self.assertEqual(path.read_bytes(), original)
+
     def test_an_incomplete_lookup_keeps_undo_without_dispatching_a_deletion(self):
         app, notes = self.app, self.notes_worker()
         notes.learn(["My cat is named Moss"])

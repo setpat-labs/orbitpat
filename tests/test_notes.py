@@ -214,6 +214,52 @@ class IndexTest(VaultFixture):
         self.assertIn("error", result)
         self.assertFalse(result.get("refused"))
 
+    def test_a_partial_removal_reports_the_recovery_file_names(self):
+        index = self.open()
+        about = self.write(f"{FOLDER}/About me.md", "- My cat is named Jet\n- I like pears\n- I grow mint\n")
+        daily = self.write(f"{FOLDER}/2026-12-17.md", "- 14:32 I like pears\n")
+        request = b'{"drop":["I like pears","2026-12-17 14:32 I like pears"],"from":"About me"}\n'
+        # The editor wins the gap after the first replacement: during the second
+        # note's fsync it substitutes its own file at the scratch pathname.
+        fsync, drop = worker.os.fsync, index.drop
+        order = []
+
+        def tracked(title, texts, **options):
+            order.append(title)
+            return drop(title, texts, **options)
+
+        def substitute(fd):
+            fsync(fd)
+            if index.removal_started:
+                (scratch,) = [
+                    p for p in about.parent.glob(".orbitpat-copy*") if os.path.samestat(p.stat(), os.fstat(fd))
+                ]
+                editor = about.parent / "editor.txt"
+                editor.write_text("synthetic editor file")
+                editor.replace(scratch)
+
+        with (
+            mock.patch.object(worker.os, "fsync", substitute),
+            mock.patch.object(index, "drop", tracked),
+            mock.patch.object(worker.select, "select", return_value=([0], [], [])),
+            mock.patch.object(worker.os, "read", side_effect=[request, b""]),
+            mock.patch.object(worker.os, "write") as send,
+        ):
+            worker.serve(index)
+        # One removal committed, the other note stayed live with its pears line.
+        self.assertEqual(set(order), {"About me", "2026-12-17"})
+        self.assertEqual(
+            ["I like pears" in path.read_text() for path in (about, daily)],
+            [False, True] if order[0] == "About me" else [True, False],
+        )
+        # The substituted editor file survives as the recovery copy, and the
+        # worker names it so the client can give recovery advice.
+        self.assertEqual((about.parent / ".orbitpat-copy").read_text(), "synthetic editor file")
+        result = json.loads(send.call_args.args[1])
+        self.assertEqual(result.get("error"), "another note changed after a removal")
+        self.assertEqual(result.get("recovery"), [".orbitpat-copy"])
+        self.assertFalse(result.get("refused"))
+
     def test_retry_refuses_an_edit_before_the_exchange(self):
         index = self.open()
         original = "- I like tea\n"
@@ -556,6 +602,19 @@ class NotesTest(VaultFixture):
                 notes.unlearn([mint], owned=True)
             self.assertEqual(notes.revision, original)
             self.assertIs(notes.learned[mint], mint)
+
+    def test_a_drop_error_with_recovery_files_marks_the_deletion_uncertain(self):
+        notes = self.notes
+        with mock.patch.object(notes, "_start"), mock.patch.object(notes, "_exchange") as exchange:
+            for reply in (
+                {"error": "another note changed after a removal", "recovery": [".orbitpat-copy"]},
+                {"error": "another note changed after a removal"},
+            ):
+                with self.subTest(reply=reply):
+                    exchange.return_value = json.dumps(reply)
+                    with self.assertRaises(Unconfirmed) as caught:
+                        notes.unlearn(["I like pears"])
+                    self.assertEqual(caught.exception.recovery, bool(reply.get("recovery")))
 
     def test_empty_lines_are_distinct_from_an_invalid_lookup(self):
         self.write(f"{FOLDER}/About me.md", "")

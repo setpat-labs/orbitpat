@@ -39,6 +39,10 @@ class NoteChanged(RuntimeError):
 class Unconfirmed(RuntimeError):
     """A complete request reached the pipe, but the worker did not report its outcome."""
 
+    def __init__(self, message="", recovery=False):
+        super().__init__(message)
+        self.recovery = recovery
+
 
 class NotSent(RuntimeError):
     """The worker never got a complete request."""
@@ -129,7 +133,7 @@ class Notes:
             if "drop" in message:
                 if answer.get("refused"):
                     raise RemovalRefused(answer["error"])
-                raise Unconfirmed(answer["error"])
+                raise Unconfirmed(answer["error"], recovery=bool(answer.get("recovery")))
             raise RuntimeError(answer["error"])
         # Validate before publishing a receipt or changing ownership. An
         # incomplete reply to a read cannot have dispatched a deletion.
