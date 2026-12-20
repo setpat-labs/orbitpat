@@ -33,7 +33,7 @@ class Recap:
             return None
         if not sentence:
             return None
-        self.turns.remove(wrong)
+        self.turns.pop()  # An earlier, identical exchange must stay.
         saved = self.transcript.remove(wrong)
         if saved:
             self.transcript.save()

@@ -50,6 +50,8 @@ class Settings:
     def begin(self, *, same_chat=False):
         """Opens a tab. Hermes goes on with its conversation, the others start with an empty panel."""
         self.last_tier = self.turn_tier = None
+        self.fixed = self.taken = None
+        self.chart = self.chart_of = None
         self.route_reason = self.response = ""
         if self.reading:
             self.stop_reading()

@@ -11,7 +11,7 @@ from itertools import combinations
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import chart, context, safety
+from orbitpat import chart, context, safety, sentences
 from orbitpat.chart import HEIGHT, WIDTH, Chart, World
 from orbitpat.config import Config
 from orbitpat.places import Atlas, Found, Place
@@ -224,6 +224,390 @@ class MapWindowTest(unittest.TestCase):
         self.assertEqual((app.scene.x, app.cv.find_withtag("map")), (worldmap.MIDDLE[0], ()))
         self.assertEqual(self.asked[-1], "Why is it there?")
 
+    def test_map_answers_use_only_drawn_places_in_this_conversation(self):
+        challenge = "That's strange because you just showed me a map of Westport and of Barcelona and of"
+        self.assertIn("can't confirm", self.ask(challenge, shown=False))
+        self.ask("Show me a map of Westport Westland and give me some context about the city.")
+        self.ask("Can you show me a map?")
+        self.ask("Show me a map of Barcelona Eastland.")
+        self.ask("Show me a map of Atlantis.", shown=False)
+        self.assertIn("7 towns", self.ask("How many towns do you have um on the map?", shown=False))
+        reply = self.ask(challenge, shown=False)
+        self.assertIn("Westport", reply)
+        self.assertIn("Barcelona", reply)
+        self.assertNotIn("Atlantis", reply)
+        self.app.reset_chat()
+        self.assertIn("can't confirm", self.ask("You just showed me a map.", shown=False))
+        self.assertFalse(self.asked)
+
+    def test_ask_once_has_the_map_but_no_display_history(self):
+        self.ask("Show me a map of Barcelona.")
+        self.app.set_mode("quick")
+        self.ask("Show me a map of Westport Westland.")
+        self.assertFalse(self.app.mapped_names)
+        self.assertIn("can show", self.ask("Can you show me a map?", shown=False))
+        self.assertIn("can't confirm", self.ask("What maps did you show me?", shown=False))
+        self.assertIn("7 towns", self.ask("How many cities do you have on the map?", shown=False))
+        self.app.set_mode("hermes")
+        self.assertEqual(self.app.mapped_names, ("Barcelona",))
+        self.assertIn("Barcelona", self.ask("What maps did you show me?", shown=False))
+        self.app.set_mode("quick")
+        self.app.reset_chat()
+        self.app.set_mode("hermes")
+        self.assertIn("can't confirm", self.ask("What maps did you show me?", shown=False))
+
+    def test_map_history_follows_corrections_and_their_rollback(self):
+        app = self.app
+        rows = "paris|Paris|WE|West|5|5|70000|\nperris|Perris|EA|North|9|12|80000|\n"
+        map_file(self.data, FILE.replace("\nend\n", "\n" + rows.replace("|", "\t") + "end\n"))
+        self.ask("Show me a map of Westport.")
+        self.ask("Show me a map of Paris.")
+        self.ask("No, I meant Perris.")
+        self.assertIs(app.fixed, app.turns[-1])
+        self.assertEqual(app.mapped_names, ("Perris", "Westport"))
+        self.assertNotIn("Paris", app.transcript.path.read_text())
+        self.assertIn("Perris, Westport", self.ask("What maps did you show me?", shown=False))
+        saved = app.transcript.path.read_text()
+        for text in ("Paris", "mapped_places", "map_depth"):
+            self.assertNotIn(text, saved)
+
+        # Stop while the corrected map is already visible but the answer is still pending.
+        app.reset_chat()
+        self.ask("Where is Paris?")
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        with mock.patch.object(app, "hermes_reply", side_effect=lambda *_: gate.wait(10) and "Late."):
+            app.auto = True
+            app.heard("No, I meant Perris.")
+            app.ask()
+            self.wait_for(lambda: app.picture and app.chart_of is app.fixed and app.writing, "the corrected map")
+            app.stop_auto()
+            gate.set()
+        self.assertEqual(app.mapped_names, ("Paris",))
+        self.assertIn("Paris", self.ask("What maps did you show me?", shown=False))
+        self.assertNotIn("Perris", app.transcript.path.read_text())
+
+        # A failed replacement must also release the old chart and its display list.
+        app.reset_chat()
+        self.ask("Show me a map of Paris.")
+        with mock.patch.object(worldmap, "Chart", side_effect=ValueError("broken")) as chart:
+            self.ask("No, I meant Perris.", shown=False)
+            self.wait_for(lambda: chart.called, "the failed chart")
+        self.assertIsNone(app.chart_of)
+        self.assertFalse(app.mapped_places)
+        self.assertNotIn("Paris", app.transcript.path.read_text())
+        self.assertIsNotNone(app.fixed)
+        app.reset_chat()
+        self.assertEqual((app.chart, app.chart_of, app.picture, app.fixed, app.taken), (None,) * 5)
+        self.assertFalse(app.transcript.path.exists())
+        self.assertIn("can't confirm", self.ask("What maps did you show me?", shown=False))
+
+    def test_a_clipped_retry_cannot_skip_a_failed_or_stopped_turn(self):
+        app = self.app
+        retry = "Can you find out where it is?"
+        for stop in (True, False):
+            app.reset_chat()
+            self.ask("What should I get my daughter Barcelona for her birthday?", shown=False)
+            self.ask("Show me a map of Westport.")
+            gate = threading.Event()
+            self.addCleanup(gate.set)
+            reply = (lambda *_, gate=gate: gate.wait(10) and "Late.") if stop else OSError
+            with mock.patch.object(app, "hermes_reply", side_effect=reply):
+                app.auto = stop
+                app.heard("Where is my wallet?")
+                app.ask()
+                if stop:
+                    app.stop_auto()
+                    gate.set()
+                else:
+                    self.wait_for(lambda: app.state == "error", "the failed answer")
+            self.ask("Can you", shown=False)
+            self.assertEqual(self.ask(retry, shown=False), "It is there.")
+            self.assertIsNone(app.picture)
+            self.assertEqual(self.ask(retry, shown=False), "It is there.")
+            self.ask("Show me a map of Westport.")
+            self.assertEqual(self.ask("And Barcelona?", shown=False), "It is there.")
+            self.assertEqual(app.mapped_names, ("Westport",))
+            self.ask("Show me a map of Barcelona.")
+            self.ask("Can you", shown=False)
+            self.assertIn("Barcelona", self.ask(retry))
+
+    def test_a_restart_restores_lookup_context_but_no_display_evidence(self):
+        self.ask("Show me Westport on the map.")
+        self.ask("How far is it from Barcelona?")
+        self.close(self.app)
+        self.open()
+        self.assertFalse(self.app.mapped_names)
+        self.assertIn("Westport is about", self.ask("And from Oversea?"))
+        self.assertEqual(self.app.mapped_names, ("Westport", "Oversea"))
+        reply = self.ask("What maps did you show me?", shown=False)
+        self.assertNotIn("Barcelona", reply)
+        self.assertIn("Oversea", reply)
+        self.close(self.app)
+        self.open()
+        self.assertIn("can't confirm", self.ask("What maps did you show me?", shown=False))
+
+    def test_distance_context_survives_restart_without_new_namesakes(self):
+        extra = "westport|Westport|EA|South|1|19|900|\n"
+        data = FILE.replace("\nend\n", "\n" + extra.replace("|", "\t") + "end\n")
+        map_file(self.data, data.replace('"Eastland"', '"East and North"'))
+        for a, b in (("Westport", "Barcelona, East and North"), ("Barcelona, East and North", "Westport")):
+            self.app.reset_chat()
+            self.ask(f"How far is {a} from {b} in miles?")
+            signs = self.texts("sign")
+            self.assertIn("miles", signs[-1])
+            self.close(self.app)
+            self.open()
+            self.assertFalse(self.app.mapped_places)
+            self.ask("How far apart are they?")
+            self.assertEqual(self.texts("sign"), signs)
+            self.ask("Can you show me the map again?")
+            self.assertEqual(self.texts("sign"), signs)
+            self.close(self.app)
+            self.open()
+            self.assertEqual(self.ask("Can you find out where it is?", shown=False), "It is there.")
+            self.assertFalse(self.app.mapped_places)
+        self.ask("How far is Westport from Barcelona?")
+        self.close(self.app)
+        self.open()
+        self.ask("Can you find out where it is?")
+        self.assertEqual(self.texts("sign"), ["Westport, Westland"])
+        self.assertEqual(self.app.mapped_names, ("Westport",))
+        self.assertNotIn('"lookup"', self.app.transcript.path.read_text())
+        self.app.reset_chat()
+        self.assertEqual(self.ask("Can you find out where it is?", shown=False), "It is there.")
+
+    def test_a_reopened_clarification_keeps_the_capital_but_no_old_displays(self):
+        rows = """
+westland|Westland|WE|West|5|4|50000|c
+harbour|Harbour|EA|North|8|18|70000|
+harbour|Harbour|EA|Central|5|17|60000|
+harbour|Harbour|EA|South|2|18|50000|
+"""
+        map_file(self.data, FILE.replace("\nend\n", rows.replace("|", "\t") + "end\n"))
+        for first, retry, names in (
+            ("How far is it from Harbour in miles?", "And from Harbour, South?", ("Westland", "Harbour")),
+            ("How far is it from Harbour to there?", "And from Harbour, South?", ("Harbour", "Westland")),
+        ):
+            self.app.reset_chat()
+            self.ask("Show me a map of Westland.")
+            self.close(self.app)
+            self.open()
+            self.assertIn("Please ask again", self.ask(first))
+            self.assertEqual(self.app.mapped_names, ("Harbour", "Harbour"))
+            self.close(self.app)
+            self.open()
+            self.assertFalse(self.app.mapped_places)
+            self.ask(retry)
+            self.assertEqual(self.app.mapped_names, names)
+            self.assertIn("miles" if "miles" in first else "km", self.texts("sign")[-1])
+            self.assertEqual({p.region for p in self.app.mapped_places}, {"West", "South"})
+            self.assertNotIn('"lookup"', self.app.transcript.path.read_text())
+            self.app.reset_chat()
+            self.assertEqual(self.ask(retry, shown=False), "It is there.")
+
+    def test_a_reopened_namesake_never_credits_an_article_about_the_other_town(self):
+        wrong = context.Snippet("Wikipedia", "Twinport", "Twinport is in Eastland.")
+        right = context.Snippet("Wikipedia", "Twinport, Westland", "The smaller town is in Westland.")
+        for articles in ([wrong, right], [wrong], []):
+            self.app.reset_chat()
+            self.ask("Show me a map of Twinport, Westland.")
+            self.close(self.app)
+            self.open()
+            self.app.wiki.find = mock.Mock(return_value=articles)
+            self.asked.clear()
+            answer = self.ask("Where is it?")
+            self.assertEqual(self.texts("sign"), ["Twinport, Westland"])
+            self.assertNotIn("Eastland", self.app.transcript.path.read_text())
+            if right in articles:
+                self.assertIn(right.text, self.asked[0])
+                self.assertNotIn(wrong.text, self.asked[0])
+                self.assertIn(right.label, self.app.turns[-1].found)
+            else:
+                self.assertFalse(self.asked)
+                self.assertNotIn("Wikipedia", self.app.transcript.path.read_text())
+                self.assertEqual(answer, "Twinport is in Westland, in South.")
+
+    def test_nearby_namesakes_keep_the_selected_region_on_screen_and_after_restart(self):
+        rows = """
+bridge|Bridge|EA|North|5.10|16|70000|
+bridge|Bridge|EA|South|5.06|16|60000|
+"""
+        map_file(self.data, FILE.replace("\nend\n", rows.replace("|", "\t") + "end\n"))
+        self.ask("Show me a map of Bridge.")
+        self.assertEqual(len(self.app.chart.places), 1)
+        for region, other in (("North", "South"), ("South", "North")):
+            self.app.reset_chat()
+            name = "Bridge, " + region
+            self.ask("Show me a map of " + name)
+            self.assertEqual(self.texts("sign"), [name])
+            self.close(self.app)
+            self.open()
+            self.assertFalse(self.app.mapped_places)
+            wrong = context.Snippet("Wikipedia", "Bridge, " + other, "In the other region.")
+            self.app.wiki.find = mock.Mock(return_value=[wrong])
+            self.assertIn(region, self.ask("Where is it?"))
+            self.assertNotIn("Wikipedia", self.app.turns[-1].found)
+            self.assertEqual(self.texts("sign"), [name])
+            self.assertIn("miles", self.ask("How far is it from Westport in miles?"))
+            self.close(self.app)
+            self.open()
+            self.assertIn("kilometres", self.ask("And from Barcelona in km, please?"))
+            self.assertEqual(self.texts("sign")[:2], [name, "Barcelona"])
+            answer = self.ask(f"Did you show me a map of Bridge, {other}?", shown=False)
+            self.assertIn(name, answer)
+            self.assertNotIn(other, answer)
+            self.assertNotIn("Westport", answer)
+
+    def test_an_alias_uses_one_display_slot_with_the_latest_spelling(self):
+        row = "port west|Port West|WE|West|5|5|70000|\n"
+        map_file(self.data, FILE.replace("\nend\n", "\n" + row.replace("|", "\t") + "end\n"))
+        for name in ("Oversea", "Barcelona", "Farpoint", "Edgeville", "Westport", "Port West", "Eastland"):
+            self.ask("Show me a map of " + name)
+        self.assertEqual(
+            self.app.mapped_names, ("Eastland", "Port West", "Edgeville", "Farpoint", "Barcelona", "Oversea")
+        )
+        answer = self.ask("What maps did you show me?", shown=False)
+        self.assertIn("Port West", answer)
+        self.assertNotIn("Westport", answer)
+        self.assertIn("Oversea", answer)
+
+    def test_six_namesakes_fit_in_the_final_answer_with_their_qualifiers(self):
+        rows = """
+ashford|Ashford|WE|England|1|2|70000|
+ashford|Ashford|WE|England|5|6|60000|
+springfield|Springfield|EA|Massachusetts|2|12|70000|
+springfield|Springfield|EA|Missouri|3|14|60000|
+halle|Halle|EA|Saxony-Anhalt|9|16|70000|
+halle|Halle|EA|North Rhine-Westphalia|5|18|60000|
+"""
+        map_file(self.data, FILE.replace("\nend\n", rows.replace("|", "\t") + "end\n"))
+        signs = []
+        for name in ("Ashford", "Springfield", "Halle"):
+            self.ask("Show me a map of " + name)
+            signs.extend(self.texts("sign"))
+        self.assertEqual(len(set(signs)), 6)
+        for words in ("What maps did you show me?", "Did you show me a map of Springfield, Illinois?"):
+            answer = self.ask(words, shown=False)
+            self.assertLessEqual(len(answer), sentences.LONGEST)
+            self.assertNotIn("Illinois", answer)
+            for label in signs:
+                self.assertIn(label, answer)
+
+    def test_reopening_does_not_turn_an_unresolved_clip_into_a_map_reference(self):
+        self.ask("Show me a map of Westport.")
+        with mock.patch.object(self.app, "hermes_reply", side_effect=OSError):
+            self.app.heard("Where is my wallet?")
+            self.app.ask()
+            self.wait_for(lambda: self.app.state == "error", "the failed answer")
+        self.ask("Can you", shown=False)
+        self.close(self.app)
+        self.open()
+        self.assertEqual(self.ask("Can you find out where it is?", shown=False), "It is there.")
+        self.assertFalse(self.app.mapped_names)
+        self.close(self.app)
+        self.open()
+        self.assertEqual(self.ask("How far is it from Barcelona?", shown=False), "It is there.")
+
+    def test_a_credited_retry_restores_the_chain_but_no_displays(self):
+        for retry in ("Can you find out where it is?", "Could you show me the map again?"):
+            self.app.reset_chat()
+            self.ask("Show me Westport on the map.")
+            self.ask("Can you", shown=False)
+            self.assertIn("Westport", self.ask(retry))
+            self.ask("How far is it from Barcelona?")
+            self.close(self.app)
+            self.open()
+            self.assertFalse(self.app.mapped_places)
+            self.assertIn("Westport is about", self.ask("And from Oversea?"))
+            self.assertEqual(self.app.mapped_names, ("Westport", "Oversea"))
+            self.assertNotIn("Barcelona", self.ask("What maps did you show me?", shown=False))
+
+    def test_only_the_drawn_namesake_counts_even_when_asked_about_the_other_one(self):
+        app = self.app
+        self.ask("Show me a map of Twinport Eastland.")
+        self.assertEqual(self.texts("sign"), ["Twinport, Eastland"])
+        challenge = "Did you show me a map of Twinport, Westland?"
+        with mock.patch.object(worldmap, "Picture", side_effect=ValueError("broken")) as draw:
+            self.ask("Show me a map of Twinport Westland.", shown=False)
+            self.wait_for(lambda: draw.called, "the failed replacement")
+        self.assertIsNone(app.chart_of)
+        for words in (challenge, "What maps did you show me?"):
+            answer = self.ask(words, shown=False)
+            self.assertIn("Twinport, Eastland", answer)
+            self.assertNotIn("Westland", answer)
+        saved = app.transcript.path.read_bytes()
+        app.set_mode("quick")
+        self.ask("Show me a map of Twinport Westland.")
+        self.assertIn("can't confirm", self.ask(challenge, shown=False))
+        app.set_mode("hermes")
+        self.assertEqual(app.transcript.path.read_bytes(), saved)
+        self.assertIn("Twinport, Eastland", self.ask(challenge, shown=False))
+
+    def test_three_namesakes_are_distinct_in_either_order(self):
+        row = "twinport|Twinport|WE|West|5|5|20000|\n"
+        map_file(self.data, FILE.replace("\nend\n", "\n" + row.replace("|", "\t") + "end\n"))
+        for order in (("Westland", "Eastland"), ("Eastland", "Westland")):
+            self.app.reset_chat()
+            for country in order:
+                self.ask("Show me a map of Twinport " + country)
+            answer = self.ask("What maps did you show me?", shown=False)
+            for label in ("South", "West", "Eastland"):
+                self.assertEqual(answer.count(f"Twinport, {label}"), 1)
+            self.assertNotIn("Westland", answer)
+
+    def test_a_region_shared_across_countries_keeps_the_countries_on_screen_and_in_recall(self):
+        map_file(self.data, FILE.replace("Twinport\tWE\tSouth", "Twinport\tWE\tNorth"))
+        labels = ["Twinport, Eastland", "Twinport, Westland"]
+        for mode in ("quick", "hermes"):
+            self.app.set_mode(mode)
+            self.ask("Show me a map of Twinport, North.")
+            self.assertEqual(self.texts("sign"), labels)
+            history = self.ask("What maps did you show me?", shown=False)
+            if mode == "quick":
+                self.assertIn("can't confirm", history)
+            else:
+                self.assertEqual(history, "Maps in this conversation showed " + ", ".join(labels) + ".")
+            for first, last in (("Twinport, North", "Barcelona"), ("Barcelona", "Twinport in North")):
+                answer = self.ask(f"How far is it from {first} to {last}?")
+                self.assertIn("Twinport in Eastland", answer)
+                self.assertIn(labels[0], self.texts("sign"))
+
+    def test_even_the_region_can_be_shared_by_namesakes(self):
+        row = "twinport|Twinport|WE|South|5|5|20000|\n"
+        map_file(self.data, FILE.replace("\nend\n", "\n" + row.replace("|", "\t") + "end\n"))
+        self.ask("Show me a map of Twinport Westland.")
+        labels = self.texts("sign")
+        self.assertEqual(len(set(labels)), 2)
+        answer = self.ask("What maps did you show me?", shown=False)
+        for label in labels:
+            self.assertIn("Twinport, South", label)
+            self.assertIn(label, answer)
+
+    def test_history_distinguishes_namesakes_on_separate_maps(self):
+        self.ask("Show me a map of Twinport Eastland.")
+        self.ask("Show me a map of Twinport Westland.")
+        self.ask("Show me a map of Twinport, Westland.")
+        answer = self.ask("Did you show me a map of Twinport, Eastland?", shown=False)
+        for country in ("Westland", "Eastland"):
+            self.assertEqual(answer.count(f"Twinport, {country}"), 1)
+        self.assertFalse(self.asked)
+
+    def test_unrelated_maps_reach_the_model_in_both_modes(self):
+        app = self.app
+        app.ask_model = lambda *_: "It is there."
+        app.atlas.file.unlink()
+        for mode in ("hermes", "quick"):
+            app.set_mode(mode)
+            for words in (
+                "You showed me a map of Lisbon. What is the population there?",
+                "He showed me a map of the solar system. Can you explain the planets?",
+                "Show me a map of my network topology.",
+                "Show me a map of the human brain.",
+            ):
+                self.assertEqual(self.ask(words, shown=False), "It is there.", words)
+            self.assertIn("unavailable", self.ask("Where is Paris on the map?", shown=False))
+
     def test_anything_else_gets_no_map(self):
         for words in (
             "Where is Nemo?",
@@ -311,7 +695,13 @@ class MapWindowTest(unittest.TestCase):
     def test_no_model_loads_for_a_map_that_code_answers(self):
         app, loads = self.app, []
         app.get_ready = lambda needed=None: needed and loads.append(needed)
-        for words in ("How far is Westport from Barcelona?", "Show me Westport on the map."):
+        for words in (
+            "Can you show me a map?",
+            "How many cities do you have um on the map?",
+            "What maps did you show me?",
+            "How far is Westport from Barcelona?",
+            "Show me Westport on the map.",
+        ):
             app.heard(words)
             app.ask()
             self.wait_for(lambda: app.state == "done", "the answer")
@@ -320,6 +710,26 @@ class MapWindowTest(unittest.TestCase):
         app.ask()
         self.wait_for(lambda: app.state == "done", "the answer")
         self.assertEqual((len(loads), len(self.asked)), (2, 1), "a model answers this")
+
+    def test_local_map_metadata_never_looks_up_or_credits_an_article(self):
+        app = self.app
+        app.wiki.find = mock.Mock(return_value=[context.Snippet("Wikipedia", "Map", "Unrelated.")])
+        for mode in ("hermes", "quick"):
+            app.set_mode(mode)
+            for words in ("How many towns are on the map?", "What maps did you show me?", "Do you have maps?"):
+                self.ask(words, shown=False)
+                self.assertEqual(app.turns[-1].found, "")
+        app.wiki.find.assert_not_called()
+        self.assertFalse(self.asked)
+
+    def test_a_capability_fallback_does_not_save_unrelated_credits(self):
+        self.ask("Tell me a story.", shown=False)
+        note = context.Snippet("Note", "Synthetic itinerary", "Fold the map.")
+        self.app.sources[0] = lambda _: [note]
+        self.app.wiki.find = lambda *_: [context.Snippet("Wikipedia", "Map", "Cartography.")]
+        self.assertIn("can show", self.ask("Can you show me a map?", shown=False))
+        self.assertFalse(self.app.turns[-1].found)
+        self.assertNotIn(note.title, self.app.transcript.path.read_text())
 
     def test_an_emergency_stands_alone(self):
         app = self.app
@@ -413,6 +823,18 @@ class MapWindowTest(unittest.TestCase):
         self.wait_for(app.events.empty, "the stale map")
         self.assertIs(app.picture, current)
 
+    def test_a_late_chart_does_not_count_as_shown(self):
+        app = self.app
+        with mock.patch.object(app, "find_map") as pending:
+            self.ask("Show me a map of Westport.", shown=False)
+        old = app.turns[-1]
+        self.ask("What maps did you show me?", shown=False)
+        app.handle("map", (old, Chart(app.atlas.world(), pending.call_args.args[0])))
+        app.update_view()
+        self.assertIsNone(app.picture)
+        self.assertIsNone(app.chart_of)
+        self.assertIn("can't confirm", self.ask("Did you show me a map?", shown=False))
+
     def test_a_map_that_fails_leaves_the_answer_alone(self):
         for name in ("Chart", "Picture"):
             with mock.patch.object(worldmap, name, side_effect=ValueError("broken")) as made:
@@ -421,6 +843,7 @@ class MapWindowTest(unittest.TestCase):
                 self.app.update_view()
                 self.assertEqual((self.app.state, self.app.picture), ("done", None))
         self.assertEqual(self.app.scene.x, worldmap.MIDDLE[0])
+        self.assertIn("can't confirm", self.ask("Did you show me a map?", shown=False))
 
     def test_a_map_that_fails_leaves_a_conversation_alone(self):
         app, gate = self.app, threading.Event()

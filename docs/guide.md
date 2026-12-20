@@ -250,7 +250,13 @@ Ask where a country or a town is, and a small map appears next to Orbit. It goes
 - "Where is Lisbon?" and "Where is Mongolia?"
 - "Show me Paris on the map." "Show me a map of Paris" and "Can I see Paris on a map?" do the same. If several places have this name, you see two of them, with their country or region. You can also ask for two towns: "Show me Lisbon and Madrid on the map."
 - "How far is Madrid from Lisbon?" Orbit works out the straight line, in kilometres, or in miles if you ask for them. Any real route is longer. If it is not clear which of several places you mean, you get two distances, or Orbit asks for the country or region. The map shows the first one. On a long way the line on the map is bent, because the Earth is round and the map is flat.
+- If "How far is Lisbon from Springfield in miles?" brings up several Springfields, try "And from Springfield, Illinois?" Orbit keeps Lisbon and the miles. To change units, try "And from Porto in kilometres?"
+- You can name a region to distinguish nearby towns, as in "Show me a map of Kansas City, Missouri." If an offline article could refer to a different place or meaning, Orbit can give the location from the map alone.
 - Right after a map of one place, "And how far is it from Madrid?", "Can you show it on the map?" or "And Bergen?" go on from the same place. This also works with a place from your notes: "Where does my sister live?", then "How far is that from Porto?" As soon as you ask about something else, even if you stop that question, or clear the chat, Orbit no longer knows what "it" was.
+- You can say "Show me a map of Vigo Spain" or ask for the map and some context about the city together. Orbit gives the country and region when it knows them. "How many towns are on the map?" checks the file on this device.
+- After a map of two towns, try "How far apart are they?" To ask about just one of them, say its name again. After "How far is Paris from Madrid?", you can also ask "Can you find out where it is?" for the Paris in that answer.
+- In a conversation, you can ask "Can you show me the map again?" right after a map. "What maps did you show me?" lists up to six recent places from maps that appeared during this session. Orbit distinguishes towns with the same name by country or region, adding coordinates if they share a region too. Correcting a question replaces its entry. Ask once keeps no list.
+- Clearing the chat or closing Orbit forgets the display list. When you reopen a saved conversation, you can still follow up on a distance question. After "Show me Lisbon on the map" and "How far is it from Madrid?", try "And from Porto?"
 
 ![A map with Lisbon, Madrid and the straight line between them](guide/map.png)
 
