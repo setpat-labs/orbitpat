@@ -9,7 +9,7 @@ import threading
 import time
 
 from .. import audio, context, processes
-from ..places import OnTheMap
+from ..places import OnTheMap, question
 from ..router import TIERS, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
 from ..transcript import Turn
@@ -177,7 +177,7 @@ class Talk:
         recent = self.transcript.messages(words)
         processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
         self.show("thinking", "", words)
-        if not self.hermes.known(words, recent):
+        if not self.by_code(words, recent):
             self.get_ready(tier)  # It loads while the sources are searched.
         self.timers["wait"] = self.root.after(EXPLAIN_MS, self.explain_wait, self.turn)
         asked = self.turn
@@ -186,6 +186,11 @@ class Talk:
             return asked == self.turn
 
         self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part, wanted), recent)
+
+    def by_code(self, words, recent):
+        """Whether code most likely answers this. If not after all, the model loads when the question gets there."""
+        a_map = question(words)[0] in ("far", "show") and self.config.map_file.is_file()
+        return bool(a_map or self.hermes.known(words, recent))
 
     def pick(self, words):
         """(model, reason) for a question to Hermes."""
@@ -211,8 +216,8 @@ class Talk:
                 self.events.put((turn, "place", place))
             if place and place.answer:
                 return place.answer
-            question = context.prompt(for_model(words) if snippets else words, snippets)
-            return ask(question, lambda text: self.events.put((turn, "part", text)))
+            asked = context.prompt(for_model(words) if snippets else words, snippets)
+            return ask(asked, lambda text: self.events.put((turn, "part", text)))
 
         self.work("answer", answer)
 

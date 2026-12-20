@@ -238,8 +238,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.check_heard(words)
         else:
             self.words = words
-            # A note, an emergency and a sum need no model.
-            if self.mode == "hermes" and not (self.wish() or self.hermes.known(words, self.transcript.messages(words))):
+            # A note, an emergency, a sum and a map need no model.
+            if self.mode == "hermes" and not (self.wish() or self.by_code(words, self.transcript.messages(words))):
                 self.get_ready(self.pick(words)[0])  # While the words are read and confirmed.
             self.show("review", "You asked", words)
 
