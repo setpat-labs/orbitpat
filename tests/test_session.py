@@ -44,7 +44,8 @@ import json, sys, urllib.request
 for line in sys.stdin:
     request = json.loads(line)
     if request.pop("rehearse", False):
-        messages = [*request["history"], request["words"]]
+        rules = " ".join(str(request[name]) for name in ("today", "small", "saved"))
+        messages = [rules, *request["history"], request["words"]]
         print(json.dumps({"prompt": {"messages": messages, "max_tokens": 120, "stream": True}}), flush=True)
         continue
     print(json.dumps({"part": "An "}), flush=True)
@@ -55,6 +56,7 @@ for line in sys.stdin:
     print(json.dumps({"answer": "An answer."}), flush=True)
 """
 
+BISCUIT = [{"role": "user", "content": "My dog is called Biscuit."}]
 SILENT = HERMES.replace('    print(json.dumps({"part": "An "}), flush=True)\n', "")  # No word before the whole answer.
 
 
@@ -116,8 +118,11 @@ class SessionTest(Fixture):
         self.assertEqual(self.hermes.reply("Hi", [], "balanced", parts.append), "An answer.")
         self.assertEqual(parts, ["An "])
         self.assertIs(self.hermes.process, first)
-        ahead = {"messages": ["Hello"], "max_tokens": 1, "stream": False}
-        question = {"question": {"words": "Hi", "history": []}}
+        asked = self.hermes._message("Hi", [], "balanced")
+        del asked["tier"]  # Only for session.py.
+        rules = " ".join(str(asked[name]) for name in ("today", "small", "saved"))
+        ahead = {"messages": [rules, "Hello"], "max_tokens": 1, "stream": False}
+        question = {"question": asked}
         everyday = "everyday.gguf"
         self.assertEqual(self.seen(), [(everyday, "starts"), (everyday, ahead), (everyday, question)])
 
@@ -173,16 +178,16 @@ class SessionTest(Fixture):
     def test_a_load_for_an_earlier_chat_is_dropped(self):
         self.loading_takes(60)
         chat = ["old"]
-        loads = [self.load(["Biscuit"], "balanced", wanted=lambda: chat == ["old"])]
+        loads = [self.load(BISCUIT, "balanced", wanted=lambda: chat == ["old"])]
         self.wait("starts")
-        loads += [self.load(["Biscuit"], "balanced", keep=True, wanted=lambda: chat == ["old"]) for _ in range(5)]
+        loads += [self.load(BISCUIT, "balanced", keep=True, wanted=lambda: chat == ["old"]) for _ in range(5)]
         chat[0] = "new"
         self.loading_takes(0)
         self.hermes.forget()
         for load in loads:
             load.join(20)
         self.assertIsNone(self.hermes.process)
-        self.hermes.load(["Biscuit"], "balanced", wanted=lambda: chat == ["old"])  # This one was slow to get here.
+        self.hermes.load(BISCUIT, "balanced", wanted=lambda: chat == ["old"])  # This one was slow to get here.
         self.assertIsNone(self.hermes.process)
         self.hermes.load([], "balanced", keep=True)
         self.wait("reads")

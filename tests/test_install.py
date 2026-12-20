@@ -64,7 +64,8 @@ class ManifestTest(unittest.TestCase):
             self.assertIn(str(settings.parakeet_dir / file), paths)
         for path in (settings.vad_model, settings.llama_dir, settings.colibri_dir, settings.espeak_dir):
             self.assertIn(str(path), paths)
-        self.assertIn(str(settings.libzim_dir), paths)
+        for path in (settings.libzim_dir, settings.map_file):
+            self.assertIn(str(path), paths)
         self.assertEqual(sum(Path(path).parent == settings.wikipedia_dir for path in paths), 3)
 
     def test_packages_are_pinned_by_hash(self):

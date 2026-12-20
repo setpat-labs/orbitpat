@@ -1,12 +1,15 @@
 """The Hermes session: one sandboxed process that keeps Hermes running and the current model loaded."""
 
+import datetime
 import json
 
-from . import config, processes, sandbox
+from . import config, processes, reckon, safety, sandbox
 from .router import TIERS
+from .sentences import CLAIM, STATEMENT, honest
 from .speech import WORKERS
 from .warm import WarmModel
 
+SAVED = "I saved that in today’s note."  # What ui/remember.py says after it saved a note.
 UNLOAD_AFTER = 300  # Seconds until a model that was loaded ahead leaves memory again, if nobody asks anything.
 # Memory that stays free for everything else when a model is loaded before anybody has asked, in GB.
 SPARE_GB = 3
@@ -51,12 +54,43 @@ class Hermes(WarmModel):
         return processes.low_priority(cmd + worker)
 
     def reply(self, words, history, tier, on_part=None):
-        return self.request(*self._process(tier), self._message(words, history, tier), 175, on_part)["answer"]
+        if known := self.known(words, history):
+            if on_part:
+                on_part(known)
+            return known
+        process, message = self._process(tier), self._message(words, history, tier)
+        told = STATEMENT.fullmatch(words.rpartition("\n\nQuestion: ")[2])
+        if not told:
+            return self.request(*process, message, 175, on_part)["answer"]
+        draft = ""
+
+        def careful(text):
+            """Nothing is spoken before the next sentence begins, so a claim never is."""
+            nonlocal draft
+            draft += text
+            if not CLAIM.search(draft):
+                on_part(text)
+
+        return honest(self.request(*process, message, 175, on_part and careful)["answer"])
+
+    @staticmethod
+    def known(words, history):
+        """The answer that needs no model: a fixed one for an emergency, or a sum. Empty if a model has to answer."""
+        return safety.answer(words, history) or reckon.answer(words)
 
     @staticmethod
     def _message(words, history, tier):
         """For a question, and for loading ahead: the model can only read ahead what will be the same."""
-        return {"words": words, "history": history, "tier": tier}
+        # The sandbox does not know the time zone.
+        today = datetime.date.today()
+        return {
+            "words": words,
+            "history": history,
+            "tier": tier,
+            "today": f"{today:%A}, {today.day} {today:%B %Y}",
+            "small": tier == "fast",
+            "saved": any(said["content"].startswith(SAVED) for said in history),
+        }
 
     def _process(self, tier):
         models = self.models()

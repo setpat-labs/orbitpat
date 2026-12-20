@@ -1,0 +1,266 @@
+"""Where places are: recognises questions about them, and looks the names up in the map file.
+
+Every position, country and distance comes from that file and from the sums below, never from a model. It leans
+towards None: a question that may be about something else goes to the model as before, without a map.
+The file is made by tools/map/build.py. Without it, nothing is found.
+"""
+
+import json
+import math
+import re
+import threading
+import unicodedata
+from collections import defaultdict
+from dataclasses import dataclass
+
+from . import processes
+
+EARTH = 6371.0088  # Its mean radius in kilometres.
+MILE = 1.609344
+TWICE = 50  # Kilometres. Two entries with one name that are closer than this are the same town.
+# Which of several places with one name a distance is about, see Atlas._meant().
+SIMILAR, CLOSER = 10, 5
+
+START = r"(?:(?:ok|okay|so|and|well|hey|hi|please|orbit)[, ]+)*(?:(?:can|could|would) you (?:please )?)?"
+MAP = r"on (?:the|a|your|my) (?:world )?map"
+END = rf"(?:,? (?:exactly|located|situated|{MAP}|please|orbit))*"
+WHERE = (
+    rf"where(?:abouts)?(?: exactly| in the world| {MAP})?(?: is| are|'s) (?P<a>.+?){END}",
+    rf"(?:show me|tell me|do you know) (?:exactly )?where (?P<a>.+?) (?:is|are|lies){END}",
+)
+SHOW = rf"(?:show|find|mark)(?: me)? (?P<a>.+?)(?:'s (?:place|position))? {MAP}(?:,? please)?"
+UNIT = r"(?P<unit>miles|kilomet(?:re|er)s|km)"
+LINE = rf"(?:,? (?:in {UNIT}|in a straight line|as the crow flies|please))*"
+FAR = (
+    rf"how far (?:away )?is it (?:from|between) (?P<a>.+?) (?:to|and) (?P<b>.+?){LINE}",
+    rf"how far (?:away )?is (?P<a>.+?)(?: away)? (?:from|to) (?P<b>.+?){LINE}",
+    rf"how far (?:apart|away from each other) are (?P<a>.+?) and (?P<b>.+?){LINE}",
+    rf"(?:what is|what's|tell me) the distance (?:between|from) (?P<a>.+?) (?:and|to) (?P<b>.+?){LINE}",
+    rf"how many {UNIT} (?:is it|are there) (?:from|between) (?P<a>.+?) (?:to|and) (?P<b>.+?)(?: please)?",
+)
+SMALL = set("of the and de del la le les di da do dos upon on am an der den by sur el al in au aux es ez i".split())
+
+
+def fold(name):
+    """How names are compared: without accents, capitals and punctuation, and with "St." as "Saint"."""
+    name = re.sub(r"\bst\b\.?", "saint", name.casefold()).replace("’", "").replace("'", "")
+    name = name.translate(str.maketrans({"ø": "o", "ł": "l", "đ": "d", "ı": "i", "æ": "ae", "œ": "oe", "ð": "d"}))
+    name = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
+    return " ".join(re.sub(r"\W+", " ", name).split())
+
+
+@dataclass(frozen=True)
+class Place:
+    kind: str  # "town", "country" or "area", which is a disputed one.
+    name: str
+    country: str = ""  # Its name, for a town. Empty in a disputed area.
+    region: str = ""
+    lat: float = 0.0
+    lon: float = 0.0
+    people: int = 0
+    capital: bool = False
+    number: int = -1  # Of a country or an area in the file.
+
+    @property
+    def where(self):
+        """ "in the United States, region Texas", for the model."""
+        if not self.country:
+            return "in a disputed area"
+        return f"in {self.country}" + (f", region {self.region}" if self.region not in ("", self.name) else "")
+
+
+@dataclass(frozen=True)
+class Found:
+    places: tuple  # What the question is about. Of several places with one name the two largest.
+    facts: str = ""  # What the model has to know, so that its words fit the map.
+    answer: str = ""  # The whole answer, when code can give it.
+    kilometres: float = 0.0
+
+
+def distance(a, b):
+    """Kilometres on the shortest way over the surface of the Earth."""
+    p, q = math.radians(a.lat), math.radians(b.lat)
+    h = math.sin((q - p) / 2) ** 2 + math.cos(p) * math.cos(q) * math.sin(math.radians(b.lon - a.lon) / 2) ** 2
+    return 2 * EARTH * math.asin(min(1, math.sqrt(h)))
+
+
+def rounded(number):
+    step = 1 if number < 100 else 10 if number < 1000 else 100
+    return f"{round(number / step) * step:,}"
+
+
+def match(patterns, words):
+    """What a question asks about. A pattern has to fit all of it."""
+    words = " ".join(words.replace("’", "'").split()).rstrip(" ?!.")
+    return next((m for p in patterns if (m := re.fullmatch(START + p, words, re.IGNORECASE))), None)
+
+
+def looks_like_name(words):
+    """Names have capitals, and speech recognition writes them: "where is the bathroom" asks for no place."""
+    words = [word for word in re.split(r"[\s-]+", words) if word.lower() not in SMALL]
+    return bool(words) and all(word[0].isupper() or word[0].isdigit() or word[0] == "'" for word in words)
+
+
+class Atlas:
+    def __init__(self, config):
+        self.file, self.lock, self.loaded = config.map_file, threading.Lock(), False
+        self.shapes, self.towns = {}, {}
+        self.countries, self.areas, self.codes, self.regions = {}, {}, {}, defaultdict(set)
+
+    def load(self):
+        """Reads the file once. Returns whether there is a whole one."""
+        with self.lock:
+            if not self.loaded:
+                self.loaded = True
+                try:
+                    self._read(self.file.read_text(encoding="utf-8"))
+                except FileNotFoundError:
+                    pass
+                except (OSError, ValueError, LookupError, TypeError, AttributeError) as error:
+                    processes.note(f"map file ignored: {type(error).__name__}: {error}")
+            return bool(self.shapes)
+
+    def _read(self, text):
+        lines = [line for line in text.split("\n") if not line.startswith("#")]
+        if lines[-2:] != ["end", ""]:
+            raise ValueError("the end is missing")
+        shapes, towns, regions = json.loads(lines[0]), {}, defaultdict(set)
+        for line in lines[1:-2]:
+            towns.setdefault(line[: line.index("\t")], []).append(line)
+            code, region = line.split("\t", 4)[2:4]
+            regions[region].add(code)
+        codes, countries = {"": "", **shapes["others"]}, {}
+        for i, (code, (article, name, *others), part, _) in enumerate(shapes["countries"]):
+            codes.setdefault(code, article + name)
+            for known in (name, *others):
+                countries.setdefault(fold(known), Place("country", name, article + name, part, number=i))
+        if unknown := {code for found in regions.values() for code in found} - set(codes):
+            raise ValueError(f"countries without a name: {unknown}")
+        areas = {fold(name): Place("area", name, number=i) for i, (name, _) in enumerate(shapes["areas"]) if name}
+        self.towns, self.regions, self.codes = towns, {fold(r): c for r, c in regions.items() if r}, codes
+        self.countries, self.areas, self.shapes = countries, areas, shapes
+
+    # Names
+
+    def named(self, words, countries=True):
+        """(places with this name, how much that is in doubt: "" not at all, "?" it is also a word, "!" very much)."""
+        words = words.strip(" ,")
+        kind = re.match(r"(?:the )?(city|town|country|capital) (?:of )?(?=[A-Z])", words)
+        words = words[kind.end() :] if kind else words
+        bare = re.sub(r"^the ", "", words, flags=re.IGNORECASE)
+        if not looks_like_name(words):
+            return [], ""
+        place = None if kind and kind[1] != "country" else self.countries.get(fold(bare)) or self.areas.get(fold(bare))
+        if place and countries:
+            return [place], ""
+        rows = self.towns.get(fold(words))
+        if place and not (rows and "\tc" in rows[0] and fold(rows[0].split("\t")[1]) == fold(words)):
+            return [], ""  # Jamaica is not the part of New York here. Singapore is a town as well.
+        if rows and not (kind and kind[1] == "country"):
+            return self._towns(rows), "" if kind else rows[0].split("\t")[7].replace("c", "")
+        parts = re.fullmatch(r"(.+?)(?:, | in )(.+)", words)  # "Paris, Texas"
+        if not parts:
+            return [], ""
+        country, region = self.countries.get(fold(re.sub(r"^the ", "", parts[2], flags=re.IGNORECASE))), fold(parts[2])
+        places = self._towns(self.towns.get(fold(parts[1]), ()))
+        return [p for p in places if fold(p.region) == region or country and p.country == country.country], ""
+
+    def _towns(self, rows):
+        places = []
+        for row in rows:
+            _, name, code, region, lat, lon, people, marks = row.split("\t")
+            town = Place("town", name, self.codes[code], region, float(lat), float(lon), int(people), "c" in marks)
+            if all(distance(town, other) > TWICE for other in places):
+                places.append(town)
+        return places
+
+    # Questions
+
+    def find(self, words):
+        """Found, or None when the question is not clearly about a place on the map."""
+        where, show, far = match(WHERE, words), match((SHOW,), words), match(FAR, words)
+        if not (where or show or far) or not self.load():
+            return None
+        if far:
+            return self._far(far)
+        places, doubt = self.named((show or where)["a"])
+        if not places or doubt == "!" or doubt and not show and not re.search(MAP, words, re.IGNORECASE):
+            return None
+        return Found(tuple(places[:2]), self._facts(places))
+
+    def _facts(self, places):
+        first = places[0]
+        if first.kind == "area":
+            the, are = ("The ", "are") if first.name.endswith("s") else ("", "is")  # The Golan Heights
+            return f"{the}{first.name} {are} a disputed area."
+        if first.kind == "country":
+            name, other = first.country[0].upper() + first.country[1:], self._namesake(first)
+            facts = [f"{name}: on the map" + (f" in {first.region}." if first.region else ".")]
+            facts += [f"This is the country, not the region {first.name} in {other}."] * bool(other)
+            return " ".join(facts)
+        if len(places) == 1:
+            return f"{first.name} is {first.where}." if first.country != first.name else ""
+        # Not "the largest is in Australia": a small model makes it the largest city there.
+        other = "a smaller" if places[1].people < first.people else "another"
+        return f"{first.name} is {first.where}. There is also {other} {places[1].name} {places[1].where}."
+
+    def _namesake(self, country):
+        """The country that has a region with this country's name, such as Georgia in the United States."""
+        codes = self.regions.get(fold(country.name), ())
+        return next((self.codes[c] for c in sorted(codes) if c and self.codes.get(c, "") != country.country), "")
+
+    def _far(self, question):
+        (a, doubt), (b, other) = (self.named(question[key], countries=False) for key in "ab")
+        if not a or not b or "!" in doubt + other or doubt and other:
+            return None
+        pairs = self._meant(a, b)
+        if not pairs:
+            return None
+        if len(pairs) > 2:
+            firsts, seconds = (list(dict.fromkeys(places)) for places in zip(*pairs, strict=True))
+            name, towns = (question["a"], firsts) if len(firsts) > 1 else (question["b"], seconds)
+            one, two = (self._full_name(town, towns) for town in towns[:2])
+            answer = f"There are several places called {name.strip(' ,')}, such as {one} and {two}."
+            return Found(tuple(towns[:2]), answer=f"{answer} Please ask again with the country or the region.")
+        miles, sentences = bool(question["unit"]) and question["unit"].lower() == "miles", []
+        for first, second in pairs:
+            number = rounded(distance(first, second) / (MILE if miles else 1))
+            unit = ("mile" if miles else "kilometre") + "s" * (number != "1")
+            one, two = self._full_name(first, a), self._full_name(second, b)
+            sentences.append(f"{one} is about {number} {unit} from {two}.")
+        answer = " ".join(["In a straight line,", *sentences, "Any real route is longer."])
+        return Found(pairs[0], answer=answer, kilometres=distance(*pairs[0]))
+
+    def _full_name(self, place, towns):
+        """ "Paris in Texas" or "Paris in France" if there are several places with this name."""
+        others = [t for t in (*towns, *self._towns(self.towns.get(fold(place.name), ()))) if t != place]
+        if not others or place.name == place.country:
+            return place.name
+        near = place.country == "the United States" or any(town.country == place.country for town in others)
+        region = place.region if near and not place.capital and place.region != place.name else ""
+        return f"{place.name} in {region or place.country or 'a disputed area'}"
+
+    @staticmethod
+    def _meant(ones, others):
+        """The pairs of places that a question about a distance may mean, the most likely one first.
+
+        People ask about large places, and about places that are close to each other. So each pair has a weight, as in
+        the law of gravity. The first two are meant, which are the largest or best known ones. If another pair is so
+        much CLOSER, both may be meant. And so may all pairs of similar size and weight.
+        """
+
+        def people(pair):
+            return max(pair[0].people, 1) * max(pair[1].people, 1)
+
+        def weight(pair):
+            return people(pair) / distance(*pair) ** 2
+
+        pairs = [(a, b) for a in ones for b in others if distance(a, b) >= 1]
+        if ones == others or not pairs:
+            return []
+        first, best = pairs[0], max(pairs, key=weight)
+        found = [first] if weight(best) < CLOSER * weight(first) else [first, best]
+        for pair in pairs:
+            if pair not in found and 5 * people(pair) >= people(first) and SIMILAR * weight(pair) >= weight(best):
+                found.append(pair)
+        return found if len(found) < 3 else sorted(found, key=weight, reverse=True)

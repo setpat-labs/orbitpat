@@ -10,7 +10,7 @@ import re
 import threading
 from dataclasses import replace
 
-from . import processes, sandbox
+from . import processes, safety, sandbox
 from .speech import WORKERS
 from .warm import WarmModel
 
@@ -46,7 +46,7 @@ class LlamaBackend(WarmModel):
         return self.request(slot, lambda: self.command(slot), message, 100, on_part)
 
     def ask(self, slot, question, temperature=0.0, on_part=None):
-        return tidy(self.details(slot, question, temperature, on_part)["answer"])
+        return safety.answer(question) or tidy(self.details(slot, question, temperature, on_part)["answer"])
 
 
 class SideModel:
@@ -105,6 +105,9 @@ class ColibriBackend:
         return tidy(parts[-1])
 
     def ask(self, slot, question, temperature=0.0, on_part=None):
+        fixed = safety.answer(question)
+        if fixed:
+            return fixed
         model = self.config.model_path(slot).resolve(strict=True)
         bundle = model.with_suffix(".colibri").resolve(strict=True)
         colibri = self.config.colibri_dir.resolve(strict=True)
