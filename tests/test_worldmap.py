@@ -289,6 +289,16 @@ class MapWindowTest(unittest.TestCase):
         self.assertIn("[Map]\nWestport is in Westland", self.asked[-1])
         self.assertIn("kilometres from Westport", self.ask("How far is Oversea from Westport?"))
 
+    def test_somebody_in_a_note_is_no_town(self):
+        note = context.Snippet("Note", "Family", "My daughter Barcelona is in Westport until six.")
+        self.app.sources[0] = lambda words: [note]
+        self.assertEqual(self.ask("Where is Barcelona?", shown=False), "It is there.")
+        self.assertEqual((self.app.picture, self.app.turns[-1].found), (None, "Note “Family”"))
+        self.assertIn(note.text, self.asked[-1])
+        self.assertNotIn("[Map]", self.asked[-1])
+        self.ask("Where is Westport?")
+        self.assertEqual(self.ask("Show me Barcelona on the map."), "Barcelona is in Eastland, in North.")
+
     def test_the_credit_stays_complete_next_to_wikipedia(self):
         self.app.wiki.find = lambda *_: [context.Snippet("Wikipedia (CC BY-SA 4.0)", "Westport " * 9, "A town.")]
         for skin in SKINS:
