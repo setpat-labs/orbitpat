@@ -453,7 +453,7 @@ class Layout:
             advice = MUTED
         if self.retry_undo and (not undo or self.auto) and not self.checking:
             advice = "Undo failed. You can retry when you finish."
-        if self.note_warning and advice in CAPTIONS:
+        if self.note_warning and (advice in CAPTIONS or (state in QUIET and advice == MUTED)):
             advice = self.note_warning
         self.advise(advice)
         self.update_view()

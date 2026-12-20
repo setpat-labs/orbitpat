@@ -59,6 +59,7 @@ class Words:
             self.last = moment.heard, moment.answer
         while True:
             self.cv.delete("words")
+            self.shown_help = ""
             end = self._exchange(moment) if moment.heard or moment.answer else self._title(moment)
             if end <= LIMIT or self.zoom <= SMALLEST:
                 break
@@ -174,7 +175,7 @@ class Words:
 
     def _help(self, top, height, text, boxed):
         cv, skin, size = self.cv, self.cv.skin, (BASE if boxed else SMALL) * self.zoom
-        text = shorten(cv, text, size, WIDE)
+        self.shown_help = text = shorten(cv, text, size, WIDE)
         if boxed:
             width = measure(cv, text, size) + 52
             box = (MIDDLE - width / 2, top, width, height - 8, skin.radius)

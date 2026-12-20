@@ -105,7 +105,7 @@ def exchange(first, second):
         raise Changed  # No safe retry on this filesystem.
 
 
-def verified(path, expected, contents, *, discard=False):
+def verified(path, expected, contents, *, discard=False, installed=None):
     """Renaming changes ctime. Check the actual bytes and protect any open writer before unlinking."""
     try:
         with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as note:
@@ -116,6 +116,12 @@ def verified(path, expected, contents, *, discard=False):
                 # A Linux read lease fails in that case and blocks new writers until close.
                 fcntl.fcntl(note, fcntl.F_SETLEASE, fcntl.F_RDLCK)
             if note.read(len(contents) + 1) != contents:
+                return False
+            # The exchange might have installed a substituted or edited scratch
+            # file. Keep the original under lease until the live copy checks out.
+            if installed and not verified(*installed):
+                raise Recovery
+            if revision(os.stat(path, follow_symlinks=False))[:-1] != expected[:-1]:
                 return False
             if discard:
                 os.remove(path)
@@ -142,7 +148,7 @@ def retry_drop(backup, full, before, written, original, replacement):
         discard_scratch(backup, written)
         raise
     written = revision(written)
-    if not verified(backup, before, original, discard=True):
+    if not verified(backup, before, original, discard=True, installed=(full, written, replacement)):
         if not verified(full, written, replacement):
             raise Recovery
         try:

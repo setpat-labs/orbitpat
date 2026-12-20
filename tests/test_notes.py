@@ -218,6 +218,34 @@ class IndexTest(VaultFixture):
         self.assertEqual(path.read_bytes(), b"- I like jam\n")
         self.assertEqual(list(path.parent.iterdir()), [path])
 
+    def test_retry_verifies_the_installed_copy_before_discarding_the_original(self):
+        index, exchange = self.open(), worker.exchange
+        original = "- I like tea\n- I like coffee\n"
+        for change in ("other inode", "same inode"):
+            with self.subTest(change=change):
+                path = self.write(f"{FOLDER}/About me.md", original)
+
+                def swap(first, second, change=change):
+                    scratch = Path(first)
+                    before = scratch.stat()
+                    if change == "other inode":
+                        other = scratch.with_suffix(".new")
+                        other.write_bytes(scratch.read_bytes())
+                        other.replace(scratch)
+                    else:
+                        scratch.write_bytes(b"- I like toffee\n")
+                    os.utime(scratch, ns=(before.st_atime_ns, before.st_mtime_ns))
+                    exchange(first, second)
+
+                with mock.patch.object(worker, "exchange", swap), self.assertRaises(worker.Recovery):
+                    index.drop("About me", ["I like tea"], worker.revision(path.stat()), retry=True)
+                (backup,) = path.parent.glob(".orbitpat-copy-*")
+                self.assertEqual(backup.read_text(), original)
+                self.assertEqual(
+                    path.read_text(), "- I like coffee\n" if change == "other inode" else "- I like toffee\n"
+                )
+                backup.unlink()
+
     def test_retry_preserves_a_writer_that_has_not_written_yet(self):
         index = self.open()
         path = self.write(f"{FOLDER}/About me.md", "- I like tea\n")

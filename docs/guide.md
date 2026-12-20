@@ -208,6 +208,8 @@ Later, ask: "What is the number of my locker?" **Looked at**, below the answer, 
 
 Notes are Markdown files in `~/Documents/Orbitpat Vault`. **Advanced**, in **Settings**, shows the folder and can switch notes off until you close the window.
 
+If you press **Stop** while Orbit is saving or deleting a note, the change may already be on disk. If Orbit cannot confirm what happened, check the note before trying again.
+
 ## Facts about you
 
 Orbit remembers lasting facts that you tell it about yourself, without being asked: your name, family, pets, home, job, diet, likes and plans. Say "My name is Ana and I'm vegetarian", and about fifteen seconds later, if you do not go on talking, you see **I'll remember this about you**.
@@ -216,6 +218,8 @@ Orbit remembers lasting facts that you tell it about yourself, without being ask
 - "What do you know about me?" reads the facts to you, together with what you asked Orbit to remember about yourself.
 - "Forget that", right after you said it or right after Orbit remembered it, removes just that. If Orbit just saved a daily note and showed a different fact, it asks which one you mean and keeps both.
 - "Forget that I'm vegetarian" removes the fact you name. Say the whole sentence. If Orbit is not sure which one you mean, it asks and removes nothing. With push to talk, check the words, then choose **Forget it**.
+
+If the facts do not fit on screen, **Undo** and "Forget that" ask you to say the whole sentence. Nothing is removed until you name the fact.
 
 Only your own words are kept, never an answer or anything from Wikipedia. Questions are skipped, text that Orbit should translate, correct or act out too, and so is whatever a small model takes for small talk. It can be wrong both ways: if a fact is missing, say "Remember that", and if one should not be there, choose **Undo**. Orbit does this only while it has nothing else to do, so answers do not get slower. During a conversation it waits until the conversation has ended.
 

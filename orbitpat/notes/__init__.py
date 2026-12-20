@@ -84,9 +84,14 @@ class Notes:
         process.stdin.close()
         process.stdout.close()
 
-    def _request(self, message, seconds, wanted=lambda: True):
+    def _request(self, message, seconds, wanted=lambda: True, *, eligible=None):
         processes.check_request()
         process = self._start()
+        # A statement can gain another owner even while the worker is starting.
+        if eligible is not None:
+            message["drop"] = [line for line in message["drop"] if eligible(line)]
+            if not message["drop"]:
+                return
         request = json.dumps(message).encode() + b"\n"
         if not wanted():
             raise RuntimeError("the note request was stopped")
@@ -207,7 +212,7 @@ class Notes:
             return []
         return sorted(self._request({"lines": facts.NOTE}, 5)["lines"], key=facts.day)
 
-    def unlearn(self, lines, *, wanted=lambda: True, owned=False, retry=False, receipt=None):
+    def unlearn(self, lines, *, wanted=lambda: True, owned=False, retry=False, receipt=None, eligible=None):
         with self.lock:
             processes.check_request()
             if not self.on or not wanted():
@@ -220,18 +225,24 @@ class Notes:
                 self._request({"from": day, "drop": [entry], "revision": self.saved_revision}, 10, wanted)
                 return
             if owned:
+                if eligible is not None:
+                    lines = [line for line in lines if eligible(line)]
+                    if not lines:
+                        return []
                 if self.revision is None or any(line not in self.learned for line in lines):
                     raise NoteChanged
                 lines = [line for line in lines if self.learned.get(line) is line]
                 if not lines:
-                    return
+                    return []
                 message["revision"] = self.revision
                 if retry:
                     message["retry"] = True
             self._open_folder()
-            self._request({"drop": lines, **message}, 10, wanted)
-            for line in lines:
+            message["drop"] = lines
+            self._request(message, 10, wanted, eligible=eligible)
+            for line in message["drop"]:
                 self.learned.pop(line, None)
+            return message["drop"]
 
     def stop(self):
         process = self.process

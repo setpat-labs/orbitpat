@@ -29,7 +29,7 @@ class Target:
     """Keep the live receipt separate from what was said or subsequently shown."""
 
     receipt: list[str]
-    offered: tuple[str, ...] = ()
+    offered: tuple[str, ...] | None = ()  # None when the offer was only partly visible.
     said: tuple[str, ...] = ()
     fact_shown: bool = False
 
@@ -102,8 +102,8 @@ class Remember:
         turn = self.turn
         note = note_in(self.words)
         if note:
-            receipt = self.just_saved
-            return Wish("Save note", "Saving your note", lambda: self._save(note, turn, receipt))
+            receipt, memory = self.just_saved, self.memory
+            return Wish("Save note", "Saving your note", lambda: self._save(note, turn, receipt, memory))
         kind, thing = facts.request(self.words) or ("", "")
         if kind == "tell":
             return Wish("Tell me", "Looking in your notes", lambda: facts.told(self.notes.facts()))
@@ -129,8 +129,14 @@ class Remember:
         if self.shown_warning == self.note_warning:
             self.note_warning = self.shown_warning = ""
 
-    def _save(self, note, turn, receipt):
-        self.notes.save(note, wanted=lambda: turn == self.turn, receipt=receipt)
+    def _save(self, note, turn, receipt, memory):
+        try:
+            self.notes.save(note, wanted=lambda: turn == self.turn, receipt=receipt)
+        except Unconfirmed:
+            self.events.put(
+                (memory, "note_warning", "I couldn’t confirm the save. Check your notes before trying again.")
+            )
+            raise
         return "I saved that in today’s note."
 
     def _forget(self, thing, that, waiting, learner, turn, owners, memory, retry):
@@ -153,7 +159,7 @@ class Remember:
             return "Which should I forget, the fact I showed you or the saved note? Please say the whole sentence."
         elif saved:
             gone, maybe, never = [saved], [], []
-        elif retry:
+        elif retry or that.offered is None:
             return "What should I forget? Please say exactly what I should forget."
         elif that.offered:
             # Use the actual objects from the offer, never equal text from a new read.
@@ -183,6 +189,7 @@ class Remember:
                     # statements that were never part of the write.
                     pending = [words for words in map(facts.bare, gone) if words in never]
                     self.events.put((memory, "forgot", ([], pending, owners, previous)))
+                    self.events.put((memory, "note_warning", "I couldn’t confirm the deletion. Check your notes."))
                     raise
             self.events.put((memory, "forgot", (gone, never, owners, previous)))
             return facts.forgotten([*gone, *never])
@@ -208,28 +215,37 @@ class Remember:
                     del self.said_in[statement]
         self.just_said = ()  # "Forget that" must not mean it either.
         self.waiting = [words for words in self.waiting if words not in mistaken]
-        learner, memory, added = self.learner, self.memory, self.added
+        learner, memory = self.learner, self.memory
+
+        def wanted():
+            return memory.chat is self.memory.chat
+
+        def eligible(line):
+            return facts.bare(line) not in self.said_in
 
         def job():
             if learner:
                 learner.join(10)  # It is stopped now. What it had found is in the note then.
-            gone = [line for line in added if facts.bare(line) in mistaken and facts.bare(line) not in self.said_in]
-
-            def wanted():
-                # Checked again under the notes lock, immediately before dispatch.
-                return memory.chat is self.memory.chat and all(facts.bare(line) not in self.said_in for line in gone)
-
+            # A completed Undo or Forget may have replaced the list during the join.
+            if not wanted():
+                return
+            originals = [line for line in self.added if facts.bare(line) in mistaken]
+            if not originals:
+                return
             try:
-                if gone:
-                    self.notes.unlearn(gone, owned=True, retry=True, wanted=wanted)
+                gone = self.notes.unlearn(originals, owned=True, retry=True, wanted=wanted, eligible=eligible)
             except (NoteChanged, Unconfirmed) as error:
                 recovery = isinstance(error, Unconfirmed) or error.recovery
                 message = RECOVERY if recovery else "Please check the correction in your notes."
                 self.events.put((memory, "note_warning", "The note changed. " + message))
+                # Retire the unverifiable offers too. A replacement must never
+                # inherit their Undo buttons or the original lines' ownership.
+                gone = [line for line in originals if eligible(line)]
             except Exception as error:
                 processes.note(f"correction not unlearned: {type(error).__name__}")
                 return
-            self.events.put((memory, "forgot", (gone, mistaken, {}, gone)))
+            if gone:
+                self.events.put((memory, "forgot", (gone, [], {}, gone)))
 
         if mistaken:
             threading.Thread(target=job, daemon=True).start()
@@ -334,9 +350,17 @@ class Remember:
         return (self.retry_undo or self.offering) if self.notes.on else []
 
     @property
+    def full_offer(self):
+        return " • ".join(map(facts.bare, self.remembered)).replace("'", "’")
+
+    @property
     def memory_text(self):
-        text = "  •  ".join(map(facts.bare, self.remembered)).replace("'", "’")
-        return textwrap.shorten(text, width=100, placeholder="…")
+        return textwrap.shorten(self.full_offer, width=100, placeholder="…")
+
+    def offer_visible(self):
+        # A quote may be shortened twice, first to 100 characters and then to fit the help line.
+        shown = self.words_view.moment.quote or self.words_view.shown_help
+        return shown.endswith(f"“{self.full_offer}”")
 
     @property
     def saved_text(self):
@@ -360,6 +384,8 @@ class Remember:
         if self.deferred:
             self.just_offered = tuple(self.deferred)
             self.deferred = []
+        if not self.offer_visible() or not set(map(id, self.just_offered or ())).issubset(map(id, self.remembered)):
+            self.just_offered = None
         if self.state != "error":
             self.offered = True
 
@@ -388,6 +414,10 @@ class Remember:
 
     def undo(self):
         if self.undoing is not None or not self.remembered:
+            return
+        if not self.offer_visible():
+            self.note_warning = "What should I forget? Please say the whole sentence."
+            self.refresh()
             return
         lines = self.undoing = self.remembered
         memory, retry = self.memory, bool(self.retry_undo)
