@@ -6,6 +6,7 @@ Both directions run through sherpa-onnx. The Piper program itself is not used.
 import base64
 import subprocess as sp
 import threading
+from functools import partial
 from pathlib import Path
 
 from . import processes, sandbox
@@ -43,6 +44,7 @@ class Speech:
         self.answered = None  # The recogniser that last did the work: a recording, or stepping in for a failure.
         self.speaker = Voice(UNLOAD_AFTER)
         self.listener = Recogniser(UNLOAD_AFTER)
+        self.recording = object()
 
     def stop(self):
         self.speaker.stop()
@@ -53,7 +55,18 @@ class Speech:
         box = sandbox.command([venv, WORKERS, *paths], threads=self.config.threads, environment=environment)
         return [*box, str(venv.resolve() / "bin/python")]
 
-    def hear(self, pcm=b""):
+    def transcriber(self):
+        """Bind the work to this recording before it is handed to another thread."""
+        recording = self.recording
+        return partial(self.hear, wanted=lambda: self.recording is recording)
+
+    def cancel_hearing(self):
+        """Cancel queued work first, then interrupt an active request. An idle recogniser stays loaded."""
+        self.recording = object()
+        if self.listener.answering and (process := self.listener.process):
+            process.kill()
+
+    def hear(self, pcm=b"", *, wanted=lambda: True):
         """Text of 16 kHz mono samples, or an empty string when nobody spoke.
 
         The recogniser stays loaded. Without any samples, this only loads it.
@@ -62,14 +75,14 @@ class Speech:
             raise ValueError("recording too short")
         name, folder = self.hearing()
         try:
-            text = self._recognise(name, folder, pcm)
+            text = self._recognise(name, folder, pcm, wanted)
         except (RuntimeError, OSError) as error:
-            if name == "whisper" or processes.closing.is_set():
+            if name == "whisper" or processes.closing.is_set() or not wanted():
                 raise
             # The chosen recogniser is damaged, was ended for memory, or hangs. The question is not lost.
             self.misses += 1
             processes.note(f"recogniser: {name} failed ({type(error).__name__}: {error}), using whisper")
-            name, text = "whisper", self._recognise("whisper", self.config.whisper_dir, pcm)
+            name, text = "whisper", self._recognise("whisper", self.config.whisper_dir, pcm, wanted)
             self.answered = name
         else:
             if pcm and name != "whisper":
@@ -96,9 +109,9 @@ class Speech:
             return NAMES[name]
         return f"{NAMES[name]} ({'Parakeet did not work' if self.misses else 'run ./install.sh for Parakeet'})"
 
-    def _recognise(self, name, folder, pcm):
+    def _recognise(self, name, folder, pcm, wanted):
         command = lambda: self._hear_command(name, folder.resolve())  # noqa: E731
-        reply = self.listener.request(name, command, {"bytes": len(pcm)}, HEAR_SECONDS, data=pcm)
+        reply = self.listener.request(name, command, {"bytes": len(pcm)}, HEAR_SECONDS, data=pcm, wanted=wanted)
         return reply["answer"].strip()
 
     def _hear_command(self, name, folder):
@@ -108,10 +121,11 @@ class Speech:
 
     def get_ready(self):
         """Loads the recogniser while the user is still speaking. Returns at once."""
+        hear = self.transcriber()
 
         def load():
             try:
-                self.hear()
+                hear()
             except Exception as error:  # The question itself will report what is wrong.
                 processes.note(f"recogniser not loaded: {type(error).__name__}: {error}")
 

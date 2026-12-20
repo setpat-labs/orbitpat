@@ -118,7 +118,7 @@ class Talk:
         self.clear()
         self.source = "sample"
         self.show("hearing", "One moment", "I’m preparing an example.")
-        hear = self.speech_engine.hear
+        hear = self.speech_engine.transcriber()
         if self.mode == "hermes":
             index = 1 if self.second_sample() else 0
             self.work("heard", lambda: hear(self.hermes_sample(index)))

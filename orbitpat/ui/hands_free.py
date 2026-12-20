@@ -141,7 +141,7 @@ class HandsFree:
             self.retry_voice = not self.wav
             self.reply_ready()
             return
-        if self.writing:  # Otherwise nothing runs that takes long. The recogniser stays loaded.
+        if self.writing:
             self.cut_off()
         self.clear()
 
@@ -157,7 +157,7 @@ class HandsFree:
                 self.bring_back()  # The corrected question goes, so the earlier one stands again.
         # Keep the loaded model, unless it is busy with an answer nobody wants any more.
         model = None if writing else self.hermes.process
-        processes.kill_all(keep=(model, self.speech_engine.speaker.process))
+        processes.kill_all(keep=(model, self.speech_engine.speaker.process, self.speech_engine.listener.process))
         if writing:
             self.get_ready()
         self.mic_level = 0.0
@@ -298,7 +298,8 @@ class HandsFree:
                 )
             else:
                 self.show("hearing", "Transcribing", "")
-                self.work("heard", lambda: self.speech_engine.hear(pcm))
+                hear = self.speech_engine.transcriber()
+                self.work("heard", lambda: hear(pcm))
         elif key == "heard":
             text = " ".join(data.split())
             if stops(text, bool(self.turns) and self.turns[-1].answer.rstrip().endswith("?")):

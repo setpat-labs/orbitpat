@@ -50,14 +50,16 @@ class Remember:
         """What the words ask of the notes, if anything. Works in every tab, because no model is needed."""
         if not self.notes.on:
             return None
+        turn = self.turn
         note = note_in(self.words)
         if note:
-            return Wish("Save note", "Saving your note", lambda: self._save(note))
+            return Wish("Save note", "Saving your note", lambda: self._save(note, turn))
         kind, thing = facts.request(self.words) or ("", "")
         if kind == "tell":
             return Wish("Tell me", "Looking in your notes", lambda: facts.told(self.notes.facts()))
         if kind == "forget":
-            return Wish("Forget it", "Looking in your notes", lambda: self._forget(thing))
+            that, waiting, learner = self.that, tuple(self.waiting), self.learner
+            return Wish("Forget it", "Looking in your notes", lambda: self._forget(thing, that, waiting, learner, turn))
         return None
 
     def new_exchange(self):
@@ -65,25 +67,29 @@ class Remember:
         self.that, self.just_saved = (*self.just_saved, *self.just_said), ()
         self.just_said = ()
 
-    def _save(self, note):
-        self.notes.save(note)
-        self.just_saved = (self.notes.saved,)
+    def _save(self, note, turn):
+        self.notes.save(note, wanted=lambda: turn == self.turn)
+        self.events.put((turn, "saved", self.notes.saved))
         return "I saved that in today’s note."
 
-    def _forget(self, thing):
-        if self.learner:
-            self.learner.join(10)  # It was stopped. What it had found is in the note then.
-        lines, waiting = self.notes.facts(), list(self.waiting)
+    def _forget(self, thing, that, waiting, learner, turn):
+        if learner:
+            learner.join(10)  # It was stopped. What it had found is in the note then.
+        if turn != self.turn:
+            raise RuntimeError("the note request was stopped")
+        lines = self.notes.facts()
         if thing:
             gone, maybe = facts.choose(lines, thing)
             never = facts.choose(waiting, thing)[0]
         else:
-            gone, maybe = [line for line in lines if line in self.that or facts.bare(line) in self.that], []
-            never = [words for words in waiting if words in self.that]
+            gone, maybe = [line for line in lines if line in that or facts.bare(line) in that], []
+            never = [words for words in waiting if words in that]
         if gone or never:
+            if turn != self.turn:
+                raise RuntimeError("the note request was stopped")
             if gone:
-                self.notes.unlearn(gone)
-            self.events.put((0, "forgot", (gone, never)))
+                self.notes.unlearn(gone, wanted=lambda: turn == self.turn)
+            self.events.put((turn, "forgot", (gone, never)))
             return facts.forgotten([*gone, *never])
         if maybe:
             return facts.which(maybe)
@@ -119,7 +125,7 @@ class Remember:
             except Exception as error:
                 processes.note(f"correction not unlearned: {type(error).__name__}")
                 return
-            self.events.put((0, "forgot", (gone, mistaken)))
+            self.events.put((None, "forgot", (gone, mistaken)))
 
         if mistaken:
             threading.Thread(target=job, daemon=True).start()
@@ -212,6 +218,7 @@ class Remember:
             self.picker.stop()
 
     def undo(self):
+        turn = self.turn
         lines, self.remembered = self.remembered, []
         self.memory_text = ""
         self.added = [line for line in self.added if line not in lines]
@@ -223,7 +230,7 @@ class Remember:
                 self.notes.unlearn(lines)
             except Exception as error:
                 processes.note(f"undo failed: {type(error).__name__}")
-                self.events.put((self.turn, "fail", "note"))
+                self.events.put((turn, "fail", "note"))
 
         threading.Thread(target=job, daemon=True).start()
         self.set_focus(self.left)

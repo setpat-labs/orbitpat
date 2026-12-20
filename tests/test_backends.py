@@ -481,11 +481,11 @@ for line in sys.stdin:
 
     def test_getting_ready_loads_it_without_waiting(self):
         ears, loaded = speech.Speech(self.config), threading.Event()
-        ears.hear = lambda pcm=b"": loaded.set()
+        ears.hear = lambda pcm=b"", *, wanted: loaded.set()
         ears.get_ready()
         self.assertTrue(loaded.wait(5))
         tried = threading.Event()
-        ears.hear = mock.Mock(side_effect=lambda: tried.set() or 1 / 0)
+        ears.hear = mock.Mock(side_effect=lambda *, wanted: tried.set() or 1 / 0)
         ears.get_ready()  # A failure here is not shown: the question itself reports it.
         self.assertTrue(tried.wait(5))
 

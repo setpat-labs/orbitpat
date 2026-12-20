@@ -68,10 +68,15 @@ class Notes:
         process.stdin.close()
         process.stdout.close()
 
-    def _request(self, message, seconds):
+    def _request(self, message, seconds, wanted=lambda: True):
         try:
             process = self._start()
-            process.stdin.write(json.dumps(message).encode() + b"\n")
+            request = json.dumps(message).encode() + b"\n"
+            # Stop can come while waiting for the lock or starting the worker. We still hold
+            # the lock here, so no later save can get in between this check and the change.
+            if not wanted():
+                raise RuntimeError("the note request was stopped")
+            process.stdin.write(request)
             answer, deadline = b"", time.monotonic() + seconds
             while not answer.endswith(b"\n"):
                 if not select.select([process.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
@@ -104,13 +109,13 @@ class Notes:
             found = self._request({"find": words}, 2)["found"]
         return [Snippet("Note", item["title"], item["text"]) for item in found]
 
-    def save(self, text):
+    def save(self, text, *, wanted=lambda: True):
         """Adds the text to today's note and returns the title of that note."""
         with self.lock:
             self._open_folder()
             # The sandbox does not know the time zone.
             day, clock = time.strftime("%Y-%m-%d %H:%M").split()
-            title = self._request({"save": text, "day": day, "time": clock}, 10)["saved"]
+            title = self._request({"save": text, "day": day, "time": clock}, 10, wanted)["saved"]
             self.saved = f"{day} {clock} {' '.join(text.split())}"
             return title
 
@@ -150,10 +155,10 @@ class Notes:
             return []
         return sorted(self._request({"lines": facts.NOTE}, 5)["lines"], key=facts.day)
 
-    def unlearn(self, lines):
+    def unlearn(self, lines, *, wanted=lambda: True):
         with self.lock:
             self._open_folder()
-            self._request({"drop": lines, "from": facts.NOTE}, 10)
+            self._request({"drop": lines, "from": facts.NOTE}, 10, wanted)
 
     def stop(self):
         process = self.process

@@ -151,5 +151,7 @@ class Reply:
     def hush(self):
         """Ends the reply at once, whatever it is doing."""
         self.turn += 1
+        if self.state in ("recording", "hearing"):
+            self.speech_engine.cancel_hearing()
         self.silence()
         self.writing, self.draft = False, ""

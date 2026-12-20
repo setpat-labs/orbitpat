@@ -158,7 +158,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             if key == "learned":
                 self.learned(*data)
             elif key == "forgot":
-                self.forgot(*data)
+                if turn is None or turn == self.turn:  # A correction or a still-current request.
+                    self.forgot(*data)
             elif (key, data) == ("fail", "map"):
                 pass  # The answer does without it, in a conversation too.
             elif key == "map":
@@ -182,9 +183,12 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 )
                 return
             self.show("hearing", "Transcribing", "")
-            self.work("heard", lambda: self.speech_engine.hear(data))
+            hear = self.speech_engine.transcriber()
+            self.work("heard", lambda: hear(data))
         elif key == "heard":
             self.heard(data)
+        elif key == "saved":
+            self.just_saved = (data,)
         elif key == "found":
             self.turns[-1].found = data
         elif key == "place":

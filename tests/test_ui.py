@@ -283,12 +283,12 @@ class WindowTest(unittest.TestCase):
 
     def test_samples_come_in_pairs_also_after_a_restart(self):
         app = self.app
-        app.speech_engine.hear = lambda pcm: pcm
+        app.speech_engine.hear = lambda pcm, *, wanted: pcm
         app.hermes_sample = lambda index: f"Sample number {index}"
         self.ask("My dog is called Biscuit.")
         self.reopen()
         app = self.app
-        app.speech_engine.hear = lambda pcm: pcm
+        app.speech_engine.hear = lambda pcm, *, wanted: pcm
         app.hermes_sample = lambda index: f"Sample number {index}"
         for index, following in ((0, "Next example"), (1, "Hold to reply")):
             app.sample_start()
@@ -471,7 +471,7 @@ class WindowTest(unittest.TestCase):
         self.sounds, self.mic = fake_paplay(self, self.data), fake_mic(self, self.data, app)
         self.mic("speech")
 
-        def hear(pcm):
+        def hear(pcm, *, wanted):
             words = next(heard, None)
             if words is None:
                 self.mic("silence")  # Nothing more to say, so Orbit goes on listening.
@@ -776,13 +776,56 @@ input()
         self.assertIn("An answer.", self.seen())
         self.assertEqual([turn.answer for turn in app.transcript.turns], ["An answer."], "only this one is remembered")
 
+    def test_b_ends_transcription_without_a_retry_and_keeps_an_idle_recogniser(self):
+        app, started = self.app, []
+        engine = app.speech_engine
+        engine.hearing = lambda: ("parakeet", self.data)
+        busy = self.data / "transcribing"
+        program = """
+import json, sys
+from pathlib import Path
+marker = Path(sys.argv[1])
+for line in sys.stdin.buffer:
+    size = json.loads(line)["bytes"]
+    sys.stdin.buffer.read(size)
+    if size and not marker.exists():
+        marker.touch()
+        sys.stdin.buffer.read(1)
+    print(json.dumps({"answer": "What is Mars?"}), flush=True)
+"""
+
+        def command(name, folder):
+            started.append(name)
+            return [sys.executable, "-c", program, str(busy)]
+
+        engine._hear_command = command
+        pcm = bytes([0, 40]) * 4800
+        app.handle("pcm", pcm)
+        self.wait_for(busy.exists, "the first recording to reach Parakeet")
+        previous = engine.listener.process
+        queued = engine.transcriber()
+        self.press("Escape")
+        self.assertEqual(app.state, "idle")
+        app.handle("pcm", pcm)
+        self.wait_for(lambda: app.state == "review", "the second recording", seconds=5)
+        self.assertIsNotNone(previous.poll())
+        with self.assertRaises(RuntimeError):
+            queued(pcm)  # Even a late start belongs to the stopped recording.
+        self.assertEqual((app.words, started, engine.misses), ("What is Mars?", ["parakeet", "parakeet"], 0))
+        current = engine.listener.process
+        self.press("Escape")
+        self.assertIsNone(current.poll(), "discarding the words keeps the idle recogniser")
+        app.show("recording", "", "")
+        self.press("Escape")
+        self.assertIsNone(current.poll(), "stopping before transcription keeps it too")
+
     def test_b_ends_a_recording_before_it_closes_the_window(self):
         app, gate = self.app, threading.Event()
         self.addCleanup(gate.set)
         self.converse()
         app.push_to_talk = True
         app.speech_engine.get_ready = lambda: None
-        app.speech_engine.hear = lambda pcm: gate.wait(20) and "What is Mars?"
+        app.speech_engine.hear = lambda pcm, *, wanted: gate.wait(20) and "What is Mars?"
         recogniser = processes.start(["sleep", "60"])
         self.addCleanup(self.assertNotIn, recogniser, processes.children)
         self.addCleanup(ui.hands_free.end, recogniser)
@@ -924,7 +967,7 @@ input()
     def test_a_note_request_stays_on_screen_when_the_conversation_ends_while_it_is_saved(self):
         app, gate, saved = self.app, threading.Event(), []
         self.addCleanup(gate.set)
-        app.notes.save = lambda text: gate.wait(20) and saved.append(text)
+        app.notes.save = lambda text, *, wanted: gate.wait(20) and saved.append(text)
         self.converse("Remember that the door code is 42.")
         self.press()
         self.wait_for(lambda: app.view[0] == "Saving your note", "the note")
@@ -968,7 +1011,7 @@ input()
         app.picker.pick = lambda statements, stop: (statements, len(statements))
         app.notes.unknown = lambda statements: [fact for fact in statements if fact not in map(facts.bare, lines)]
         app.notes.learn, app.notes.facts = learn, lambda: list(lines)
-        app.notes.unlearn = lambda gone: [lines.remove(line) for line in gone]
+        app.notes.unlearn = lambda gone, *, wanted=None: [lines.remove(line) for line in gone]
         idle = mock.patch("orbitpat.ui.remember.IDLE_MS", 10)
         idle.start()
         self.addCleanup(idle.stop)
@@ -1102,6 +1145,33 @@ input()
         self.wait_for(lambda: app.remembered == ["2026-12-17: I live in Perris"], "the new fact")
         self.wait_for(lambda: app.events.empty() and "learn" not in app.timers, "everything else")
         self.assertEqual(list(map(facts.bare, lines)), ["I have a cat", "I live in Paris", "I live in Perris"])
+
+    def test_a_cancelled_correction_gives_the_kept_facts_back_to_the_original_turn(self):
+        app, gate, workers = self.app, threading.Event(), []
+        self.addCleanup(gate.set)
+        lines = self.facts_in_a_note()
+        self.ask("I live in Paris and I like copy.")
+        self.wait_for(lambda: len(lines) == 2 and not app.stop_learning, "the two facts")
+        original = app.turns[-1]
+
+        def reply(*args):
+            workers.append(threading.current_thread())
+            gate.wait(20)
+            return "Okay."
+
+        with mock.patch.object(app, "hermes_reply", reply):
+            self.review("No, I said coffee.")
+            app.ask()
+            self.wait_for(lambda: workers, "the corrected question")
+            self.press("Escape")
+        gate.set()
+        self.wait_for(lambda: not workers[0].is_alive(), "the cancelled correction to end")
+        self.assertIs(app.turns[-1], original)
+        self.assertIs(app.said_in["I live in Paris"][0], original)
+        self.ask("No, I said Perris.")
+        self.wait_for(
+            lambda: set(map(facts.bare, lines)) == {"I live in Perris", "I like copy"}, "only the corrected facts"
+        )
 
     def test_a_corrected_question_that_is_cut_off_brings_back_the_earlier_one(self):
         app, gate = self.app, threading.Event()
@@ -1285,14 +1355,14 @@ input()
 
     def test_saving_a_note_needs_no_model(self):
         app, saved = self.app, []
-        app.notes.save = lambda text: saved.append(text) or "2026-12-17"
+        app.notes.save = lambda text, *, wanted: saved.append(text) or "2026-12-17"
         self.review("Remember that my locker is 42")
         self.assertEqual(app.left.text, "Save note")
         app.ask()
         self.wait_for(lambda: app.state == "done", "the saved note")
         self.assertEqual((saved, self.asked), (["my locker is 42"], []))
 
-        def broken(text):
+        def broken(text, *, wanted):
             raise OSError("read-only")
 
         app.notes.save = broken
@@ -1438,7 +1508,7 @@ input()
 
         app.picker.ready = lambda: True
         app.notes.unknown, app.notes.learn, app.notes.facts = list, learn, lambda: list(lines)
-        app.notes.unlearn = lambda gone: [lines.remove(line) for line in gone]
+        app.notes.unlearn = lambda gone, *, wanted=None: [lines.remove(line) for line in gone]
         meanwhile("We are moving to Oslo in March and I ski.", "Forget that.")
         self.assertEqual(app.response, "I forgot that you're moving to Oslo in March; you ski.".replace("'re", " are"))
         self.assertEqual((lines, app.remembered), (["2026-12-01: I am allergic to peanuts"], []))
@@ -1477,7 +1547,7 @@ input()
     def test_facts_are_told_and_forgotten_on_request(self):
         app, lines = self.app, ["2026-12-17: My name is Ana", "2026-12-17: I like tea", "2026-12-17: I ski"]
         app.notes.facts = lambda: list(lines)
-        app.notes.unlearn = lambda gone: [lines.remove(line) for line in gone]
+        app.notes.unlearn = lambda gone, *, wanted=None: [lines.remove(line) for line in gone]
         self.review("What do you know about me?")
         self.assertEqual(app.left.text, "Tell me")
         for words, answer in (
@@ -1491,15 +1561,72 @@ input()
         self.assertEqual(lines, ["2026-12-17: My name is Ana", "2026-12-17: I ski"])
         self.assertEqual(self.asked, [], "no model is needed")
 
+    def test_a_stopped_forget_cannot_remove_the_old_note_or_a_later_one(self):
+        app, gate, workers = self.app, threading.Event(), []
+        self.addCleanup(gate.set)
+        lines = self.facts_in_a_note()
+
+        def save(text, *, wanted):
+            app.notes.saved = f"2026-12-17 14:32 {text}"
+            lines.append(app.notes.saved)
+
+        def join(timeout):
+            workers.append(threading.current_thread())
+            gate.wait(20)
+
+        app.notes.save = save
+        self.ask("Remember that my locker is 42.")
+        app.learner = mock.Mock(join=join)
+        self.review("Forget that.")
+        app.ask()
+        stopped = app.turn
+        self.wait_for(lambda: workers, "the forget request to wait for the learner")
+        self.press("Escape")
+        self.ask("Remember that my locker is 43.")
+        self.ask("What is Mars?")
+        app._offer([lines[-1]])
+        app.events.put((stopped, "forgot", ([lines[-1]], [])))
+        app.events.put((stopped, "saved", lines[0]))
+        gate.set()
+        self.wait_for(lambda: not workers[0].is_alive(), "the cancelled request to finish")
+        self.wait_for(app.events.empty, "any late events")
+        self.assertEqual(list(map(facts.bare, lines)), ["my locker is 42.", "my locker is 43."])
+        self.assertEqual((app.remembered, app.just_saved), ([lines[-1]], ()))
+        self.assertEqual((app.state, app.response), ("done", "Synthetic turn 1"))
+
+    def test_stop_after_the_note_is_chosen_but_before_the_delete_is_sent(self):
+        app, gate, workers = self.app, threading.Event(), []
+        self.addCleanup(gate.set)
+        line = "2026-12-17: I like tea"
+        app.notes.facts = lambda: [line]
+        app.just_saved = (line,)
+        process = mock.Mock()
+        process.stdin.write.side_effect = OSError("no worker to read it")
+
+        def start():
+            workers.append(threading.current_thread())
+            gate.wait(20)
+            return process
+
+        with mock.patch.object(app.notes, "_start", start):
+            self.review("Forget that.")
+            app.ask()
+            self.wait_for(lambda: workers, "the notes worker to start")
+            self.press("Escape")
+            gate.set()
+            self.wait_for(lambda: not workers[0].is_alive(), "the stopped request")
+        process.stdin.write.assert_not_called()
+        self.assertEqual(app.state, "idle")
+
     def test_forget_that_means_what_was_just_saved(self):
         app, lines = self.app, ["2026-12-17: I am allergic to peanuts"]
 
-        def save(text):
+        def save(text, *, wanted):
             app.notes.saved = f"2026-12-17 14:32 {text}"
             lines.append(app.notes.saved)
 
         app.notes.save, app.notes.facts = save, lambda: list(lines)
-        app.notes.unlearn = lambda gone: [lines.remove(line) for line in gone]
+        app.notes.unlearn = lambda gone, *, wanted=None: [lines.remove(line) for line in gone]
         self.ask("Forget that.")
         self.assertIn("What should I forget?", app.response)
         self.ask("Remember that my locker is 42.")
@@ -2448,11 +2575,23 @@ input()
         app.wheel(-ui.common.STEP)
         self.assertTrue(app.words_view.moved)
         app.wav = clip(bytes(88200))
-        with mock.patch.object(audio.Player, "run", lambda player: time.sleep(1)):
+        gate, workers = threading.Event(), []
+
+        def play(player):
+            workers.append(threading.current_thread())
+            gate.wait(20)
+
+        with mock.patch.object(audio.Player, "run", play):
             app.playback()
-            app.voice_start -= 290
-            self.run_for(0.2)
-            self.assertFalse(app.words_view.more(), "also when it is heard again")
+            try:
+                app.voice_start -= 290
+                self.wait_for(lambda: workers and not app.words_view.more(), "following the replay to the end")
+            finally:
+                gate.set()
+                for worker in workers:
+                    worker.join(5)
+                    self.assertFalse(worker.is_alive())
+            self.wait_for(lambda: app.state == "done", "the end of the replay")
 
     def test_a_warning_stays_readable(self):
         app = self.app
