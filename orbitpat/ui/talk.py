@@ -8,7 +8,7 @@ import subprocess as sp
 import threading
 import time
 
-from .. import audio, context, processes
+from .. import audio, context, follow, processes
 from ..places import OnTheMap, map_topic, question
 from ..router import TIERS, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
@@ -184,6 +184,10 @@ class Talk:
         self.show("thinking", "", words)
         if not self.by_code(words, recent):
             self.get_ready(tier)  # It loads while the sources are searched.
+        # Quick follow-ups can replace a turn before its timer fires. Keep
+        # only the current one so closing the window can cancel it.
+        if "wait" in self.timers:
+            self.root.after_cancel(self.timers["wait"])
         self.timers["wait"] = self.root.after(EXPLAIN_MS, self.explain_wait, self.turn)
         asked = self.turn
 
@@ -210,9 +214,16 @@ class Talk:
     def look_up(self, sources, words, ask, history=()):
         """Asks with whatever the sources found. The chat history keeps only the words themselves."""
         turn = self.turn
-        shown, namesakes = self.mapped_names, self.map_namesakes()
+        shown = self.mapped_places
 
         def answer():
+            # A request to show the map again may resolve to an actual lookup.
+            # Other map metadata needs neither notes nor a Wikipedia search.
+            about = ""
+            if "map" in words.lower() and not self.hermes.known(words, history):
+                about = self.atlas.about(words, shown)
+                if about and not (history and follow.retry_request(words)):
+                    return about
             snippets = context.gather(sources, words, history)
             if turn != self.turn:
                 raise RuntimeError("nobody waits for it any more")
@@ -222,12 +233,8 @@ class Talk:
                 self.events.put((turn, "place", place))
             if place and place.answer:
                 return place.answer
-            if (
-                "map" in words.lower()
-                and not self.hermes.known(words, history)
-                and (answer := self.atlas.about(words, shown, namesakes))
-            ):
-                return answer
+            if about:
+                return about
             asked = context.prompt(for_model(words) if snippets else words, snippets)
             return ask(asked, lambda text: self.events.put((turn, "part", text)))
 

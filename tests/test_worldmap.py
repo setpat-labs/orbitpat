@@ -287,6 +287,21 @@ class MapWindowTest(unittest.TestCase):
         self.assertIn("Paris", self.ask("What maps did you show me?", shown=False))
         self.assertNotIn("Perris", app.transcript.path.read_text())
 
+        # A failed replacement must also release the old chart and its display list.
+        app.reset_chat()
+        self.ask("Show me a map of Paris.")
+        with mock.patch.object(worldmap, "Chart", side_effect=ValueError("broken")) as chart:
+            self.ask("No, I meant Perris.", shown=False)
+            self.wait_for(lambda: chart.called, "the failed chart")
+        self.assertIsNone(app.chart_of)
+        self.assertFalse(app.mapped_places)
+        self.assertNotIn("Paris", app.transcript.path.read_text())
+        self.assertIsNotNone(app.fixed)
+        app.reset_chat()
+        self.assertEqual((app.chart, app.chart_of, app.picture, app.fixed, app.taken), (None,) * 5)
+        self.assertFalse(app.transcript.path.exists())
+        self.assertIn("can't confirm", self.ask("What maps did you show me?", shown=False))
+
     def test_a_clipped_retry_cannot_skip_a_failed_or_stopped_turn(self):
         app = self.app
         retry = "Can you find out where it is?"
@@ -343,6 +358,67 @@ class MapWindowTest(unittest.TestCase):
         self.open()
         self.assertEqual(self.ask("Can you find out where it is?", shown=False), "It is there.")
         self.assertFalse(self.app.mapped_names)
+        self.close(self.app)
+        self.open()
+        self.assertEqual(self.ask("How far is it from Barcelona?", shown=False), "It is there.")
+
+    def test_a_credited_retry_restores_the_chain_but_no_displays(self):
+        for retry in ("Can you find out where it is?", "Could you show me the map again?"):
+            self.app.reset_chat()
+            self.ask("Show me Westport on the map.")
+            self.ask("Can you", shown=False)
+            self.assertIn("Westport", self.ask(retry))
+            self.ask("How far is it from Barcelona?")
+            self.close(self.app)
+            self.open()
+            self.assertFalse(self.app.mapped_places)
+            self.assertIn("Westport is about", self.ask("And from Oversea?"))
+            self.assertEqual(self.app.mapped_names, ("Westport", "Oversea"))
+            self.assertNotIn("Barcelona", self.ask("What maps did you show me?", shown=False))
+
+    def test_only_the_drawn_namesake_counts_even_when_asked_about_the_other_one(self):
+        app = self.app
+        self.ask("Show me a map of Twinport Eastland.")
+        self.assertEqual(self.texts("sign"), ["Twinport, Eastland"])
+        challenge = "Did you show me a map of Twinport, Westland?"
+        with mock.patch.object(worldmap, "Picture", side_effect=ValueError("broken")) as draw:
+            self.ask("Show me a map of Twinport Westland.", shown=False)
+            self.wait_for(lambda: draw.called, "the failed replacement")
+        self.assertIsNone(app.chart_of)
+        for words in (challenge, "What maps did you show me?"):
+            answer = self.ask(words, shown=False)
+            self.assertIn("Twinport, Eastland", answer)
+            self.assertNotIn("Westland", answer)
+        saved = app.transcript.path.read_bytes()
+        app.set_mode("quick")
+        self.ask("Show me a map of Twinport Westland.")
+        self.assertIn("can't confirm", self.ask(challenge, shown=False))
+        app.set_mode("hermes")
+        self.assertEqual(app.transcript.path.read_bytes(), saved)
+        self.assertIn("Twinport, Eastland", self.ask(challenge, shown=False))
+
+    def test_three_namesakes_are_distinct_in_either_order(self):
+        row = "twinport|Twinport|WE|West|5|5|20000|\n"
+        map_file(self.data, FILE.replace("\nend\n", "\n" + row.replace("|", "\t") + "end\n"))
+        for order in (("Westland", "Eastland"), ("Eastland", "Westland")):
+            self.app.reset_chat()
+            for country in order:
+                self.ask("Show me a map of Twinport " + country)
+            answer = self.ask("What maps did you show me?", shown=False)
+            for label in ("South", "West", "Eastland"):
+                self.assertEqual(answer.count(f"Twinport, {label}"), 1)
+            self.assertNotIn("Westland", answer)
+
+    def test_even_the_region_can_be_shared_by_namesakes(self):
+        row = "twinport|Twinport|WE|South|5|5|20000|\n"
+        map_file(self.data, FILE.replace("\nend\n", "\n" + row.replace("|", "\t") + "end\n"))
+        self.ask("Show me a map of Twinport Westland.")
+        labels = self.texts("sign")
+        self.assertEqual(len(set(labels)), 2)
+        answer = self.ask("What maps did you show me?", shown=False)
+        for label in labels:
+            self.assertIn("Twinport, South", label)
+            self.assertIn(label, answer)
 
     def test_history_distinguishes_namesakes_on_separate_maps(self):
         self.ask("Show me a map of Twinport Eastland.")
@@ -471,6 +547,17 @@ class MapWindowTest(unittest.TestCase):
         self.wait_for(lambda: app.state == "done", "the answer")
         self.assertEqual((len(loads), len(self.asked)), (2, 1), "a model answers this")
 
+    def test_local_map_metadata_never_looks_up_or_credits_an_article(self):
+        app = self.app
+        app.wiki.find = mock.Mock(return_value=[context.Snippet("Wikipedia", "Map", "Unrelated.")])
+        for mode in ("hermes", "quick"):
+            app.set_mode(mode)
+            for words in ("How many towns are on the map?", "What maps did you show me?", "Do you have maps?"):
+                self.ask(words, shown=False)
+                self.assertEqual(app.turns[-1].found, "")
+        app.wiki.find.assert_not_called()
+        self.assertFalse(self.asked)
+
     def test_an_emergency_stands_alone(self):
         app = self.app
         app.hermes_reply = lambda words, recent, *_: safety.answer(words, recent) or "It is there."
@@ -539,6 +626,7 @@ class MapWindowTest(unittest.TestCase):
         app.handle("map", (old, Chart(app.atlas.world(), pending.call_args.args[0])))
         app.update_view()
         self.assertIsNone(app.picture)
+        self.assertIsNone(app.chart_of)
         self.assertIn("can't confirm", self.ask("Did you show me a map?", shown=False))
 
     def test_a_map_that_fails_leaves_the_answer_alone(self):

@@ -49,6 +49,8 @@ class Settings:
     def begin(self):
         """Opens a tab. Hermes goes on with its conversation, the others start with an empty panel."""
         self.last_tier = self.turn_tier = None
+        self.fixed = self.taken = None
+        self.chart = self.chart_of = None
         self.route_reason = self.response = ""
         self.just_saved = ()
         if self.reading:

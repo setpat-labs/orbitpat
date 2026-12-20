@@ -74,6 +74,8 @@ Where is Lisbon? > Show me where it is. = Show me where Lisbon is.
 Where is Lisbon? > Where is that on the map? = Where is Lisbon on the map?
 Where is Lisbon? > And Porto? = Where is Porto?
 Where is Paris, Texas? > Show it on the map. = Show me Paris, Texas on the map.
+Show me a map of Paris. > Can you show me the map again? = Show me a map of Paris.
+Show me a map of Paris, Texas. > How far is it from Porto? = How far is Paris, Texas from Porto?
 Where is Portugal? > Can I see it on a map? = Show me Portugal on the map.
 Show me Oslo on the map. > And Bergen? = Show me Bergen on the map.
 Show me Oslo on the map. > What about Bergen? = Show me Bergen on the map.
@@ -108,6 +110,7 @@ Where does my brother live? > Show me that on the map. > And Oslo? = Show me Osl
 """
 # What was asked before > what is said now. Today's way stays: notes, Wikipedia, and then a model.
 ORDINARY = """
+Show me a map of Paris. > How far is it from Porto?|Can you find out where it is?
 Where are Lisbon and Madrid on the map? > Can you find out where it is?
 How far apart are Lisbon and Madrid? > Can you find out where it is?|How far is it from Porto?
 What is the distance between Lisbon and Madrid? > Can you find out where it is?
@@ -305,6 +308,21 @@ class FollowTest(unittest.TestCase):
             self.assertEqual((found.answer, found.line), ("Lisbon is in Portugal. Madrid is in Spain.", ""))
         # Which Springfield? As with a distance, Orbit asks back.
         self.assertIn("Please ask again", self.look_up("Show me Oslo and Springfield on the map.").answer)
+
+    def test_apart_keeps_both_towns_without_choosing_a_subject(self):
+        for a, b in (("Lisbon", "Madrid"), ("Madrid", "Lisbon")):
+            for first in (
+                f"Where are {a} and {b} on the map?",
+                f"Show me a map of {a} and {b}.",
+                f"How far is {a} from {b} in miles?",
+            ):
+                with self.subTest(first):
+                    history = self.chat([first, "How far apart are they?"])
+                    replay = self.look_up("Can you show me the map again?", history)
+                    self.assertEqual([p.name for p in replay.places], [a, b])
+                    self.assertIn("miles" if "miles" in first else "km", replay.line)
+                    for words in ("How far is it from Porto?", "Can you find out where it is?", "And from Porto?"):
+                        self.assertIsNone(self.look_up(words, history), words)
 
 
 if __name__ == "__main__":

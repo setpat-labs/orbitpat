@@ -73,6 +73,7 @@ FAR = (
     rf"how many {UNIT} (?:is it|are there) (?:from|between) (?P<a>.+?) (?:to|and) (?P<b>.+?)(?: please)?",
 )
 SMALL = set("of the and de del la le les di da do dos upon on am an der den by sur el al in au aux es ez i".split())
+KIND = re.compile(r"^(?:the )?(city|town|country|capital) (?:of )?(?=[A-Z])")
 
 
 def fold(name):
@@ -101,6 +102,20 @@ class Place:
         if not self.country:
             return "in a disputed area"
         return f"in {self.country}" + (f", region {self.region}" if self.region not in ("", self.name) else "")
+
+    def label(self, others=(), *, plain=False):
+        """The name by a marker or in recall. Distinguish namesakes in each country separately."""
+        if self.kind == "area" or self.kind == "town" and not self.country:
+            return f"{self.name}, disputed area"
+        if plain or self.kind == "country":
+            return self.name
+        more = self.country.removeprefix("the ")
+        if others and self.region and (more == "United States" or any(p.country == self.country for p in others)):
+            more = self.region
+        label = f"{self.name}, {more}" if more and more != self.name else self.name
+        if any((p.country, p.region) == (self.country, self.region) for p in others):
+            return f"{label} ({self.lat:.2f}°, {self.lon:.2f}°)"
+        return label
 
 
 @dataclass(frozen=True)
@@ -158,12 +173,13 @@ SAID = {
 
 def looks_like_name(words):
     """Names have capitals, and speech recognition writes them: "where is the bathroom" asks for no place."""
-    words = [word for word in re.split(r"[\s-]+", words) if word and word.lower() not in SMALL]
+    words = [word for word in re.split(r"[\s,-]+", words) if word and word.lower() not in SMALL]
     return bool(words) and all(word[0].isupper() or word[0].isdigit() or word[0] == "'" for word in words)
 
 
 def map_subject(name):
     """Some other kinds of maps routinely have capitalized titles too."""
+    name = KIND.sub("", name)
     other = r"(?:the )?(?:solar system|milky way|universe|galaxy|middle[- ]earth|human (?:body|brain)|nervous system)"
     return looks_like_name(name) and not re.fullmatch(other, name, re.I)
 
@@ -239,7 +255,7 @@ class Atlas:
     def named(self, words, countries=True):
         """(places with this name, how much that is in doubt: "" not at all, "?" it is also a word, "!" very much)."""
         words = words.strip(" ,")
-        kind = re.match(r"(?:the )?(city|town|country|capital) (?:of )?(?=[A-Z])", words)
+        kind = KIND.match(words)
         words = words[kind.end() :] if kind else words
         bare = re.sub(r"^the ", "", words, flags=re.IGNORECASE)
         # A follow-up to a restored exchange can ask for a name before find() runs.
@@ -248,16 +264,22 @@ class Atlas:
         place = None if kind and kind[1] != "country" else self.countries.get(fold(bare)) or self.areas.get(fold(bare))
         if place and countries:
             return [place], ""
+        if kind and kind[1] == "country":
+            return [], ""
         rows = self.towns.get(fold(words))
         if place and not (rows and "\tc" in rows[0] and fold(rows[0].split("\t")[1]) == fold(words)):
             return [], ""  # Jamaica is not the part of New York here. Singapore is a town as well.
-        if rows and not (kind and kind[1] == "country"):
+        if rows:
             return self._towns(rows), "" if kind else rows[0].split("\t")[7].replace("c", "")
-        parts = re.fullmatch(r"(.+?)(?:, | in )(.+)", words)  # "Paris, Texas"
+        # "in" may be part of the town name. Try the last separator first,
+        # then allow the whole town to precede an unpunctuated country.
+        parts = re.fullmatch(r"(.+)(?:, | in )(.+)", words)  # "Paris, Texas"
         if parts:
             country = self._country(parts[2])
             region = fold(parts[2])
-            return self._towns(self.towns.get(fold(parts[1]), ()), country, region), ""
+            towns = self._towns(self.towns.get(fold(parts[1]), ()), country, region)
+            if towns:
+                return towns, ""
         # Speech often omits the comma. Keep exact names first, then try a whole country
         # suffix. A matching town must actually be in that country.
         matches = []
@@ -285,18 +307,27 @@ class Atlas:
 
     # Questions
 
-    def about(self, words, shown=(), namesakes=()):
+    def about(self, words, shown=()):
         """Answer about the installed map or previous displays without asking a language model."""
         topic = map_topic(words)
         if topic == "history":
-            if shown:
-                if namesakes and len(namesakes) == len(shown):
-                    return "Maps in this conversation showed " + " and ".join(namesakes) + "."
-                answer = "Maps in this conversation showed " + ", ".join(dict.fromkeys(shown)) + "."
-                if namesakes:
-                    answer += " These include " + " and ".join(namesakes) + "."
-                return answer
-            return "I can't confirm which maps appeared in this conversation."
+            if not shown:
+                return "I can't confirm which maps appeared in this conversation."
+            # Only drawn places can enter the answer. Other records merely
+            # tell us when a bare name would leave the location unclear.
+            names = list(dict.fromkeys(p.name for p in shown))
+            asked = match(HISTORY, words).groupdict().get("names")
+            details = []
+            for place in shown:
+                others = self._others(place, [p for p in shown if p.name == place.name])
+                if others or asked and fold(place.name) in fold(asked):
+                    details.append(place.label(others))
+            if len(names) == 1 and details:
+                return "Maps in this conversation showed " + " and ".join(details) + "."
+            answer = "Maps in this conversation showed " + ", ".join(names) + "."
+            if details:
+                answer += " These include " + " and ".join(details) + "."
+            return answer
         if not topic:
             return ""
         if not self.load():
@@ -408,9 +439,12 @@ class Atlas:
         answer = " ".join(["In a straight line,", *sentences, "Any real route is longer."])
         return Found(pairs[0], answer=answer, line=lines[0])
 
+    def _others(self, place, towns):
+        return [t for t in (*towns, *self._towns(self.towns.get(fold(place.name), ()))) if t != place]
+
     def _full_name(self, place, towns):
         """ "Paris in Texas" or "Paris in France" if there are several places with this name."""
-        others = [t for t in (*towns, *self._towns(self.towns.get(fold(place.name), ()))) if t != place]
+        others = self._others(place, towns)
         if not others or place.name == place.country:
             return place.name
         near = place.country == "the United States" or any(town.country == place.country for town in others)

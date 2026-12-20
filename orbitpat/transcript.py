@@ -11,7 +11,7 @@ import re
 import textwrap
 from dataclasses import asdict, dataclass
 
-from . import processes
+from . import follow, processes
 from .models import SideModel, tidy
 
 RECENT = 4  # Exchanges that stay word for word when older ones are summed up.
@@ -71,10 +71,13 @@ class Transcript:
         if not all(isinstance(text, str) for text in texts):
             raise TypeError("not text")
         # A source credit lets us reconstruct a chain of lookups, never a display.
-        # An unanswered fragment has no such credit, so it cannot bridge a gap.
-        for previous, turn in zip(turns, turns[1:], strict=False):
+        # Only a successful retry may reach back over its clipped start.
+        for i, turn in enumerate(turns[1:], 1):
+            previous = turns[i - 1]
             if turn.found.startswith("map ("):
                 turn.map_depth = previous.map_depth + 1
+                if i >= 2 and follow.clipped(previous.words) and follow.retry_request(turn.words):
+                    turn.map_depth = turns[i - 2].map_depth + 2
         self.summary, self.turns = summary, turns
         self.restored = bool(turns)
         self.skipped = max(0, len(turns) - WINDOW)

@@ -91,7 +91,7 @@ def _place(history, atlas, notes, before):
     """The name of the one place that the exchange before was about, or an empty string."""
     kind, parts, _ = before
     if kind:
-        return parts["a"] if kind != "far" and atlas.named(parts["a"])[0] else ""
+        return parts["a"] if kind != "far" and len(atlas.named(parts["a"])[0]) == 1 else ""
     asked, answer = history.words, history.answer
     names = {name for name in IN.findall(answer) if atlas.named(name)[0] and not atlas.named(name)[1]}
     if len(names) != 1:
@@ -101,11 +101,19 @@ def _place(history, atlas, notes, before):
     return name if any(town in f" {fold(snippet.text)} " for snippet in notes(asked)) else ""
 
 
+def clipped(words):
+    return words.lower().rstrip(" ?.") in ("can you", "could you")
+
+
+def retry_request(words):
+    return match(RETRY, THANKS.sub("", words))
+
+
 def _it(text, history, atlas, notes):
-    retry = match(RETRY, text)
+    retry = retry_request(text)
     if retry:
         # A clipped start followed by the whole question is still one request.
-        if history.words.lower().rstrip(" ?.") in ("can you", "could you"):
+        if clipped(history.words):
             history = history.earlier()
             if not history.depth or safety.given(history.answer):
                 return ""
@@ -171,11 +179,19 @@ def _other_end(text, history, atlas, notes):
 
 
 def _apart(text, history, atlas, notes):
-    kind, parts, asked = _before(history, atlas, notes) if APART.fullmatch(text) else (None, None, "")
-    if kind not in ("show", "where") or atlas.named(parts["a"])[0]:
-        return asked if kind == "far" else ""
-    one, _, two = parts["a"].partition(" and ")
-    return f"How far is {one} from {two}"
+    if not APART.fullmatch(text):
+        return ""
+    kind, parts, _ = _before(history, atlas, notes)
+    if kind == "far":
+        one, two = parts["a"], parts["b"]
+        unit = f" in {parts['unit']}" if parts["unit"] else ""
+    elif kind in ("show", "where") and not atlas.named(parts["a"])[0]:
+        one, _, two = parts["a"].partition(" and ")
+        unit = ""
+    else:
+        return ""
+    # Neither town is the subject of a later "it".
+    return f"How far apart are {one} and {two}{unit}"
 
 
 def _belongs(text, history, atlas, notes):

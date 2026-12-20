@@ -211,7 +211,19 @@ class PlacesTest(unittest.TestCase):
         self.assertEqual(self.atlas.find("Show me a map of Falls France").places[0].country, "France")
         self.assertFalse(self.atlas.find("Show me a map of Falls Portugal").places)
 
+    def test_in_can_belong_to_the_town_before_a_country(self):
+        towns = "lake in the hills|Lake in the Hills|US|Illinois|42|-88|29000|\n"
+        self.file.write_text(self.file.read_text().replace("\nend\n", "\n" + towns.replace("|", "\t") + "end\n"))
+        name = "Lake in the Hills"
+        expected = self.atlas.named(name)[0]
+        self.assertEqual(len(expected), 1)
+        for separator in (" ", ", ", " in "):
+            self.assertEqual(self.atlas.named(name + separator + "United States")[0], expected)
+            self.assertFalse(self.atlas.named(name + separator + "France")[0])
+        self.assertFalse(self.atlas.named("the country of Lisbon Portugal")[0])
+
     def test_only_questions_about_the_offline_map_get_a_map_answer(self):
+        shown = self.atlas.find("Show me a map of Lisbon").places
         for text in (None, "corrupt"):
             if text is None:
                 self.file.unlink()
@@ -220,6 +232,8 @@ class PlacesTest(unittest.TestCase):
             atlas = Atlas(Config(data_dir=self.folder))
             for words in (
                 "Where is Paris on the map?",
+                "Show me a map of the city of Lisbon",
+                "Show me a map of the country of Portugal",
                 "Can you show me a map of Vigo Spain?",
                 "How many cities do you have um on the map?",
                 "Can you show me a map?",
@@ -244,7 +258,7 @@ class PlacesTest(unittest.TestCase):
             "You showed me a map of St. Louis. What is the population there?",
             "You showed me a map of Paris, France. What about hotels?",
         ):
-            self.assertFalse(self.atlas.about(words, ("Lisbon",)), words)
+            self.assertFalse(self.atlas.about(words, shown), words)
         for words in (
             "He just showed me a map.",
             "Did you show me a map of Lisbon?",
@@ -253,7 +267,7 @@ class PlacesTest(unittest.TestCase):
             "Did you show me a map of Lisbon, Madrid and Vigo?",
             "Which maps did you show me?",
         ):
-            self.assertIn("Lisbon", self.atlas.about(words, ("Lisbon",)), words)
+            self.assertIn("Lisbon", self.atlas.about(words, shown), words)
 
     def test_questions_about_places(self):
         for words, facts in FOUND.items():

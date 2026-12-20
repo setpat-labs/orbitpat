@@ -184,7 +184,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         elif key == "place":
             self.find_map(data)
         elif key == "map":
-            self.chart_of, self.chart = data
+            if self.turns and data[0] is self.turns[-1]:
+                self.chart_of, self.chart = data
         elif key == "part":
             self.draft += data
         elif key in ("answer", "note") and not self.checking:
