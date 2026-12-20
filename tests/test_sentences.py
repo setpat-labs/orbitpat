@@ -76,6 +76,7 @@ class SentencesTest(unittest.TestCase):
             "I have added milk to your list.": hint,
             "Noted!": hint,
             "Yes, I noted that Anna's birthday is on 4 May.": hint,
+            "I saved that in today's note.": hint,
             'I have noted that Tom is allergic, so please start with "Remember that" to keep it.': hint,
         }.items():
             self.assertEqual(honest(answer), shown)

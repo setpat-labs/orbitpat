@@ -9,7 +9,7 @@ BEFORE_NAMES = {"mr", "mrs", "ms", "dr", "prof", "st", "mt", "vs", "gen", "col",
 MONTHS = {"jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"}
 # Models like to say that they noted something. They cannot: notes.note_in() saves, and only after "Remember that".
 CLAIM = re.compile(
-    r"\bI noted that\b|\bI(?:['’]ve| have|(?P<later>['’]ll| will)) (?:\w+ly |now |just |also )?"
+    r"\bI (?:noted|saved) that\b|\bI(?:['’]ve| have|(?P<later>['’]ll| will)) (?:\w+ly |now |just |also )?"
     r"(?:noted\b|made? a note\b|keep .*\bin mind\b|(?:written|write) (?:that|it|this) down\b|"
     r"(?:remembered|saved?|stored?|recorded|note) (?:that|it|this|your?)\b|"
     r"add(?:ed)? .*\bto (?:your|the|my) (?:notes|list|memory)\b|"
@@ -53,7 +53,7 @@ def clean(text):
 def honest(text):
     """The answer without a claim that something was noted. One sentence says how to do that instead.
 
-    Only for an answer to a STATEMENT, and only while nothing was saved: see agent.py.
+    Only for an answer to a STATEMENT, which saves nothing, also after an earlier note was saved: see agent.py.
     """
     said = cut(text, finished=True)
     for i, sentence in enumerate(said):
