@@ -18,7 +18,7 @@ from unittest import mock
 
 from orbitpat import APP_NAME, SCREEN_NAME, agent, audio, config, context, processes, scene, speech, ui
 from orbitpat.config import Config, load
-from orbitpat.notes import facts
+from orbitpat.notes import Unconfirmed, facts
 from orbitpat.skins import SKINS
 
 from .fakes import clip, fake_mic, fake_paplay, open_window
@@ -1632,6 +1632,120 @@ signal.pause()
             app.undo()
             self.wait_for(lambda: app.retry_undo, "Retry Undo")
 
+    def test_retry_conflict_survives_an_answer_in_the_same_repaint(self):
+        app, notes = self.app, self.notes_worker()
+        self.fail_undo(notes.learn(["I like tea"]))
+        path = notes.vault / "Orbitpat" / "About me.md"
+        with path.open("a") as out:
+            out.write("External edit\n")
+        before = path.read_bytes()
+        put = app.events.put
+        queued = {key: threading.Event() for key in ("undo_changed", "answer")}
+
+        def track(item):
+            put(item)
+            if item[1] in queued:
+                queued[item[1]].set()
+
+        with mock.patch.object(app.events, "put", track):
+            with notes.lock:
+                app.undo()
+                app.next_request()
+                self.review("What is Mars?")
+            self.assertTrue(queued["undo_changed"].wait(5))
+            app.ask()
+            self.assertTrue(queued["answer"].wait(5))  # No Tk pump between these events.
+            self.wait_for(lambda: app.state == "done", "the answer")
+        self.assertIn("The note changed", self.line())
+        self.assertIn("Synthetic turn", self.seen())
+        self.assertEqual(path.read_bytes(), before)
+        app.reset_chat()
+        self.assertNotIn("The note changed", self.seen())
+
+    def test_lost_retry_reply_gives_recovery_instructions(self):
+        app, notes = self.app, self.notes_worker()
+        self.fail_undo(notes.learn(["I like tea"]))
+        with mock.patch.object(notes, "unlearn", side_effect=Unconfirmed):
+            app.undo()
+            self.wait_for(lambda: app.undoing is None, "the interruption")
+        app.refresh()
+        self.assertIn(".orbitpat-copy-", self.line())
+        app.toggle_notes()
+        self.assertNotIn(".orbitpat-copy-", self.seen())
+        self.assertFalse(app.remembered)
+
+    def test_a_daily_save_and_a_later_visible_fact_require_clarification(self):
+        app, notes = self.app, self.notes_worker()
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda words, stop: (words, len(words))
+        with mock.patch("orbitpat.ui.remember.IDLE_MS", 60000):
+            self.ask("I like tea.")
+            self.ask("Remember that my locker is 42.")
+        with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+            app.mind_memory()
+            self.wait_for(lambda: app.remembered, "the delayed fact")
+        self.assertIn("I’ll remember: “I like tea”", self.seen())
+        before = notes.facts()
+        self.ask("Forget that.")
+        self.assertEqual(notes.facts(), before)
+        self.assertIn("Which should I forget", app.response)
+
+    def test_hands_free_forget_after_a_daily_save_and_an_idle_offer(self):
+        app, notes = self.app, self.notes_worker()
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda words, stop: (words, len(words))
+        self.converse("I like tea.", "Remember that my locker is 42.", "Okay, stop.", "Forget that.", "Okay, stop.")
+        app.push_to_talk = False
+        with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+            self.press()
+            self.wait_for(lambda: not app.auto and app.remembered, "the offer")
+        self.assertIn("I like tea", self.seen())
+        before = notes.facts()
+        self.press()
+        self.wait_for(lambda: not app.auto and len(app.turns) == 3, "the next conversation")
+        self.assertEqual(notes.facts(), before)
+        self.assertIn("Which should I forget", app.turns[-1].answer)
+
+    def test_correction_ownership_survives_returning_to_the_same_chat(self):
+        app, notes = self.app, self.notes_worker()
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda words, stop: (words, len(words))
+        with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+            self.ask("I live in Paris.")
+            self.wait_for(lambda: app.remembered, "the fact")
+            app.set_mode("quick")
+            self.assertFalse(app.turns or app.remembered)
+            app.set_mode("hermes")
+            self.ask("No, I said Perris.")
+            self.wait_for(lambda: app.remembered, "the corrected fact")
+        self.assertEqual(list(map(facts.bare, notes.facts())), ["I live in Perris"])
+        app.toggle_learning()
+        self.ask("No, I said Paris.")
+        self.wait_for(lambda: not notes.facts(), "the correction with learning off", 3)
+        self.assertFalse(app.waiting or app.remembered)
+
+    def test_learning_off_keeps_confirmed_and_unconfirmed_daily_receipts(self):
+        app, notes = self.app, self.notes_worker()
+        self.ask("Remember that my locker is 42.")
+        app.toggle_learning()
+        self.ask("Forget that.")
+        self.assertFalse(notes.facts())
+        app.toggle_learning()
+        exchange = notes._exchange
+
+        def lose_reply(*args):
+            exchange(*args)
+            raise Unconfirmed
+
+        with mock.patch.object(notes, "_exchange", lose_reply):
+            self.review("Remember that my locker is 43.")
+            app.ask()
+            self.wait_for(lambda: app.state == "error", "the interruption")
+        app.toggle_learning()
+        self.ask("Forget that.")
+        self.assertIn("couldn’t confirm", app.response)
+        self.assertEqual(list(map(facts.bare, notes.facts())), ["my locker is 43."])
+
     def test_correction_after_failed_undo_preserves_an_external_replacement(self):
         app, notes = self.app, self.notes_worker()
         self.ask("I live in Paris.")
@@ -1988,7 +2102,7 @@ signal.pause()
         self.addCleanup(gate.set)
         line = "2026-12-17: I like tea"
         app.notes.facts = lambda: [line]
-        app.just_saved = [line]
+        app.just_said = ("I like tea",)
         process = mock.Mock()
         process.stdin.write.side_effect = OSError("no worker to read it")
 
@@ -2015,7 +2129,8 @@ signal.pause()
             lines.extend(receipt)
 
         app.notes.save, app.notes.facts = save, lambda: list(lines)
-        app.notes.unlearn = lambda gone, *, wanted=None: [lines.remove(line) for line in gone]
+        app.notes.saved_for = lambda receipt: receipt[0] if receipt else None
+        app.notes.unlearn = lambda gone, **options: [lines.remove(line) for line in gone]
         self.ask("Forget that.")
         self.assertIn("What should I forget?", app.response)
         self.ask("Remember that my locker is 42.")
@@ -2112,6 +2227,7 @@ signal.pause()
             receipt.append(line)
 
         app.notes.save = save
+        app.notes.saved_for = lambda receipt: receipt[0] if receipt else None
         self.review("Remember that my locker is 42.")
         app.ask()
         self.wait_for(saving.is_set, "the first save")

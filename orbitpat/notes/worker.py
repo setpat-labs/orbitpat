@@ -12,6 +12,7 @@ Indexing happens between requests, one file at a time, so a request never waits 
 
 import contextlib
 import ctypes
+import fcntl
 import json
 import math
 import os
@@ -89,6 +90,10 @@ class Changed(Exception):
     """The note no longer matches the revision that Undo was offered for."""
 
 
+class Recovery(Changed):
+    """Two versions may have to be reconciled by hand."""
+
+
 def revision(info):
     return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
 
@@ -100,22 +105,42 @@ def exchange(first, second):
         raise Changed  # No safe retry on this filesystem.
 
 
-def retry_drop(backup, full, before, written):
-    """Keep the original until we know the exchange displaced the expected revision."""
+def verified(path, expected, contents, *, discard=False):
+    """Renaming changes ctime. Check the actual bytes and protect any open writer before unlinking."""
+    try:
+        with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as note:
+            if revision(os.fstat(note.fileno()))[:-1] != expected[:-1]:
+                return False
+            if discard:
+                # The displaced inode can still have an editor's writable descriptor.
+                # A Linux read lease fails in that case and blocks new writers until close.
+                fcntl.fcntl(note, fcntl.F_SETLEASE, fcntl.F_RDLCK)
+            if note.read(len(contents) + 1) != contents:
+                return False
+            if discard:
+                os.remove(path)
+            return True
+    except (OSError, AttributeError):
+        return False
+
+
+def retry_drop(backup, full, before, written, original, replacement):
+    """Keep both versions if we cannot safely finish or roll back the exchange."""
     try:
         exchange(backup, full)
     except Changed:
         os.remove(backup)  # The copy never went live.
         raise
-    if revision(os.stat(backup, follow_symlinks=False))[:-1] != before[:-1]:
-        # An editor won the race after the last check. Restore it unless there has
-        # already been a further edit, in which case retain both files.
-        if revision(os.stat(full, follow_symlinks=False))[:-1] == written[:-1]:
+    if not verified(backup, before, original, discard=True):
+        if not verified(full, written, replacement):
+            raise Recovery
+        try:
             exchange(backup, full)
-            if revision(os.stat(backup, follow_symlinks=False))[:-1] == written[:-1]:
-                os.remove(backup)
+        except Changed as error:
+            raise Recovery from error
+        if not verified(backup, written, replacement, discard=True):
+            raise Recovery
         raise Changed
-    os.remove(backup)
     after = revision(os.stat(full, follow_symlinks=False))
     return before, after if written[:-1] == after[:-1] else None
 
@@ -282,6 +307,7 @@ class Index:
         if expected is not None and before != expected:
             raise Changed
         lines, entries = self.read(title)
+        original = b"".join(lines) if retry else None
         for text in texts:
             number = next((n for n in reversed(entries) if entries[n] == text), None)
             if number is not None:
@@ -304,7 +330,7 @@ class Index:
             os.remove(copy)
             return False
         if retry:
-            return retry_drop(copy, full, before, written)
+            return retry_drop(copy, full, before, written, original, b"".join(lines))
         os.replace(copy, full)
         after = revision(os.stat(full))
         # Rename can change ctime. A different inode, size or mtime is not our copy.
@@ -369,8 +395,8 @@ def serve(index, requests=0, answers=1):
         for line in lines:
             try:
                 result = answer(json.loads(line))
-            except Changed:
-                result = {"changed": True}
+            except Changed as error:
+                result = {"changed": True, "recovery": isinstance(error, Recovery)}
             except (OSError, sqlite3.OperationalError) as error:
                 result = {"error": str(error)}
             os.write(answers, json.dumps(result).encode() + b"\n")

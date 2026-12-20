@@ -242,7 +242,7 @@ class Layout:
         ):
             # Closing Earlier chat redraws the view without refreshing the buttons.
             if self.deferred:
-                self.just_saved.extend(self.deferred)
+                self.just_offered = tuple(self.deferred)
                 self.deferred = []
             if self.state != "error":
                 self.offered = True
@@ -457,8 +457,8 @@ class Layout:
             advice = MUTED
         if self.retry_undo and (not undo or self.auto) and not self.checking:
             advice = "Undo failed. You can retry when you finish."
-        if self.correction_warning and advice in CAPTIONS:
-            advice = self.correction_warning
+        if self.note_warning and advice in CAPTIONS:
+            advice = self.note_warning
         self.advise(advice)
         self.update_view()
         self.chat.draw(self.conversation())

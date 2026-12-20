@@ -28,7 +28,7 @@ class Settings:
             return
         if self.mode != mode:
             self.mode = mode
-            self.begin()
+            self.begin(same_chat=True)
         if self.state == "idle":
             self.clear()
         self.refresh()
@@ -46,7 +46,7 @@ class Settings:
             return
         self.begin()
 
-    def begin(self):
+    def begin(self, *, same_chat=False):
         """Opens a tab. Hermes goes on with its conversation, the others start with an empty panel."""
         self.last_tier = self.turn_tier = None
         self.route_reason = self.response = ""
@@ -55,7 +55,7 @@ class Settings:
         self.turns = list(self.transcript.turns) if self.mode == "hermes" else []
         self.chats += 1
         self.hermes.forget()
-        self.leave_memory()
+        self.leave_memory(same_chat=same_chat)
         self.clear()
         self.get_ready()
 
@@ -284,7 +284,7 @@ class Settings:
             return
         self.learns = not self.learns
         if not self.learns:
-            self.leave_memory()
+            self.leave_memory(same_chat=True, keep_save=True)
         self.keep("remember", self.learns)
 
     def toggle_push(self):

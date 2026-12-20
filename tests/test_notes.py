@@ -166,6 +166,47 @@ class IndexTest(VaultFixture):
                 self.assertEqual(path.read_text(), edited)
                 self.assertEqual(list(path.parent.iterdir()), [path])
 
+    def test_retry_compares_bytes_even_if_the_editor_restores_the_timestamp(self):
+        index = self.open()
+        path = self.write(f"{FOLDER}/About me.md", "- I like tea\n")
+        before, exchange = path.stat(), worker.exchange
+
+        def edit(first, second):
+            if path.stat().st_ino == before.st_ino:
+                path.write_bytes(b"- I like jam\n")
+                os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+            exchange(first, second)
+
+        with mock.patch.object(worker, "exchange", edit), self.assertRaises(worker.Changed):
+            index.drop("About me", ["I like tea"], worker.revision(before), retry=True)
+        self.assertEqual(path.read_bytes(), b"- I like jam\n")
+        self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_retry_preserves_a_writer_that_has_not_written_yet(self):
+        index = self.open()
+        path = self.write(f"{FOLDER}/About me.md", "- I like tea\n")
+        with path.open("ab") as editor:
+            with self.assertRaises(worker.Changed):
+                index.drop("About me", ["I like tea"], worker.revision(path.stat()), retry=True)
+            editor.write(b"Later edit\n")
+        self.assertEqual(path.read_bytes(), b"- I like tea\nLater edit\n")
+        self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_retry_keeps_both_edits_if_the_new_file_also_changed(self):
+        index = self.open()
+        path = self.write(f"{FOLDER}/About me.md", "- I like tea\n")
+        exchange = worker.exchange
+
+        def edit(first, second):
+            path.write_bytes(b"- I like jam\n")
+            exchange(first, second)
+            path.write_bytes(b"Second edit\n")
+
+        with mock.patch.object(worker, "exchange", edit), self.assertRaises(worker.Changed):
+            index.drop("About me", ["I like tea"], worker.revision(path.stat()), retry=True)
+        (backup,) = path.parent.glob(".orbitpat-copy-*")
+        self.assertEqual((backup.read_bytes(), path.read_bytes()), (b"- I like jam\n", b"Second edit\n"))
+
     def test_a_damaged_index_is_removed(self):
         database = self.home / "index.db"
         database.write_bytes(b"not a database" * 100)

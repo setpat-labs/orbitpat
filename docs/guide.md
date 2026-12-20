@@ -214,12 +214,14 @@ Orbit remembers lasting facts that you tell it about yourself, without being ask
 
 - **Undo** removes it again. It stays until you talk again.
 - "What do you know about me?" reads the facts to you, together with what you asked Orbit to remember about yourself.
-- "Forget that", right after you said it or right after Orbit remembered it, removes just that.
+- "Forget that", right after you said it or right after Orbit remembered it, removes just that. If Orbit just saved a daily note and showed a different fact, it asks which one you mean and keeps both.
 - "Forget that I'm vegetarian" removes the fact you name. Say the whole sentence. If Orbit is not sure which one you mean, it asks and removes nothing. With push to talk, check the words, then choose **Forget it**.
 
 Only your own words are kept, never an answer or anything from Wikipedia. Questions are skipped, text that Orbit should translate, correct or act out too, and so is whatever a small model takes for small talk. It can be wrong both ways: if a fact is missing, say "Remember that", and if one should not be there, choose **Undo**. Orbit does this only while it has nothing else to do, so answers do not get slower. During a conversation it waits until the conversation has ended.
 
 The facts are in `Orbitpat/About me.md` in your notes folder, one line each with the date. You can edit them there. To switch this off, open **Settings** and choose **Remember facts about me**. Facts you already have stay until you remove them.
+
+If **Undo** fails, check the note before choosing **Retry Undo**. Close other editors first. If Orbit cannot verify the entry, it asks you to check your notes. If a retry was interrupted, open the `Orbitpat` folder, show hidden files and look for names starting with `.orbitpat-copy-`. These files may contain an earlier version or a change from another editor. Keep both versions until you have compared them with `About me.md` and copied over any missing edits.
 
 ## Wikipedia
 

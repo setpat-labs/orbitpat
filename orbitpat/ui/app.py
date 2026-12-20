@@ -25,7 +25,7 @@ from .keys import Keys, names
 from .layout import Layout
 from .pointer import Pointer
 from .recap import Recap
-from .remember import Remember
+from .remember import QUIET, Remember
 from .reply import Reply
 from .settings import Settings
 from .talk import Talk
@@ -172,12 +172,12 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 if key == "learned":
                     self.learned(*data)
                 elif key == "undo_changed":
-                    self.undo_changed()
+                    self.undo_changed(data)
                 elif key == "forgot":
                     self.forgot(*data)
-                elif key == "correction_changed":
-                    self.correction_warning = "The note changed. Please check the correction in your notes."
-                    self.forgot(*data)
+                elif key == "note_warning":
+                    self.note_warning, self.shown_warning = data, ""
+                    self.refresh()
                 elif key in ("undone", "fail"):
                     self.finish_undo(key == "fail")
             elif key == "armed" and turn != self.turn:
@@ -192,6 +192,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 self.handle(key, data)
         self.show_draft()
         self.update_view()
+        if self.state in QUIET and self.advice == self.note_warning and not (self.page or self.reading or self.auto):
+            self.shown_warning = self.note_warning
         self.cv.pointer.rest()
         self.timers["pump"] = self.root.after(70, self.pump)
 

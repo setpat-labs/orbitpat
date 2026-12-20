@@ -31,6 +31,10 @@ def note_in(words):
 class NoteChanged(RuntimeError):
     """The original entry can no longer be identified safely."""
 
+    def __init__(self, recovery=False):
+        super().__init__()
+        self.recovery = recovery
+
 
 class Unconfirmed(RuntimeError):
     """A complete request reached the pipe, but the worker did not report its outcome."""
@@ -92,7 +96,7 @@ class Notes:
             answer = self._exchange(process, request, seconds)
         answer = json.loads(answer)
         if answer.get("changed"):
-            raise NoteChanged
+            raise NoteChanged(answer.get("recovery", False))
         if "error" in answer:
             raise RuntimeError(answer["error"])
         if (revisions := answer.get("revisions")) and message.get("from", facts.NOTE) == facts.NOTE:
@@ -162,7 +166,7 @@ class Notes:
     def saved_for(self, receipt):
         """Wait for a stopped save to relinquish the worker before interpreting 'that'."""
         with self.lock:
-            if self.interrupted is receipt:
+            if self.interrupted is receipt or (receipt and self.saved_in is not receipt):
                 raise Unconfirmed
             return self.saved if self.saved_in is receipt else None
 
