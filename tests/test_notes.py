@@ -520,6 +520,43 @@ class NotesTest(VaultFixture):
                     self.assertEqual(notes.saved_for(previous), f"{day} 14:32 first")
                     self.assertEqual(notes.saved_revision, revision)
 
+    def test_invalid_write_revisions_cannot_change_ownership(self):
+        notes = self.notes
+        original, after = [1, 2, 3, 4, 5], [1, 3, 4, 5, 6]
+        line = "2026-12-17: I grow mint"
+        with mock.patch.object(notes, "_start"), mock.patch.object(notes, "_exchange") as exchange:
+            for revisions in (None, [], [original], [original, None], [original, [True] * 5], [[], after]):
+                for remove in (True, False):
+                    with self.subTest(revisions=revisions, remove=remove):
+                        notes.revision, notes.learned = original, {line: line}
+                        exchange.return_value = json.dumps({"lines": [], "revisions": revisions})
+                        with self.assertRaises(Unconfirmed):
+                            if remove:
+                                notes.unlearn([line], owned=True)
+                            else:
+                                notes.learn(["I like pears"])
+                        self.assertEqual(notes.revision, original)
+                        self.assertEqual(notes.learned, {line: line})
+
+    def test_a_null_revision_pair_is_only_for_an_unguarded_daily_only_removal(self):
+        notes = self.notes
+        mint, daily = "2026-12-17: I grow mint", "2026-12-17 14:32 I like pears"
+        original, other = [1, 2, 3, 4, 5], [1, 3, 4, 5, 6]
+        notes.revision, notes.learned = original, {mint: mint}
+        with mock.patch.object(notes, "_start"), mock.patch.object(notes, "_exchange") as exchange:
+            exchange.return_value = b'{"lines": []}\n'
+            with self.assertRaises(Unconfirmed):
+                notes.unlearn([daily])
+            exchange.return_value = b'{"lines": [], "revisions": null}\n'
+            self.assertEqual(notes.unlearn([daily]), [daily])
+            with self.assertRaises(Unconfirmed):
+                notes.unlearn([daily, mint])
+            exchange.return_value = json.dumps({"lines": [], "revisions": [other, original]})
+            with self.assertRaises(Unconfirmed):
+                notes.unlearn([mint], owned=True)
+            self.assertEqual(notes.revision, original)
+            self.assertIs(notes.learned[mint], mint)
+
     def test_empty_lines_are_distinct_from_an_invalid_lookup(self):
         self.write(f"{FOLDER}/About me.md", "")
         with mock.patch.object(self.notes, "_start"), mock.patch.object(self.notes, "_exchange") as exchange:

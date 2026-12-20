@@ -3,6 +3,7 @@
 import base64
 import dataclasses
 import gc
+import json
 import os
 import queue
 import signal
@@ -2569,6 +2570,63 @@ signal.pause()
             self.assertIn(".orbitpat-copy and .orbitpat-copy-*", self.line())
         app.reset_chat()
         self.assertNotIn(".orbitpat-copy", self.seen())
+
+    def test_forget_releases_undo_only_with_a_complete_deletion_receipt(self):
+        app, notes = self.app, self.notes_worker()
+        notes.learn(["My cat is named Jet"])
+        path = notes.vault / "Orbitpat" / "About me.md"
+        original, exchange = path.read_bytes(), notes._exchange
+        for auto in (False, True):
+            for case in ("intact", "short", "missing", "empty", "daily"):
+                with self.subTest(auto=auto, case=case):
+                    app.reset_chat()
+                    path.write_bytes(original)
+                    if case == "daily":
+                        day = notes.save("I like pears")
+                        daily = path.with_name(day + ".md")
+                        self.assertIn(b"I like pears", daily.read_bytes())
+                    else:
+                        notes.learn(["I like pears"])
+                    before = path.read_bytes()
+                    mint = notes.learn(["I grow mint"])
+                    app.added.extend(mint)
+                    expected = original + path.read_bytes()[len(before) :]
+                    stop = app.stop_learning = threading.Event()
+                    drops = []
+
+                    def reply(process, packet, seconds, case=case, drops=drops):
+                        result = exchange(process, packet, seconds)
+                        if b'"drop"' not in packet:
+                            return result
+                        receipt = json.loads(result)
+                        drops.append(receipt["revisions"])
+                        if case == "short":
+                            receipt["revisions"] = receipt["revisions"][:1]
+                        elif case == "missing":
+                            del receipt["revisions"]
+                        elif case == "empty":
+                            receipt = {}
+                        return json.dumps(receipt).encode() + b"\n"
+
+                    with mock.patch.object(notes, "_exchange", reply):
+                        answer = self.forget_during_learning(
+                            "Forget that I like pears.", auto, lambda s=stop, new=mint: app.learned(s, [], new)
+                        )
+                    self.assertEqual(len(drops), 1)
+                    self.assertEqual(path.read_bytes(), expected)
+                    if case == "daily":
+                        self.assertIsNone(drops[0])
+                        self.assertNotIn(b"I like pears", daily.read_bytes())
+                    if case in ("intact", "daily"):
+                        self.assertIn("forgot", answer)
+                        self.assertTrue(app.undo_button.visible)
+                        app.undo_button.action()
+                        self.wait_for(lambda: app.undoing is None, "Undo of mint")
+                        self.assertEqual(path.read_bytes(), original)
+                    else:
+                        self.assertIn("couldn’t confirm the deletion", self.seen())
+                        self.assertNotIn("Please try again", self.seen())
+                        self.assertFalse(app.undo_button.visible or app.remembered)
 
     def test_an_incomplete_lookup_keeps_undo_without_dispatching_a_deletion(self):
         app, notes = self.app, self.notes_worker()

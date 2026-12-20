@@ -48,6 +48,11 @@ class RemovalRefused(RuntimeError):
     """The worker stopped before changing any of the requested notes."""
 
 
+def valid_revision(value):
+    """The device, inode, size, mtime and ctime returned by worker.revision."""
+    return isinstance(value, list) and len(value) == 5 and all(type(part) is int for part in value)
+
+
 class Notes:
     def __init__(self, config):
         self.vault = config.vault
@@ -129,23 +134,33 @@ class Notes:
         # Validate before publishing a receipt or changing ownership. An
         # incomplete reply to a read cannot have dispatched a deletion.
         if "save" in message:
-            revision = answer.get("revision")
-            if (
-                answer.get("saved") != message["day"]
-                or not isinstance(revision, list)
-                or len(revision) != 5  # device, inode, size, mtime and ctime in worker.revision
-                or not all(type(part) is int for part in revision)
-            ):
+            if answer.get("saved") != message["day"] or not valid_revision(answer.get("revision")):
                 raise Unconfirmed("incomplete save receipt")
             return answer
         if "lines" in message or "add" in message or "drop" in message:
             lines = answer.get("lines")
             if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
                 raise Unconfirmed("invalid note entries")
-        if "lines" in message:
+        if "add" not in message and "drop" not in message:
             return answer  # Only writes can change the revision associated with Undo.
-        if (revisions := answer.get("revisions")) and message.get("from", facts.NOTE) == facts.NOTE:
-            before, after = revisions
+        # A lookup by text can select only timestamped daily entries. The
+        # worker then explicitly reports no change to About me. An omitted
+        # field is never that acknowledgement, even for a daily deletion.
+        if (
+            "revisions" in answer
+            and answer["revisions"] is None
+            and "revision" not in message
+            and "drop" in message
+            and all(facts.CLOCK.match(line) for line in message["drop"])
+        ):
+            return answer
+        revisions = answer.get("revisions")
+        if not isinstance(revisions, list) or len(revisions) != 2 or not all(map(valid_revision, revisions)):
+            raise Unconfirmed("incomplete note revisions")
+        before, after = revisions
+        if "revision" in message and before != message["revision"]:
+            raise Unconfirmed("unexpected original revision")
+        if message.get("from", facts.NOTE) == facts.NOTE:
             if before != self.revision:
                 self.learned.clear()  # An intervening edit was not ours.
             self.revision = after
