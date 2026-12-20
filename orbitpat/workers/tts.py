@@ -71,6 +71,7 @@ def to_points(phonemes, points):
 def sentences(text, phonemize):
     """Phonemes per sentence. Punctuation is put back because the voices use it for intonation."""
     done, current = [], ""
+    text = re.sub(r"(?<=\b[Cc]all )(112|911|999)\b", lambda number: " ".join(number[0]), text)  # Digit by digit.
     # Punctuation counts only before a space or the end, so "3.5" and "10,000" stay whole.
     for clause, mark in re.findall(r"(.+?)(?:([,;:.!?])[.!?]*(?=[\s\"')\]]|$)|$)", " ".join(text.split())):
         sounds = phonemize(clause.strip())

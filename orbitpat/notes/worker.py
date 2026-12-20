@@ -37,6 +37,8 @@ COMMON = frozenset(
     "these they this those to told us ve was we were what when where which who whose why will with would you "
     "your yours".split()
 )
+# What somebody calls a note or wants with it: "Read me my pancake recipe". These count only where a note has them.
+CALLED = frozenset("read show open look check find list recipe recipes file page entry written wrote".split())
 FRONT = re.compile(r"﻿?---[ \t]*\r?\n(.*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 
 
@@ -155,6 +157,7 @@ class Index:
         # Words found almost everywhere are slow to rank and say little, so rarer ones pick the candidates.
         count = "SELECT count(*) FROM pieces WHERE pieces MATCH ?"
         counts = {term: self.db.execute(count, (f'"{term}"',)).fetchone()[0] for term in terms}
+        terms = [term for term in terms if counts[term] or term not in CALLED]
         known = sorted(filter(counts.get, terms), key=counts.get)
         chosen = [term for term in known if counts[term] <= max(500, total / 20)] or known[:1]
         if not chosen:

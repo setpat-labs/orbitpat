@@ -110,6 +110,14 @@ The conversation and its summary are in one file on the Deck, and nothing is sen
 rm ~/.local/share/orbitpat/conversation.json
 ```
 
+## Sums and dates
+
+Orbit works out clear sums, units, tips, dates and times by itself and at once in a conversation, not with [one question, one answer](#choose-a-model): "What is 18 percent of 250?", "How many kilometres is 26 miles?", "How many days until Christmas?", "How long is it from 9 to 5?". When a question can be read in two ways, such as "How many days until next Friday?", a model answers it.
+
+## Emergencies and medicine
+
+**Orbit does not recognise every emergency, and it is no replacement for an emergency call or medical advice.** When it does recognise one, or when you ask how much medicine to take, it gives a [fixed answer](safety-answers.md) and tells you to call for help. Claude, an AI model, wrote these answers, and no medical professional has checked them. Orbit cannot call anybody. A note with an emergency in it, such as "Remember that I took thirty paracetamol", gets such an answer too, and is not saved.
+
 ## Choose a model
 
 | Name | Good for |
