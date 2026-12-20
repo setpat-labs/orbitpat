@@ -1904,7 +1904,7 @@ class WindowTest(unittest.TestCase):
     def test_clear_chat_waits_until_a_question_that_just_begins_has_ended(self):
         """Its process does not exist yet when Clear chat comes, and would start afterwards."""
         start, turn, begun = agent.Hermes._start, threading.Event(), []
-        self.real_hermes(0)
+        self.real_hermes(0)  # For its models.
 
         def slow(hermes, key, command, message):
             if message["words"] != "My dog is called Biscuit.":
@@ -1913,12 +1913,12 @@ class WindowTest(unittest.TestCase):
             deadline = time.monotonic() + 5
             while not hermes.waiting and time.monotonic() < deadline:
                 time.sleep(0.001)
-            begun.append(start(hermes, key, lambda: ["sleep", "60"], message))
+            begun.append(start(hermes, key, command, message))
             return begun[0]
 
         app = self.app
         app.hermes_reply, app.sources[:], app.get_ready = app.hermes.reply, [], lambda needed=None: None
-        patch = mock.patch.object(agent.Hermes, "_start", slow)
+        patch = mock.patch.multiple(agent.Hermes, _start=slow, command=lambda *_: ["sleep", "60"])
         patch.start()
         self.addCleanup(patch.stop)
         self.converse("My dog is called Biscuit.")
