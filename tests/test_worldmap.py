@@ -428,6 +428,37 @@ harbour|Harbour|EA|South|2|18|50000|
                 self.assertNotIn("Wikipedia", self.app.transcript.path.read_text())
                 self.assertEqual(answer, "Twinport is in Westland, in South.")
 
+    def test_nearby_namesakes_keep_the_selected_region_on_screen_and_after_restart(self):
+        rows = """
+bridge|Bridge|EA|North|5.10|16|70000|
+bridge|Bridge|EA|South|5.06|16|60000|
+"""
+        map_file(self.data, FILE.replace("\nend\n", rows.replace("|", "\t") + "end\n"))
+        self.ask("Show me a map of Bridge.")
+        self.assertEqual(len(self.app.chart.places), 1)
+        for region, other in (("North", "South"), ("South", "North")):
+            self.app.reset_chat()
+            name = "Bridge, " + region
+            self.ask("Show me a map of " + name)
+            self.assertEqual(self.texts("sign"), [name])
+            self.close(self.app)
+            self.open()
+            self.assertFalse(self.app.mapped_places)
+            wrong = context.Snippet("Wikipedia", "Bridge, " + other, "In the other region.")
+            self.app.wiki.find = mock.Mock(return_value=[wrong])
+            self.assertIn(region, self.ask("Where is it?"))
+            self.assertNotIn("Wikipedia", self.app.turns[-1].found)
+            self.assertEqual(self.texts("sign"), [name])
+            self.assertIn("miles", self.ask("How far is it from Westport in miles?"))
+            self.close(self.app)
+            self.open()
+            self.assertIn("kilometres", self.ask("And from Barcelona in km, please?"))
+            self.assertEqual(self.texts("sign")[:2], [name, "Barcelona"])
+            answer = self.ask(f"Did you show me a map of Bridge, {other}?", shown=False)
+            self.assertIn(name, answer)
+            self.assertNotIn(other, answer)
+            self.assertNotIn("Westport", answer)
+
     def test_an_alias_uses_one_display_slot_with_the_latest_spelling(self):
         row = "port west|Port West|WE|West|5|5|70000|\n"
         map_file(self.data, FILE.replace("\nend\n", "\n" + row.replace("|", "\t") + "end\n"))

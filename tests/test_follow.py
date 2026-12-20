@@ -26,6 +26,8 @@ cambridge|Cambridge|US|Massachusetts|42.3751|-71.1056|118403|
 florence|Florence|IT|Tuscany|43.7793|11.2463|349296|
 florida|Florida|US|Elsewhere|21.5246|-78.2258|63007|!
 jupiter|Jupiter|US|Florida|26.9342|-80.0942|62707|?
+kansas city|Kansas City|US|Missouri|39.0997|-94.5786|475378|
+kansas city|Kansas City|US|Kansas|39.1142|-94.6275|152933|
 lisbon|Lisbon|PT|Lisbon|38.7251|-9.1498|517802|c
 madrid|Madrid|ES|Madrid|40.4165|-3.7026|3255944|c
 oslo|Oslo|NO|Oslo|59.9127|10.7461|709037|c
@@ -33,6 +35,7 @@ paris|Paris|FR|Île-de-France|48.8534|2.3488|2138551|c
 paris|Paris|US|Texas|33.6609|-95.5555|24782|
 porto|Porto|PT|Porto|41.1496|-8.6110|249633|
 portugal|Portugal|US|Elsewhere|40|-80|20000|
+reading|Reading|GB|England|51.4562|-0.9711|318014|?
 sarajevo|Sarajevo|BA||43.8486|18.3564|696731|c
 simferopol|Simferopol|||44.9572|34.1108|336460|
 singapore|Singapore|SG||1.2897|103.8501|5638700|c
@@ -382,6 +385,81 @@ class FollowTest(unittest.TestCase):
                 self.assertIn("4,100 miles" if "miles" in first else "km", answer.line)
         for first in ("How far is Cambridge from Springfield?", "How far apart are Lisbon and Springfield?"):
             self.assertIsNone(self.look_up("And from Springfield, Illinois?", self.chat([first])))
+
+    def test_a_replacement_endpoint_accepts_the_same_modifiers_as_a_full_distance(self):
+        for first, second, line in (
+            ("Lisbon from Madrid", "And from Porto in miles", "170 miles"),
+            ("Lisbon from Madrid in miles", "What about from Porto, please", "170 miles"),
+            ("Lisbon from Madrid in miles", "And from Porto in kilometres", "270 km"),
+            ("Lisbon to Madrid in miles", "How about to Porto in km, please", "270 km"),
+            ("it from Madrid to Lisbon", "And from Porto in a straight line", "270 km"),
+            ("it from Lisbon to Madrid", "And to Porto as the crow flies", "270 km"),
+            ("Lisbon from Springfield in miles", "And from Springfield, Illinois, please", "4,100 miles"),
+            ("it from Lisbon to Springfield", "And to Springfield, Illinois in miles", "4,100 miles"),
+            ("it from Springfield to Lisbon in miles", "And from Springfield, Illinois in kilometers", "6,700 km"),
+        ):
+            with self.subTest(first, second=second):
+                history = self.chat([f"How far is {first}?"])
+                found = self.look_up(second + "?", history)
+                self.assertEqual(found.line, line + ", straight line")
+                self.assertEqual(found, self.atlas.find(follow.complete(second, history, self.atlas, notes)))
+        history = self.chat(["How far is Paris, Texas from Madrid in miles?"])
+        found = self.look_up("And from Sarajevo, Bosnia and Herzegovina in km?", history)
+        self.assertEqual([p.region for p in found.places], ["Texas", ""])
+        self.assertFalse(found.miles)
+        for bad in (
+            "And to Porto in miles?",
+            "And from Porto by car?",
+            "And from there, please?",
+            "And from my house?",
+        ):
+            self.assertIsNone(self.look_up(bad, history), bad)
+        history = self.chat(["How far apart are Lisbon and Madrid?"])
+        self.assertIsNone(self.look_up("And from Porto in miles?", history))
+        full = follow.complete("How far apart are they?", history, self.atlas, notes)
+        self.assertEqual(self.atlas.find(full), self.look_up("How far apart are they?", history))
+
+    def test_nearby_regions_remain_distinct_for_articles_and_recall(self):
+        self.assertEqual(len(self.atlas.named("Kansas City")[0]), 1)
+        for region, other in (("Missouri", "Kansas"), ("Kansas", "Missouri")):
+            name = f"Kansas City, {region}"
+            right = context.Snippet("Wikipedia", "Kansas City", f"Kansas City is a city in {region}.")
+            wrong = context.Snippet("Wikipedia", "Kansas City", f"Kansas City is a city in {other}.")
+            history = self.chat([f"Show me a map of {name}."])
+            wiki = mock.Mock(return_value=[wrong, right])
+            article, source = follow.look_up("Where is it?", history, True, self.atlas, notes, wiki)
+            wiki.assert_called_once_with(f"Where is {name}", history)
+            self.assertEqual(article, right)
+            self.assertEqual(source.found.places[0].region, region)
+            challenge = f"Did you show me a map of Kansas City, {other}?"
+            self.assertEqual(
+                self.atlas.about(challenge, source.found.places), f"Maps in this conversation showed {name}."
+            )
+            found = self.look_up("How far is it from Lisbon?", history)
+            self.assertEqual(found.places[0].region, region)
+            self.assertIn(region, found.answer)
+
+    def test_geographic_clues_distinguish_towns_from_other_meanings(self):
+        for name, region, text in (
+            ("Jupiter", "Florida", "Jupiter is a planet visible from Florida."),
+            ("Reading", "England", "Reading is a way of understanding written words."),
+        ):
+            wrong = context.Snippet("Wikipedia", name, text)
+            right = context.Snippet("Wikipedia", f"{name}, {region}", f"A town in {region}.")
+            for form in (f"{name}, {region}", f"{name} in {region}"):
+                history = self.chat([f"Show me a map of {form}."])
+                wiki = mock.Mock(return_value=[wrong, right])
+                article, source = follow.look_up("Where is it?", history, True, self.atlas, notes, wiki)
+                wiki.assert_called_once_with(f"Where is {name}, {region}", history)
+                self.assertEqual(article, right)
+                self.assertEqual(source.found.places[0].label(), right.title)
+                wiki.return_value = [wrong]
+                for words in ("Where is it?", f"Where is {form}?"):
+                    (source,) = follow.look_up(words, history, True, self.atlas, notes, wiki)
+                    self.assertIn(region, source.found.answer)
+            wiki = mock.Mock(return_value=[wrong])
+            self.assertEqual(follow.look_up(f"Where is {name}?", (), True, self.atlas, notes, wiki), [wrong])
+            self.assertIsNone(self.look_up(f"What about {name}?", self.chat(["Show me a map of Lisbon."])))
 
     def test_only_a_countrys_own_same_named_capital_can_stand_for_it(self):
         for country in ("Singapore", "Portugal", "Crimea"):

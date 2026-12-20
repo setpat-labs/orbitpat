@@ -15,6 +15,7 @@ from unittest import mock
 
 from orbitpat import places, sentences
 from orbitpat.config import Config
+from orbitpat.context import Snippet
 from orbitpat.places import Atlas, distance
 from tools.map import build
 
@@ -239,6 +240,30 @@ class PlacesTest(unittest.TestCase):
             self.assertEqual(self.atlas.named(name + separator + "United States")[0], expected)
             self.assertFalse(self.atlas.named(name + separator + "France")[0])
         self.assertFalse(self.atlas.named("the country of Lisbon Portugal")[0])
+
+    def test_in_can_belong_to_the_region_too(self):
+        towns = "bay in the hills|Bay in the Hills|US|Valley in the West|42|-89|20000|\n"
+        self.file.write_text(self.file.read_text().replace("\nend\n", "\n" + towns.replace("|", "\t") + "end\n"))
+        wrong = Snippet("Wikipedia", "Bay, Valley in the East", "A different town.")
+        for separator in (", ", " in "):
+            name = "Bay in the Hills" + separator + "Valley in the West"
+            for prefix in ("Where is ", "Show me a map of "):
+                (place,) = self.atlas.find(prefix + name).places
+                self.assertEqual(self.atlas.reference(place), "Bay in the Hills, Valley in the West")
+            self.assertFalse(self.atlas.named("Bay in the Hills" + separator + "Valley in the East")[0])
+            # A shorter alias may point at a different town in a nearby region.
+            (source,) = self.atlas.look_up("Where is " + name, lambda _: [wrong])
+            self.assertIn("Valley in the West", source.found.answer)
+
+    def test_a_country_containing_the_town_name_still_distinguishes_the_article(self):
+        towns = "zealand|Zealand|NZ|North|1|1|25000|\nzealand|Zealand|US|South|4|5|17000|\n"
+        self.file.write_text(self.file.read_text().replace("\nend\n", "\n" + towns.replace("|", "\t") + "end\n"))
+        right = Snippet("Wikipedia", "Zealand", "Zealand is a town in New Zealand.")
+        mixed = Snippet("Wikipedia", "Zealand", "Zealand is in the United States. There is also one in New Zealand.")
+        article, _ = self.atlas.look_up("Where is Zealand, New Zealand?", lambda _: [mixed, right])
+        self.assertEqual(article, right)
+        (source,) = self.atlas.look_up("Where is Zealand, United States?", lambda _: [mixed])
+        self.assertIn("United States", source.found.answer)
 
     def test_only_questions_about_the_offline_map_get_a_map_answer(self):
         shown = self.atlas.find("Show me a map of Lisbon").places

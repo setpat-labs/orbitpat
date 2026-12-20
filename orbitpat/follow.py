@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 
 from . import safety
 from .context import about_a_person, own_people
-from .places import MAP, fold, match, question, ways
+from .places import LINE, MAP, fold, match, question, ways
 
 THANKS = re.compile(r"^(?:(?:thanks|thank you|great|nice|cool)[,.!]* )+", re.IGNORECASE)
 MEANT = r"(?:it|that|this|they)"
@@ -21,7 +21,7 @@ NEXT = re.compile(
     r"(?P<a>.+?)(?:,? (?:please|now|then|too|as well))*",
     re.IGNORECASE,
 )
-OTHER_END = re.compile(r"(?:(?:and|what about|how about) )+(?P<way>from|to) (?P<a>.+)", re.IGNORECASE)
+OTHER_END = re.compile(rf"(?:(?:and|what about|how about) )+(?P<way>from|to) (?P<a>.+?){LINE}", re.IGNORECASE)
 # About a disputed area. The second kind names a country: "Is it part of Ukraine?"
 BELONGS = re.compile(
     r"(?:(?:so|and|but) )*(?:"
@@ -63,9 +63,18 @@ def look_up(words, history, right_after, atlas, notes, wiki, *, depth=None, look
 
 
 def complete(words, history, atlas, notes, *, depth=None):
-    """The question in words, for callers that only need text."""
+    """Expand a clear reference for text-only callers. Never pick one of several possible pairs."""
     count = len(history) // 2
-    return _complete(words, _History(history, count if depth is None else min(depth, count)), atlas, notes)[0]
+    full, found = _complete(words, _History(history, count if depth is None else min(depth, count)), atlas, notes)
+    if found and found.kind == "far" and len(found.pairs) == 1 and not question(full)[0]:
+        one, two = map(atlas.reference, found.places)
+        unit = " in miles" if found.miles else ""
+        if found.ways == ("", ""):
+            return f"How far apart are {one} and {two}{unit}"
+        if found.ways[0]:
+            return f"How far is it from {one} to {two}{unit}"
+        return f"How far is {one} {found.ways[1]} {two}{unit}"
+    return full
 
 
 def _complete(words, history, atlas, notes):
@@ -183,7 +192,8 @@ def _other_end(text, history, atlas, notes):
     if not fixed:
         return None
     a, b = (fixed, said["a"]) if index else (said["a"], fixed)
-    return text, atlas.between(a, b, "miles" if before.miles else None, before.ways)
+    unit = said["unit"] or ("miles" if before.miles else None)
+    return text, atlas.between(a, b, unit, before.ways)
 
 
 def _apart(text, history, atlas, notes):

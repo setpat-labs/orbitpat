@@ -96,6 +96,9 @@ class Place:
     people: int = 0
     capital: bool = False
     number: int = -1  # Of a country or an area in the file.
+    # Clues from the lookup, independent of the town's geographic identity.
+    qualifier: str = field(default="", compare=False)
+    doubtful: bool = field(default=False, compare=False)
 
     @property
     def identity(self):
@@ -109,6 +112,10 @@ class Place:
         return f" ({self.lat:.2f}°, {self.lon:.2f}°)"
 
     @property
+    def region_given(self):
+        return bool(self.qualifier and self.qualifier == self.region and self.region != self.name)
+
+    @property
     def where(self):
         """ "in the United States, region Texas", for the model."""
         if not self.country:
@@ -119,11 +126,16 @@ class Place:
         """The name by a marker or in recall. Distinguish namesakes in each country separately."""
         if self.kind == "area" or self.kind == "town" and not self.country:
             return f"{self.name}, disputed area"
-        if plain or self.kind == "country":
+        if self.kind == "country" or plain and not self.region_given:
             return self.name
         more = self.country.removeprefix("the ")
         same_country = any(p.country == self.country for p in others)
-        if others and self.region not in ("", self.name) and (more == "United States" or same_country):
+        if (
+            self.region_given
+            or (others or self.doubtful)
+            and self.region not in ("", self.name)
+            and (more == "United States" or same_country)
+        ):
             more = self.region
         label = f"{self.name}, {more}" if more and more != self.name else self.name
         if others and (label == self.name or any((p.country, p.region) == (self.country, self.region) for p in others)):
@@ -305,13 +317,11 @@ class Atlas:
             return self._capital(place) if fold(words) == fold(place.name) else [], ""
         if rows:
             return self._towns(rows), "" if kind else rows[0].split("\t")[7].replace("c", "")
-        # "in" may be part of the town name. Try the last separator first,
-        # then allow the whole town to precede an unpunctuated country.
-        parts = re.fullmatch(r"(.+)(?:, | in )(.+)", words)  # "Paris, Texas"
-        if parts:
-            country = self._country(parts[2])
-            region = fold(parts[2])
-            towns = self._towns(self.towns.get(fold(parts[1]), ()), country, region)
+        # "in" may belong to either the town or its region. Prefer a comma,
+        # then try the longest town name that leaves a matching qualifier.
+        for split in [*re.finditer(", ", words), *reversed(list(re.finditer(" in ", words)))]:
+            town, qualifier = words[: split.start()], words[split.end() :]
+            towns = self._towns(self.towns.get(fold(town), ()), self._country(qualifier), fold(qualifier))
             if towns:
                 return towns, ""
         # Speech often omits the comma. Keep exact names first, then try a whole country
@@ -344,7 +354,19 @@ class Atlas:
             # Border towns can share a name and be much closer than TWICE.
             if (country or area) and self.codes[code] != country and fold(region) != area:
                 continue
-            town = Place("town", name, self.codes[code], region, float(lat), float(lon), int(people), "c" in marks)
+            qualifier = region if area and fold(region) == area else (country or "").removeprefix("the ")
+            town = Place(
+                "town",
+                name,
+                self.codes[code],
+                region,
+                float(lat),
+                float(lon),
+                int(people),
+                "c" in marks,
+                qualifier=qualifier,
+                doubtful=bool(marks.replace("c", "")),
+            )
             if all(distance(town, other) > TWICE for other in places):
                 places.append(town)
         return places
@@ -363,7 +385,7 @@ class Atlas:
             labels = []
             for place in shown:
                 others = self._others(place, [p for p in shown if p.name == place.name])
-                qualify = others or asked and fold(place.name) in fold(asked)
+                qualify = others or place.doubtful or place.region_given or asked and fold(place.name) in fold(asked)
                 labels.append(place.label(others) if qualify else place.name)
             answer = "Maps in this conversation showed " + ", ".join(labels) + "."
             if len(answer) <= LONGEST:
@@ -414,32 +436,44 @@ class Atlas:
     def _qualifiers(self, place):
         """Country or region names that distinguish this town. None for an unambiguous name."""
         others = self._others(place, ()) if place.kind == "town" else []
-        if not others:
+        if not others and not place.doubtful and not place.region_given:
             return None
         country = place.country.removeprefix("the ")
         choices = (place.region, country) if country == "United States" else (country, place.region)
         shared = {fold(place.name)}
         for other in others:
             shared.update((fold(other.country.removeprefix("the ")), fold(other.region)))
-        return [q for q in choices if q and fold(q) not in shared]
+        return [q for q in dict.fromkeys((place.qualifier, *choices)) if q and fold(q) not in shared]
 
     def reference(self, place):
         """Keep a resolved namesake distinct when expanding a question for Wikipedia."""
         qualifiers = self._qualifiers(place)
-        return f"{place.name}, {qualifiers[0]}" if qualifiers else place.name
+        qualifier = qualifiers[0] if qualifiers else place.qualifier
+        return f"{place.name}, {qualifier}" if qualifier else place.name
 
     def _matches(self, place, qualifiers, article):
         title = fold(article.title)
         if title != fold(place.name):
             return any(title == fold(f"{place.name}, {q}") for q in qualifiers)
+        if place.doubtful:
+            # An article about a word's other meaning can mention the region
+            # too. Require the geographic qualifier in the title in this case.
+            return False
+
         # A capital's article often has just the town name as its title. Require
         # the location up front, and check the whole excerpt for other namesakes.
+        def mentioned(qualifier, text):
+            # A region inside the town name doesn't locate it. A country
+            # containing the town name must still be matched in full.
+            clue, subject = f" {fold(qualifier)} ", f" {title} "
+            return clue in (text.replace(subject, " ") if clue in subject else text)
+
         lead = f" {fold(article.text.partition('. ')[0])} "
-        if not any(f" {fold(q)} " in lead for q in qualifiers):
+        if not any(mentioned(q, lead) for q in qualifiers):
             return False
         excerpt = f" {fold(article.text)} "
         return not any(
-            f" {fold(q)} " in excerpt for other in self._others(place, ()) for q in self._qualifiers(other) or ()
+            mentioned(q, excerpt) for other in self._others(place, ()) for q in self._qualifiers(other) or ()
         )
 
     def find(self, words):
@@ -566,14 +600,19 @@ class Atlas:
         return Found(pairs[0], answer=answer, line=lines[0], kind="far", pairs=tuple(pairs), ways=ways, miles=miles)
 
     def _others(self, place, towns):
-        # A nearby namesake across a border still matters when labelling the selected town.
+        # Proximity limits dots on an unqualified map. A different region can
+        # still be selected explicitly, so it matters for labels and articles.
         rows = self.towns.get(fold(place.name), ())
         known = (self._towns([row])[0] for row in rows)
         selected = [t for t in towns if t.identity != place.identity]
-        return selected + [t for t in known if t.country != place.country or distance(t, place) > TWICE]
+        return selected + [
+            t for t in known if (t.country, t.region) != (place.country, place.region) or distance(t, place) > TWICE
+        ]
 
     def _full_name(self, place, towns):
         """ "Paris in Texas" or "Paris in France" if there are several places with this name."""
+        if place.region_given:
+            return f"{place.name} in {place.region}"
         others = self._others(place, towns)
         if not others or place.name == place.country:
             return place.name
