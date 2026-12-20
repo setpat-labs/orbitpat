@@ -151,6 +151,8 @@ class Layout:
         if state == "review":
             return Moment(status="Is this what you said?", answer=f"“{self.words}”")
         kept = f"I’ll remember: “{self.memory_text}”" if self.remembered else ""
+        if self.retry_undo:
+            kept = f"Undo failed. Check your notes or retry: “{self.memory_text}”"
         if state == "error":
             return Moment(title, text=body, help=kept)
         if state in ("thinking", "talking", "playing", "done") and self.turns:
@@ -158,6 +160,8 @@ class Layout:
             names |= {"playing": "Speaking", "done": "One moment" if self.auto else "Answered"}
             return self.exchange(names[state], kept if state == "done" and not self.auto else "")
         if self.remembered:
+            if self.retry_undo:
+                return Moment("Undo failed", quote=f"“{self.memory_text}”", text="Check your notes or try again.")
             facts = "It is in your notes, on this device. To hear everything,\nask “What do you know about me?”"
             return Moment("I’ll remember this about you", quote=f"“{self.memory_text}”", text=facts)
         if title:
@@ -402,7 +406,9 @@ class Layout:
             if self.focus is self.menu_button:
                 self.focus = None
         left, right, advice = self.left, self.right, ""
-        undo = [(self.undo_button, "Undo")] * bool(self.remembered and state in QUIET and not self.checking)
+        undo = []
+        if self.remembered and self.undoing is None and state in QUIET and not self.checking:
+            undo = [(self.undo_button, "Retry Undo" if self.retry_undo else "Undo")]
         if self.auto:
             self.dock((left, "Stop"), low=True)
             advice = NOT_SAVED if self.transcript.failed else ""
@@ -438,8 +444,10 @@ class Layout:
             and self.muted()
         ):
             advice = MUTED
-        if undo and state != "error" and not self.auto and not self.reading:
+        if undo and state != "error" and not self.auto and not self.reading and not self.retry_undo:
             self.offered = True
+        if self.retry_undo and (not undo or self.auto) and not self.checking:
+            advice = "Undo failed. You can retry when you finish."
         self.advise(advice)
         self.update_view()
         self.chat.draw(self.conversation())

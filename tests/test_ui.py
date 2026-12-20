@@ -1,5 +1,6 @@
 """The real window on a virtual screen, with stand-ins for the models and the sound system."""
 
+import base64
 import dataclasses
 import gc
 import os
@@ -11,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from unittest import mock
 
@@ -20,6 +22,7 @@ from orbitpat.notes import facts
 from orbitpat.skins import SKINS
 
 from .fakes import clip, fake_mic, fake_paplay, open_window
+from .test_sandbox import bubblewrap_works
 from .test_session import stand_in
 
 TURNS = (
@@ -729,6 +732,47 @@ input()
             self.assertEqual((app.state, app.right.text), ("done", "Hear it again"))
             self.assertIn("Synthetic turn 1", self.seen())
 
+    def test_stop_frees_a_stalled_voice_and_drops_queued_speech_before_replay(self):
+        app, log = self.app, self.data / "requests"
+        sounds = fake_paplay(self, self.data)
+        app.push_to_talk = app.speech = True
+        app.get_ready = lambda *args: None
+        app.hermes_reply = mock.Mock(return_value="One. Two.")
+        engine = app.speech_engine
+        worker = """
+import json, signal, sys
+from pathlib import Path
+log = Path(sys.argv[1])
+for line in sys.stdin:
+    text = json.loads(line)["text"]
+    with log.open("a") as out:
+        print(text, file=out)
+    if text == "Two." and log.read_text().count("Two.") == 1:
+        signal.pause()
+    print(json.dumps({"answer": sys.argv[2] if text else ""}), flush=True)
+"""
+        wav = base64.b64encode(clip(b"abcd")).decode()
+        engine._voice_command = lambda name: [sys.executable, "-c", worker, str(log), wav]
+        self.review("Tell me about numbers")
+        app.ask()
+        self.wait_for(lambda: sounds() == [b"abcd"] and "Two." in log.read_text(), "the stalled sentence")
+        speaker = engine.speaker
+        old = speaker.process
+        queued = app.work("explained", lambda: engine.voice("Too late.", app.voice_name))
+        self.wait_for(lambda: speaker.waiting, "the explanation to queue")
+        self.press("Escape")
+        app.right.action()
+        self.wait_for(lambda: app.state == "done" and app.wav, "both sentences again", 5)
+        queued.join(2)
+        self.assertFalse(queued.is_alive())
+        self.assertIsNotNone(old.poll())
+        self.assertEqual(log.read_text().splitlines(), ["", "One.", "Two."] * 2)
+        self.assertIn(b"abcdabcd", sounds())
+        self.assertEqual(app.hermes_reply.call_count, 1)
+        idle = speaker.process
+        app.clear()
+        self.assertIsNone(idle.poll(), "an idle voice stays loaded")
+
     def test_b_works_while_a_model_loads_and_explains_and_speaks(self):
         """With the real loading, and a model that takes as long as this test wants."""
         app, log = self.app, self.real_hermes(600)
@@ -967,7 +1011,7 @@ for line in sys.stdin.buffer:
     def test_a_note_request_stays_on_screen_when_the_conversation_ends_while_it_is_saved(self):
         app, gate, saved = self.app, threading.Event(), []
         self.addCleanup(gate.set)
-        app.notes.save = lambda text, *, wanted: gate.wait(20) and saved.append(text)
+        app.notes.save = lambda text, *, wanted, receipt: gate.wait(20) and saved.append(text)
         self.converse("Remember that the door code is 42.")
         self.press()
         self.wait_for(lambda: app.view[0] == "Saving your note", "the note")
@@ -1011,7 +1055,7 @@ for line in sys.stdin.buffer:
         app.picker.pick = lambda statements, stop: (statements, len(statements))
         app.notes.unknown = lambda statements: [fact for fact in statements if fact not in map(facts.bare, lines)]
         app.notes.learn, app.notes.facts = learn, lambda: list(lines)
-        app.notes.unlearn = lambda gone, *, wanted=None: [lines.remove(line) for line in gone]
+        app.notes.unlearn = lambda gone, *, wanted=None, owned=False: [lines.remove(line) for line in gone]
         idle = mock.patch("orbitpat.ui.remember.IDLE_MS", 10)
         idle.start()
         self.addCleanup(idle.stop)
@@ -1355,14 +1399,14 @@ for line in sys.stdin.buffer:
 
     def test_saving_a_note_needs_no_model(self):
         app, saved = self.app, []
-        app.notes.save = lambda text, *, wanted: saved.append(text) or "2026-12-17"
+        app.notes.save = lambda text, *, wanted, receipt: saved.append(text) or "2026-12-17"
         self.review("Remember that my locker is 42")
         self.assertEqual(app.left.text, "Save note")
         app.ask()
         self.wait_for(lambda: app.state == "done", "the saved note")
         self.assertEqual((saved, self.asked), (["my locker is 42"], []))
 
-        def broken(text, *, wanted):
+        def broken(text, *, wanted, receipt):
             raise OSError("read-only")
 
         app.notes.save = broken
@@ -1385,7 +1429,7 @@ for line in sys.stdin.buffer:
         app.picker.pick = lambda statements, stop: self.picked.append(statements) or (list(kept), len(statements))
         app.notes.unknown = list
         app.notes.learn = lambda found: [f"2026-12-17: {fact}" for fact in found]
-        app.notes.unlearn = lambda lines: self.dropped.extend(lines)
+        app.notes.unlearn = lambda lines, *, owned: self.dropped.extend(lines)
         self.dropped = []
         with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
             self.ask(words)
@@ -1404,6 +1448,104 @@ for line in sys.stdin.buffer:
         self.assertEqual(self.dropped, ["2026-12-17: My name is Ana"])
         self.assertFalse("I’ll remember" in self.seen() or app.undo_button.visible)
         self.assertIs(app.focus, app.left)
+
+    def notes_worker(self):
+        if not bubblewrap_works():
+            if os.environ.get("REQUIRE_SANDBOX"):
+                self.fail("bubblewrap cannot create namespaces")
+            self.skipTest("bubblewrap cannot create namespaces")
+        return self.app.notes
+
+    def test_stop_while_queued_behind_undo_leaves_its_worker_and_an_idle_model_alone(self):
+        app, notes = self.app, self.notes_worker()
+        lines = notes.learn(["I like tea"])
+        app._offer(lines)
+        worker = notes.process
+        idle = app.hermes.process = processes.start(["sleep", "60"], stdin=sp.PIPE, stdout=sp.PIPE)
+        self.addCleanup(idle.kill)
+        app.get_ready = lambda *args: None
+        writing, release, queued = threading.Event(), threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        write = worker.stdin.write
+
+        def hold(data):
+            writing.set()
+            if not release.wait(10):
+                raise TimeoutError
+            return write(data)
+
+        def find(words):
+            queued.set()
+            return notes.find(words)
+
+        app.sources = [find]
+        with mock.patch.object(worker.stdin, "write", hold):
+            app.undo()
+            self.wait_for(writing.is_set, "Undo to own the worker")
+            self.review("What is Mars?")
+            app.ask()
+            self.wait_for(queued.is_set, "the next question to need notes")
+            self.press("Escape")
+            release.set()
+            self.wait_for(lambda: app.undoing is None, "Undo to finish")
+        self.assertFalse(notes.facts())
+        self.assertIsNone(worker.poll())
+        self.assertIsNone(idle.poll())
+        self.assertEqual((app.state, app.remembered), ("idle", []))
+
+    def test_a_failed_undo_survives_recording_and_retries_only_the_original_offer(self):
+        app, notes = self.app, self.notes_worker()
+        self.converse()
+        self.mic("noise")
+        app.speech = False
+        app.speech_engine.get_ready = lambda: None
+        first = notes.learn(["I like tea"])
+        app.added.extend(first)
+        app._offer(first)
+        copy = notes.vault / "Orbitpat" / ".orbitpat-copy"
+        copy.mkdir()
+        with notes.lock:
+            app.undo()
+            app.record()
+            self.wait_for(lambda: self.pill() == "Mic live", "a new recording")
+        self.wait_for(lambda: app.remembered == first, "the failed Undo")
+        self.assertEqual(app.state, "recording")
+        self.assertIn("Undo failed", self.line())
+        self.assertIsNone(app.mic.poll())
+        app.stop_answer()
+        self.assertIn("Undo failed", self.seen())
+        self.assertEqual(app.undo_button.text, "Retry Undo")
+        self.assertEqual(app.added, first)
+        copy.rmdir()
+        second = notes.learn(["I like coffee"])
+        app.added.extend(second)
+        app.learned(None, [], second)
+        self.assertEqual(app.remembered, first)
+        app.undo_button.action()
+        self.wait_for(lambda: app.undoing is None, "the retry")
+        self.assertEqual((notes.facts(), app.added, app.remembered), (second, second, second))
+        self.assertEqual(app.undo_button.text, "Undo")
+
+    def test_retry_undo_cannot_delete_a_later_copy_of_the_same_fact(self):
+        app, notes = self.app, self.notes_worker()
+        (line,) = notes.learn(["I like tea"])
+        app.added.append(line)
+        app._offer([line])
+        first, later = object(), object()
+        app.said_in["I like tea"] = [first]
+        with mock.patch.object(notes, "unlearn", side_effect=OSError):
+            app.undo()
+            self.wait_for(lambda: app.retry_undo, "the failed Undo")
+        notes.unlearn([line])
+        replacement = notes.learn(["I like tea"])
+        app.added.extend(replacement)
+        app.said_in["I like tea"].append(later)
+        app.learned(None, [], replacement)
+        app.undo_button.action()
+        self.wait_for(lambda: app.undoing is None, "the old retry")
+        self.assertEqual((notes.facts(), app.remembered), (replacement, replacement))
+        self.assertIs(app.added[0], replacement[0])
+        self.assertEqual(app.said_in["I like tea"], [later])
 
     def test_a_remembered_fact_is_what_stands_out(self):
         app = self.app
@@ -1443,7 +1585,7 @@ for line in sys.stdin.buffer:
         self.assertIn("“I have a dog • I have a cat”", self.seen())
         app.undo()
         self.wait_for(lambda: undone.called, "Undo")
-        undone.assert_called_once_with([dog, cat])
+        undone.assert_called_once_with([dog, cat], owned=True)
 
     def test_remembering_never_gets_in_the_way(self):
         app = self.app
@@ -1566,9 +1708,9 @@ for line in sys.stdin.buffer:
         self.addCleanup(gate.set)
         lines = self.facts_in_a_note()
 
-        def save(text, *, wanted):
-            app.notes.saved = f"2026-12-17 14:32 {text}"
-            lines.append(app.notes.saved)
+        def save(text, *, wanted, receipt):
+            receipt.append(f"2026-12-17 14:32 {text}")
+            lines.extend(receipt)
 
         def join(timeout):
             workers.append(threading.current_thread())
@@ -1591,7 +1733,7 @@ for line in sys.stdin.buffer:
         self.wait_for(lambda: not workers[0].is_alive(), "the cancelled request to finish")
         self.wait_for(app.events.empty, "any late events")
         self.assertEqual(list(map(facts.bare, lines)), ["my locker is 42.", "my locker is 43."])
-        self.assertEqual((app.remembered, app.just_saved), ([lines[-1]], ()))
+        self.assertEqual((app.remembered, app.just_saved), ([lines[-1]], []))
         self.assertEqual((app.state, app.response), ("done", "Synthetic turn 1"))
 
     def test_stop_after_the_note_is_chosen_but_before_the_delete_is_sent(self):
@@ -1599,7 +1741,7 @@ for line in sys.stdin.buffer:
         self.addCleanup(gate.set)
         line = "2026-12-17: I like tea"
         app.notes.facts = lambda: [line]
-        app.just_saved = (line,)
+        app.just_saved = [line]
         process = mock.Mock()
         process.stdin.write.side_effect = OSError("no worker to read it")
 
@@ -1621,9 +1763,9 @@ for line in sys.stdin.buffer:
     def test_forget_that_means_what_was_just_saved(self):
         app, lines = self.app, ["2026-12-17: I am allergic to peanuts"]
 
-        def save(text, *, wanted):
-            app.notes.saved = f"2026-12-17 14:32 {text}"
-            lines.append(app.notes.saved)
+        def save(text, *, wanted, receipt):
+            receipt.append(f"2026-12-17 14:32 {text}")
+            lines.extend(receipt)
 
         app.notes.save, app.notes.facts = save, lambda: list(lines)
         app.notes.unlearn = lambda gone, *, wanted=None: [lines.remove(line) for line in gone]
@@ -1639,6 +1781,91 @@ for line in sys.stdin.buffer:
         self.assertEqual(len(lines), 2)
         self.assertIn("peanuts", lines[0])
 
+    def test_forget_that_after_stop_sees_a_committed_save_before_the_window_does(self):
+        app, notes = self.app, self.notes_worker()
+        note = "Remember that my locker is 42."
+        self.ask(note)
+        threads, work = [], app.work
+
+        def track(key, job):
+            thread = work(key, job)
+            if key == "note":
+                threads.append(thread)
+            return thread
+
+        app.work = track
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                self.review(note)
+                app.auto = auto
+                app.ask()
+                threads[-1].join(5)  # No Tk pump between writing the duplicate and Stop.
+                self.assertFalse(threads[-1].is_alive())
+                self.assertEqual(app.state, "thinking")
+                self.press("Escape")
+                self.assertEqual(app.state, "idle")
+                path = next((notes.vault / "Orbitpat").glob("*.md"))
+                self.assertEqual(path.read_text().count("locker is 42."), 2)
+                self.ask("Forget that.")
+                self.assertEqual(path.read_text().count("locker is 42."), 1)
+
+    def test_a_late_save_cannot_retarget_forget_that(self):
+        app, release, saving = self.app, threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        lines, jobs = self.facts_in_a_note(), []
+
+        def save(text, *, wanted, receipt):
+            line = f"2026-12-17 14:32 {text}"
+            lines.append(line)
+            if "42" in text:
+                jobs.append(threading.current_thread())
+                saving.set()
+                release.wait(10)
+            receipt.append(line)
+
+        app.notes.save = save
+        self.review("Remember that my locker is 42.")
+        app.ask()
+        self.wait_for(saving.is_set, "the first save")
+        self.press("Escape")
+        self.ask("Remember that my locker is 43.")
+        release.set()
+        jobs[0].join(5)
+        self.assertFalse(jobs[0].is_alive())
+        self.ask("Forget that.")
+        self.assertEqual(list(map(facts.bare, lines)), ["my locker is 42."])
+
+    def test_interrupted_save_only_targets_a_duplicate_that_reached_the_file(self):
+        app, notes = self.app, self.notes_worker()
+        question = "Remember that my locker is 42."
+        self.ask(question)
+        path = next((notes.vault / "Orbitpat").glob("*.md"))
+        exchange = notes._exchange
+        for committed in (False, True):
+            with self.subTest(committed=committed):
+                paused, release = threading.Event(), threading.Event()
+                self.addCleanup(release.set)
+
+                def interrupt(process, request, seconds, committed=committed, paused=paused, release=release):
+                    if b'"save"' not in request:
+                        return exchange(process, request, seconds)
+                    if committed:
+                        exchange(process, request, seconds)
+                    paused.set()
+                    release.wait(5)
+                    raise OSError("the reply never arrived")
+
+                with mock.patch.object(notes, "_exchange", interrupt):
+                    self.review(question)
+                    app.ask()
+                    self.wait_for(paused.is_set, "the missing acknowledgement")
+                    self.press("Escape")
+                    release.set()
+                    self.assertEqual(path.read_text().count("locker is 42."), 1 + committed)
+                    self.ask("Forget that.")
+                self.assertEqual(path.read_text().count("locker is 42."), 1)
+                self.assertEqual("I forgot" in app.response, committed)
+
     def test_notes_are_in_the_advanced_settings(self):
         app = self.app
         for on in (True, False):
@@ -1653,19 +1880,20 @@ for line in sys.stdin.buffer:
         self.assertEqual(self.app.root.winfo_class(), APP_NAME)
         self.assertEqual([icon.width() for icon in self.app.icons], [256, 48])
 
-    def stream(self, *pieces, gate=None):
+    def stream(self, *pieces, gate=None, model=None):
         """Hermes writes the first piece, and each other one after a call to the function this returns."""
         app, more, self.said = self.app, threading.Semaphore(0), []
         self.addCleanup(more.release, 99)
         self.sounds = fake_paplay(self, self.data)
 
         def reply(words, history, tier, on_part, wanted):
-            for i, piece in enumerate(pieces):
-                if i:
-                    more.acquire()
-                if isinstance(piece, Exception):
-                    raise piece
-                on_part(piece)
+            with processes.using(model) if model else nullcontext():
+                for i, piece in enumerate(pieces):
+                    if i:
+                        more.acquire()
+                    if isinstance(piece, Exception):
+                        raise piece
+                    on_part(piece)
             return "".join(pieces)
 
         def voice(text, name):
@@ -1707,8 +1935,8 @@ for line in sys.stdin.buffer:
     def test_stopping_ends_the_writing_and_the_speaking(self):
         app = self.app
         app.auto = True
-        self.stream("One. Two. T", "hree. Four.")
         app.hermes.process = model = processes.start(["sleep", "60"], stdin=sp.PIPE, stdout=sp.PIPE)
+        self.stream("One. Two. T", "hree. Four.", model=model)
         self.wait_for(lambda: len(app.clips) == 2 and self.sound(), "the first sentences")
         player = app.player.process
         app.stop_auto()

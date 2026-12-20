@@ -130,6 +130,9 @@ class HandsFree:
         if self.auto_handle is not None:
             self.root.after_cancel(self.auto_handle)
             self.auto_handle = None
+        for process in (self.mic, self.detector):
+            if process and process.poll() is None:
+                process.kill()
         self.cut_off()
         self.show(state, reason, detail or (PAUSED if self.turns else "The microphone is off."))
 
@@ -155,9 +158,6 @@ class HandsFree:
             cut = self.turns.pop()
             if self.taken and cut is self.fixed:
                 self.bring_back()  # The corrected question goes, so the earlier one stands again.
-        # Keep the loaded model, unless it is busy with an answer nobody wants any more.
-        model = None if writing else self.hermes.process
-        processes.kill_all(keep=(model, self.speech_engine.speaker.process, self.speech_engine.listener.process))
         if writing:
             self.get_ready()
         self.mic_level = 0.0
@@ -193,13 +193,13 @@ class HandsFree:
         if message:
             self.stop_auto(*audio.mic_trouble(message), "error")
             return
-        self.turn += 1
+        self.next_request()
         self.source, self.words, self.wav = "auto", "", b""
         self.note = note
         self.get_ready()
         self.show("hearing", "Getting ready", "")
         try:
-            detector = self.speech_engine.start_detector()
+            detector = self.detector = self.speech_engine.start_detector()
         except OSError:
             self.stop_auto(*BROKEN)
             return

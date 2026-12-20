@@ -38,6 +38,8 @@ class Notes:
         self.process = None
         self.can_save = False
         self.saved = ""  # the last line that save() wrote, as facts() gives it
+        self.interrupted = None  # An append may have reached disk just before the worker was stopped.
+        self.learned = {}  # The original lines, so Undo cannot remove a later, equal fact.
 
     def command(self):
         self.index.mkdir(parents=True, exist_ok=True)
@@ -69,13 +71,22 @@ class Notes:
         process.stdout.close()
 
     def _request(self, message, seconds, wanted=lambda: True):
+        processes.check_request()
+        process = self._start()
+        request = json.dumps(message).encode() + b"\n"
+        if not wanted():
+            raise RuntimeError("the note request was stopped")
+        # Keep the worker lock until we give up ownership. A queued request cannot interrupt
+        # an independent Undo, nor can a late Stop reach the worker's next caller.
+        with processes.using(process):
+            answer = self._exchange(process, request, seconds)
+        answer = json.loads(answer)
+        if "error" in answer:
+            raise RuntimeError(answer["error"])
+        return answer
+
+    def _exchange(self, process, request, seconds):
         try:
-            process = self._start()
-            request = json.dumps(message).encode() + b"\n"
-            # Stop can come while waiting for the lock or starting the worker. We still hold
-            # the lock here, so no later save can get in between this check and the change.
-            if not wanted():
-                raise RuntimeError("the note request was stopped")
             process.stdin.write(request)
             answer, deadline = b"", time.monotonic() + seconds
             while not answer.endswith(b"\n"):
@@ -88,9 +99,6 @@ class Notes:
         except Exception:
             self._discard()  # A late answer must not be taken for the next one.
             raise
-        answer = json.loads(answer)
-        if "error" in answer:
-            raise RuntimeError(answer["error"])
         return answer
 
     def prepare(self):
@@ -109,14 +117,26 @@ class Notes:
             found = self._request({"find": words}, 2)["found"]
         return [Snippet("Note", item["title"], item["text"]) for item in found]
 
-    def save(self, text, *, wanted=lambda: True):
+    def save(self, text, *, wanted=lambda: True, receipt=None):
         """Adds the text to today's note and returns the title of that note."""
         with self.lock:
+            processes.check_request()
             self._open_folder()
             # The sandbox does not know the time zone.
             day, clock = time.strftime("%Y-%m-%d %H:%M").split()
-            title = self._request({"save": text, "day": day, "time": clock}, 10, wanted)["saved"]
-            self.saved = f"{day} {clock} {' '.join(text.split())}"
+            entry = f"{clock} {' '.join(text.split())}"
+            self.interrupted = None
+            if receipt is not None:
+                before = self._request({"count": entry, "day": day}, 5, wanted)["count"]
+            try:
+                title = self._request({"save": text, "day": day, "time": clock}, 10, wanted)["saved"]
+            except (OSError, RuntimeError):
+                if receipt is not None and not wanted():
+                    self.interrupted = (receipt, day, entry, before)
+                raise
+            self.saved = f"{day} {entry}"
+            if receipt is not None:
+                receipt.append(self.saved)
             return title
 
     def _open_folder(self):
@@ -131,6 +151,13 @@ class Notes:
     def facts(self):
         """The lines of the note about the user and of the daily notes, oldest first."""
         with self.lock:
+            if self.interrupted:
+                # Only fill the original exchange's receipt. An identical older entry is not
+                # evidence of a write, and the normal list of facts hides duplicates.
+                receipt, day, entry, before = self.interrupted
+                if self._request({"count": entry, "day": day}, 5)["count"] == before + 1:
+                    receipt.append(f"{day} {entry}")
+                self.interrupted = None
             return self._facts()
 
     def unknown(self, statements):
@@ -148,6 +175,7 @@ class Notes:
             day = time.strftime("%Y-%m-%d")
             lines = [f"{day}: {fact}" for fact in found]
             self._request({"add": lines, "to": facts.NOTE, "day": day}, 10)
+            self.learned.update((line, line) for line in lines)
             return lines
 
     def _facts(self):
@@ -155,10 +183,17 @@ class Notes:
             return []
         return sorted(self._request({"lines": facts.NOTE}, 5)["lines"], key=facts.day)
 
-    def unlearn(self, lines, *, wanted=lambda: True):
+    def unlearn(self, lines, *, wanted=lambda: True, owned=False):
         with self.lock:
+            processes.check_request()
+            if owned:
+                lines = [line for line in lines if self.learned.get(line) is line]
+                if not lines:
+                    return
             self._open_folder()
             self._request({"drop": lines, "from": facts.NOTE}, 10, wanted)
+            for line in lines:
+                self.learned.pop(line, None)
 
     def stop(self):
         process = self.process
@@ -166,6 +201,7 @@ class Notes:
             process.kill()  # Ends a request that is still waiting, which then lets go of the lock.
         with self.lock:
             self._discard()
+            self.interrupted = None
 
     def switch(self, on):
         self.on = on

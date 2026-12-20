@@ -49,7 +49,7 @@ class Talk:
                 self.record()
 
     def record(self):
-        self.turn += 1
+        self.next_request()
         self.words, self.wav = "", b""
         self.source = "check" if self.checking else "mic"
         device, message = self.mic_status()
@@ -247,7 +247,10 @@ class Talk:
             except Exception as error:  # The question itself will report what is wrong.
                 processes.note(f"not loaded ahead: {type(error).__name__}: {error}")
 
-        threading.Thread(target=load, daemon=True).start()
+        if needed:
+            threading.Thread(target=self.request.run, args=(load,), daemon=True).start()
+        else:
+            threading.Thread(target=load, daemon=True).start()
 
     def loading(self):
         """Whether the model is being loaded for this question. That takes much longer than answering."""

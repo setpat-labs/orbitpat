@@ -20,7 +20,7 @@ from ..wiki import Wiki
 from .audio_check import AudioCheck
 from .chat import MOST_TURNS
 from .common import MAX_QUESTION
-from .hands_free import HandsFree
+from .hands_free import HandsFree, end
 from .keys import Keys, names
 from .layout import Layout
 from .pointer import Pointer
@@ -79,6 +79,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.sentences = self.player = None  # for the voice, while it speaks
         self.said, self.clips = [], []  # The answer as sentences, and those that are sound already.
         self.turn = 0
+        self.request = processes.Request()
+        self.detector = None
         self.chats = 0  # Counts them, so that nothing of an earlier one is loaded again.
         self.mic = self.mic_open = None  # The recorder, and the same once it has delivered something.
         self.mic_level = 0.0
@@ -138,12 +140,18 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.not_new()
             self.timers["ready"] = self.root.after(300, self.get_ready)  # When the window is there.
 
+    def next_request(self):
+        self.turn += 1
+        self.request.cancel()
+        self.request = processes.Request()
+
     def work(self, key, function):
-        turn = self.turn
+        turn, request = self.turn, self.request
 
         def job():
             try:
-                self.events.put((turn, key, function()))
+                result = function() if key in ("map", "folded") else request.run(function)
+                self.events.put((turn, key, result))
             except Exception as error:  # Any failure becomes a message on screen.
                 processes.note(f"{key} failed: {type(error).__name__}: {error}")
                 self.events.put((turn, "fail", key))
@@ -157,6 +165,10 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             turn, key, data = self.events.get()
             if key == "learned":
                 self.learned(*data)
+            elif key == "undone" or (turn, key, data) == (None, "fail", "note"):
+                self.finish_undo(key == "fail")
+            elif key == "armed" and turn != self.turn:
+                end(data[0])  # Stop between the detector becoming ready and the microphone opening.
             elif key == "forgot":
                 if turn is None or turn == self.turn:  # A correction or a still-current request.
                     self.forgot(*data)
@@ -187,8 +199,6 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.work("heard", lambda: hear(data))
         elif key == "heard":
             self.heard(data)
-        elif key == "saved":
-            self.just_saved = (data,)
         elif key == "found":
             self.turns[-1].found = data
         elif key == "place":

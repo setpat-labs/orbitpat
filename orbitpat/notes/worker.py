@@ -3,6 +3,7 @@
 Reads one JSON object per line and answers each with one line:
   {"find": "a question"}                                   {"found": [{"title": ..., "text": ...}]}
   {"save": "a text", "day": "2026-12-17", "time": "14:32"}  {"saved": "2026-12-17"}
+  {"count": "14:32 a text", "day": "2026-12-17"}             {"count": 1}
   {"lines": "About me"}        {"lines": ["2026-12-17: My name is Ana", "2026-12-17 14:32 a text"]}
   {"add": ["2026-12-17: ..."], "to": "About me", "day": "2026-12-17"}   {"lines": [...]}
   {"drop": ["2026-12-17: ..."], "from": "About me"}                     {"lines": [...]}
@@ -283,6 +284,9 @@ def serve(index, requests=0, answers=1):
 
     def answer(request):
         nonlocal scan
+        if "count" in request:
+            entries = index.read(request["day"])[1]
+            return {"count": sum(text == request["count"] for text in entries.values())}
         if "save" in request:
             return {"saved": index.save(request["save"], request["day"], request["time"])}
         if "add" in request:

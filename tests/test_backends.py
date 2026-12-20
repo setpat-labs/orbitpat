@@ -287,6 +287,30 @@ print(json.dumps({"answer": "One. Two."}), flush=True)
 
 
 class VoiceTest(Fixture):
+    def test_cancelled_voice_startup_stops_only_a_new_worker(self):
+        voice = speech.Speech(self.config)
+        self.addCleanup(voice.stop)
+        speaker = voice.speaker
+        start = speaker._start
+        program = 'import sys\nfor line in sys.stdin: print(\'{"answer":"YWJj"}\', flush=True)'
+        voice._voice_command = lambda name: [sys.executable, "-c", program]
+        request = processes.Request()
+
+        def stop_before_sending(*args):
+            process = start(*args)
+            request.cancel()
+            return process
+
+        for idle in (False, True):
+            previous = speaker.process
+            with mock.patch.object(speaker, "_start", stop_before_sending), self.assertRaises(RuntimeError):
+                request.run(lambda: voice.voice("Too late.", "joe"))
+            self.assertIs(speaker.process, previous)
+            self.assertEqual(voice.voice("Next.", "joe"), b"abc")
+            if idle:
+                self.assertIs(speaker.process, previous)
+            request = processes.Request()
+
     def test_the_voice_stays_loaded_next_to_the_model(self):
         program = """
 import base64, json, sys

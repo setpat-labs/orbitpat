@@ -30,18 +30,19 @@ class Remember:
         self.learns = self.config.remember
         self.picker = facts.Picker(self.config)
         self.waiting = []  # what the user said and nobody has looked at yet
-        self.remembered = []  # the new lines in the note that Undo removes
+        self.offering = []  # the new lines in the note that Undo removes
+        self.undoing = None  # Only one Undo can be pending. New offers wait behind it.
+        self.retry_undo = []
         self.offered = False  # They have been on screen, and not only below a problem.
         self.added = []  # every line that this window has written to the note
         # Which turns said each statement, also after they have left the screen. A correction takes back
         # only what its own turn caused.
         self.said_in = {}
-        self.memory_text = ""
         self.stop_learning = None
         self.learner = None
         self.saving = threading.Lock()  # Held while facts are written, and to call that off.
         self.called_off = threading.Event()
-        self.just_saved = self.just_said = ()  # What the last exchange was about, for "Forget that".
+        self.just_saved, self.just_said = [], ()  # What the last exchange was about, for "Forget that".
         self.that = ()  # The same, once the next exchange has begun.
 
     # Asked for
@@ -53,7 +54,8 @@ class Remember:
         turn = self.turn
         note = note_in(self.words)
         if note:
-            return Wish("Save note", "Saving your note", lambda: self._save(note, turn))
+            receipt = self.just_saved
+            return Wish("Save note", "Saving your note", lambda: self._save(note, turn, receipt))
         kind, thing = facts.request(self.words) or ("", "")
         if kind == "tell":
             return Wish("Tell me", "Looking in your notes", lambda: facts.told(self.notes.facts()))
@@ -64,12 +66,14 @@ class Remember:
 
     def new_exchange(self):
         """Only what was said or saved just before can be "that"."""
-        self.that, self.just_saved = (*self.just_saved, *self.just_said), ()
+        # Each save fills its own list under the notes lock, before the next request can
+        # read the file. Stop may discard its spoken reply, but not what was saved.
+        self.that, self.just_saved = self.just_saved, []
+        self.that.extend(self.just_said)
         self.just_said = ()
 
-    def _save(self, note, turn):
-        self.notes.save(note, wanted=lambda: turn == self.turn)
-        self.events.put((turn, "saved", self.notes.saved))
+    def _save(self, note, turn, receipt):
+        self.notes.save(note, wanted=lambda: turn == self.turn, receipt=receipt)
         return "I saved that in today’s note."
 
     def _forget(self, thing, that, waiting, learner, turn):
@@ -135,7 +139,10 @@ class Remember:
         for statement in (*map(facts.bare, gone), *never):
             self.said_in.pop(statement, None)  # Whoever says it again starts anew.
         self.waiting = [words for words in self.waiting if words not in never]
-        self._offer([line for line in self.remembered if line not in gone])
+        self.retry_undo = [line for line in self.retry_undo if line not in gone]
+        if self.undoing:
+            self.undoing = [line for line in self.undoing if line not in gone]
+        self._offer([line for line in self.offering if line not in gone])
 
     # Without being asked
 
@@ -161,7 +168,7 @@ class Remember:
         if self.stop_learning:
             self.picker.stop()
         if self.state == "recording" and self.offered:
-            self.remembered, self.memory_text = [], ""
+            self.offering = []
 
     def _learn(self):
         del self.timers["learn"]
@@ -197,15 +204,22 @@ class Remember:
         self.mind_memory()
         self.fold_later()  # It waited, so that only one of them uses the processor.
         if lines:  # Also when the user has gone on already. Then it shows after the next answer.
-            self._offer([*([] if self.offered else self.remembered), *lines])
+            self._offer([*([] if self.offered else self.offering), *lines])
             if self.state in QUIET:  # They are on screen, so "that" can mean them.
-                self.just_saved = (*self.just_saved, *lines)
+                self.just_saved.extend(lines)
+
+    @property
+    def remembered(self):
+        return self.retry_undo or self.offering
+
+    @property
+    def memory_text(self):
+        text = "  •  ".join(map(facts.bare, self.remembered)).replace("'", "’")
+        return textwrap.shorten(text, width=100, placeholder="…")
 
     def _offer(self, lines):
         """Shows what was remembered, with Undo."""
-        self.remembered, self.offered = lines, False
-        text = "  •  ".join(map(facts.bare, lines)).replace("'", "’")
-        self.memory_text = textwrap.shorten(text, width=100, placeholder="…")
+        self.offering, self.offered = lines, False
         self.refresh()
 
     def leave_memory(self):
@@ -213,25 +227,45 @@ class Remember:
         with self.saving:
             self.called_off.set()
         self.just_said = ()
-        self.waiting, self.remembered, self.memory_text = [], [], ""
+        self.waiting, self.offering = [], []
         if self.stop_learning:
             self.picker.stop()
 
     def undo(self):
-        turn = self.turn
-        lines, self.remembered = self.remembered, []
-        self.memory_text = ""
-        self.added = [line for line in self.added if line not in lines]
-        for line in lines:
-            self.said_in.pop(facts.bare(line), None)
+        if self.undoing is not None or not self.remembered:
+            return
+        lines = self.undoing = self.remembered
+        if self.retry_undo:
+            self.retry_undo = []
+        else:
+            self.offering = []
+            self.undo_owners = {key: list(self.said_in.get(key, [])) for key in map(facts.bare, lines)}
 
         def job():
             try:
-                self.notes.unlearn(lines)
+                self.notes.unlearn(lines, owned=True)
             except Exception as error:
                 processes.note(f"undo failed: {type(error).__name__}")
-                self.events.put((turn, "fail", "note"))
+                self.events.put((None, "fail", "note"))
+            else:
+                self.events.put((None, "undone", None))
 
         threading.Thread(target=job, daemon=True).start()
         self.set_focus(self.left)
+        self.refresh()
+
+    def finish_undo(self, failed):
+        lines, self.undoing = self.undoing, None
+        if failed:
+            self.retry_undo = lines
+        else:
+            self.added = [entry for entry in self.added if all(entry is not line for line in lines)]
+            for line in lines:
+                statement = facts.bare(line)
+                turns = self.said_in.get(statement, [])
+                old = self.undo_owners[statement]
+                turns[:] = [turn for turn in turns if all(turn is not owner for owner in old)]
+                if not turns:
+                    self.said_in.pop(statement, None)
+            self.undo_owners = {}
         self.refresh()

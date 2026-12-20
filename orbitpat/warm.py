@@ -62,8 +62,10 @@ class WarmModel:
         deadline, last = time.monotonic() + timeout, False
         with self._go_first():
             while True:
+                processes.check_request()
                 if not wanted():
                     raise RuntimeError("nobody waits for it any more")
+                previous = self.process
                 process = self._start(key, command, message)
                 self.answering, begun = True, False
 
@@ -75,12 +77,15 @@ class WarmModel:
 
                 try:
                     if not wanted():  # Stop may have come before _start registered the process.
-                        process.kill()
-                        raise RuntimeError("nobody waits for it any more")
-                    self._send(process, (json.dumps(message) + "\n").encode(), deadline)
-                    self._send(process, data, deadline)
-                    reply = self._answer(process, deadline, part)
+                        raise processes.Cancelled("nobody waits for it any more")
+                    with processes.using(process):
+                        self._send(process, (json.dumps(message) + "\n").encode(), deadline)
+                        self._send(process, data, deadline)
+                        reply = self._answer(process, deadline, part)
                     break
+                except processes.Cancelled:
+                    self._cancel_start(previous, self.unload_after)
+                    raise
                 except Exception:
                     self.stop()
                     # The model was in memory and has ended by itself, perhaps just before the question came.
@@ -132,21 +137,36 @@ class WarmModel:
             if not chosen:
                 return
             _, _, message = chosen
+            processes.check_request()
+            previous = self.process
             process = self._start(*chosen)
             try:
-                self._send(process, (json.dumps(message) + "\n").encode(), time.monotonic() + 10)
-                while self.loading and not self.waiting:
-                    if select.select([process.stdout], [], [], 0.05)[0]:
-                        # Each is a short line, and written at once.
-                        if not (block := os.read(process.stdout.fileno(), 65536)):
-                            raise RuntimeError("the model did not load")
-                        self.loading = not any(self._says_ready(line) for line in block.splitlines())
+                with processes.using(process):
+                    self._send(process, (json.dumps(message) + "\n").encode(), time.monotonic() + 10)
+                    while self.loading and not self.waiting:
+                        if select.select([process.stdout], [], [], 0.05)[0]:
+                            # Each is a short line, and written at once.
+                            if not (block := os.read(process.stdout.fileno(), 65536)):
+                                raise RuntimeError("the model did not load")
+                            self.loading = not any(self._says_ready(line) for line in block.splitlines())
+            except processes.Cancelled:
+                self._cancel_start(previous, unload_after)
+                raise
             except Exception:
                 self.stop()
                 self.loading = False
                 raise
             if not self.used:
                 self._unload_later(unload_after)
+
+    def _cancel_start(self, previous, unload_after):
+        """Stop won the race to dispatch. Only a newly started worker belongs to this job."""
+        if self.process is not previous:
+            self.process.kill()
+            self.stop()
+            self.loading = False
+        elif unload_after:
+            self._unload_later(unload_after)
 
     def _start(self, key, command, message):
         """The process for `key`, running, while this holds the lock."""
