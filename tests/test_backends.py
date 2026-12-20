@@ -248,7 +248,9 @@ print(json.dumps({"answer": "One. Two."}), flush=True)
             ([], "my car is on level three", "That sounds like a safe spot.", "That sounds like a safe spot."),
             (before, "are you sure you saved it", "Yes, I have recorded that you need milk.", None),
             (before, "have you noted it", "Yes, I have noted that you need milk.", None),
-            (before, "my sister is called Freja", "I have noted that your sister is named Freja.", None),
+            (before, "my sister is called Freja", "I have noted that your sister is named Freja.", HOW_TO_SAVE),
+            (before, "the plumber comes on Thursday", "I saved that in today's note.", HOW_TO_SAVE),
+            (before, "did you save that too", "Yes, I saved that in today's note.", None),
             ([], "how do you say I won't forget you in Spanish", '"I won\'t forget you" is "No te olvidaré."', None),
             (
                 [],
