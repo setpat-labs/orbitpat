@@ -259,7 +259,8 @@ print(json.dumps({"answer": "One. Two."}), flush=True)
         ):
             parts = []
 
-            def request(tier, command, message, timeout, on_part, written=written):
+            def request(tier, command, message, timeout, on_part, written=written, saved=bool(history)):
+                self.assertEqual(message["saved"], saved)
                 for word in written.split():
                     on_part(word + " ")
                 return {"answer": written}
@@ -541,7 +542,7 @@ class HermesTest(Fixture):
             self.assertEqual(name, tier)
             request = json.loads(request)
             self.assertRegex(request.pop("today"), r"^\w+day, \d+ \w+ \d{4}$")
-            self.assertEqual(request, {"words": "Hello", "history": turns(5), "small": tier == "fast"})
+            self.assertEqual(request, {"words": "Hello", "history": turns(5), "small": tier == "fast", "saved": False})
             self.assertEqual(processes.children, {hermes.process}, "only one model is loaded at a time")
             if hermes.process not in seen:
                 seen.append(hermes.process)
@@ -566,7 +567,7 @@ class HermesTest(Fixture):
         self.assertEqual(hermes.reply("What's 17 times 23?", [], "fast", parts.append), "That is 391.")
         self.assertEqual(parts, ["That is 391."], "the voice gets it too")
 
-    def converse(self, ended=None, small=False, answer=""):
+    def converse(self, ended=None, small=False, saved=False, answer=""):
         """One question to the real worker. `ended` is the exit code of a model server that has stopped."""
         home, source = self.data / "home", self.data / "source"
         home.mkdir()
@@ -574,7 +575,8 @@ class HermesTest(Fixture):
         (source / "run_agent.py").write_text(f"ANSWER = {answer!r}\n{FAKE_HERMES}", encoding="utf-8")
         (source / "llama_server.py").write_text(FAKE_SERVER.format(ended=ended))
         worker = [sys.executable, str(speech.WORKERS / "conversation.py"), "llama", "model", "4", "0", str(source)]
-        request = {"words": "Look up Mount Everest", "history": [], "today": "Friday, 1 May 2026", "small": small}
+        request = {"words": "Look up Mount Everest", "history": [], "today": "Friday, 1 May 2026"}
+        request |= {"small": small, "saved": saved}
         return sp.run(
             worker, input=json.dumps(request).encode(), capture_output=True, env={"HERMES_HOME": str(home)}, timeout=30
         )
@@ -591,6 +593,14 @@ class HermesTest(Fixture):
                 self.assertNotIn("Hermes", answer["answer"])
                 self.assertIn("emergency number" if small else "Never name a dose", answer["answer"])
                 self.assertEqual(parts, [{"part": "You "}, {"part": "are"}])
+                shutil.rmtree(self.data / "home")
+                shutil.rmtree(self.data / "source")
+
+    def test_the_model_hears_of_a_saved_note_only_when_there_is_one(self):
+        for saved in (False, True):
+            with self.subTest(saved=saved):
+                answer = json.loads(self.converse(saved=saved).stdout.splitlines()[-1])["answer"]
+                self.assertEqual("it really is saved" in answer, saved)
                 shutil.rmtree(self.data / "home")
                 shutil.rmtree(self.data / "source")
 

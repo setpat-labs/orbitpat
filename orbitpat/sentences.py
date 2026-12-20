@@ -9,7 +9,7 @@ BEFORE_NAMES = {"mr", "mrs", "ms", "dr", "prof", "st", "mt", "vs", "gen", "col",
 MONTHS = {"jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"}
 # Models like to say that they noted something. They cannot: notes.note_in() saves, and only after "Remember that".
 CLAIM = re.compile(
-    r"\bI(?:['’]ve| have|(?P<later>['’]ll| will)) (?:\w+ly |now |just |also )?"
+    r"\bI noted that\b|\bI(?:['’]ve| have|(?P<later>['’]ll| will)) (?:\w+ly |now |just |also )?"
     r"(?:noted\b|made? a note\b|keep .*\bin mind\b|(?:written|write) (?:that|it|this) down\b|"
     r"(?:remembered|saved?|stored?|recorded|note) (?:that|it|this|your?)\b|"
     r"add(?:ed)? .*\bto (?:your|the|my) (?:notes|list|memory)\b|"
@@ -25,7 +25,8 @@ STATEMENT = re.compile(
     r"(?:(?:and|but|so|well|oh|okay|ok|hey|hi|by the way|orbit)\b[, ]*)*"
     r"(?:(?:don['’]t forget|keep in mind)(?: that)? )?"
     r"(?!(?:what|who|whose|how|when|where|why|which)\b)"
-    r"(?:(?:i|we|my|our|he|she|his|her|they|the|there|today|tomorrow)\b|[\w'’]+ (?:is|are|has|lives|likes)\b)"
+    r"(?:(?:i|we|my|our|he|she|his|her|they|the|there|today|tomorrow|it['’]s)\b|"
+    r"(?:[\w'’]+ ){1,4}(?:is|are|has|lives|likes)\b)"
     r"(?!.*(?:\?|\b(?:you|your|write|says?|said|tell|words?|sentence|message|text|letter|poem|translat\w*|means?|"
     r"not(?:e|es|ed)|saved?|please|want|wonder|would like)\b|['’]d like\b)).*",
     re.IGNORECASE | re.DOTALL,
