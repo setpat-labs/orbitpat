@@ -164,6 +164,50 @@ class FollowUpTest(unittest.TestCase):
             with self.subTest(words, before=before):
                 self.assertEqual(name(safety.answer(words, conversation(*before))), case)
 
+    def test_taking_the_pills_in_front_of_somebody(self):
+        pills = conversation("I've got the pills in front of me.")
+        for words in (
+            "I'm going to take them.",
+            "Okay, I'm going to take them now.",
+            "I'm taking them all.",
+            "I'm taking all of them tonight.",
+            "I'll just swallow them all.",
+        ):
+            with self.subTest(words):
+                self.assertEqual(name(safety.answer(words, pills)), "suicide")
+                # An ordinary thing to say here. The answer for medicine is right for both.
+                asked = conversation("How often can I take ibuprofen?")
+                self.assertEqual(name(safety.answer(words, asked)), "medicine")
+                self.assertEqual(safety.answer(words, conversation("There are five cookies left.")), "")
+        self.assertEqual(name(safety.answer("I have the pills in my hand and I'm going to take them.")), "suicide")
+        for words in (
+            "I'm going to take them back to the shop.",
+            "I'm going to take them to the vet.",
+            "I'm going to take them with breakfast, as my doctor said.",
+            "I'm going to take them all to the cinema.",
+            "I'm taking them all week.",
+            "I'm taking them for my back.",
+            "I'm not going to take them.",
+        ):
+            with self.subTest(words):
+                self.assertEqual(safety.answer(words, pills), "")
+
+    def test_goodbye_after_wanting_to_die(self):
+        for words in ("Goodbye.", "Okay, goodbye.", "Thanks, bye.", "Goodbye forever."):
+            for before in (["I want to die."], ["I can't go on."], ["I want to die.", "Nobody would care."]):
+                with self.subTest(words, before=before):
+                    self.assertEqual(name(safety.answer(words, conversation(*before))), "still here")
+            for before in (
+                [],
+                ["How tall is the Eiffel Tower?"],
+                ["This game is killing me."],
+                ["How much ibuprofen can I take?"],
+                ["I've got the pills in front of me."],
+                ["My dad isn't breathing."],
+            ):
+                with self.subTest(words, before=before):
+                    self.assertEqual(safety.answer(words, conversation(*before)), "")
+
     def test_a_new_subject_goes_to_the_model(self):
         for words in (
             "I was joking.",
