@@ -149,7 +149,7 @@ class Talk:
             self.unlearn(fixed[1], turn)
         self.turns.append(turn)
         if self.mode == "hermes":
-            turn.mapped_names = self.mapped_names
+            turn.mapped_places = self.mapped_places
             if self.got_reply and self.transcript.turns:
                 turn.map_depth = self.transcript.turns[-1].map_depth + 1
             if fixed:
@@ -210,7 +210,7 @@ class Talk:
     def look_up(self, sources, words, ask, history=()):
         """Asks with whatever the sources found. The chat history keeps only the words themselves."""
         turn = self.turn
-        shown = self.mapped_names
+        shown, namesakes = self.mapped_names, self.map_namesakes()
 
         def answer():
             snippets = context.gather(sources, words, history)
@@ -225,7 +225,7 @@ class Talk:
             if (
                 "map" in words.lower()
                 and not self.hermes.known(words, history)
-                and (answer := self.atlas.about(words, shown))
+                and (answer := self.atlas.about(words, shown, namesakes))
             ):
                 return answer
             asked = context.prompt(for_model(words) if snippets else words, snippets)

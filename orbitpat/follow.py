@@ -6,13 +6,15 @@ it is not clear which place is meant, the words stay as they are and go to the n
 """
 
 import re
+from dataclasses import dataclass
 
 from . import safety
 from .context import about_a_person, own_people
-from .places import fold, question
+from .places import fold, match, question
 
 THANKS = re.compile(r"^(?:(?:thanks|thank you|great|nice|cool)[,.!]* )+", re.IGNORECASE)
 MEANT = r"(?:it|that|this|they)"
+RETRY = (r"(?:(?P<map>show me (?:a|the) map(?: again)?)|find out where it is)(?:,? please)?",)
 # "And Bergen?", "What about Bergen?", "Now show me Bergen." Not "Thanks, Florence."
 NEXT = re.compile(
     r"(?:(?:ok|okay|so|well|please),? )*(?=and|now|then|what|how|show|can|could)(?:(?:and|now|then),? )*"
@@ -33,18 +35,39 @@ APART = re.compile(r"(?:(?:so|and) )*how far (?:apart )?are they(?: apart| (?:aw
 IN = re.compile(r"\bin ((?:[A-Z][\w'-]*)(?:(?:,? (?:(?:of|the|de|da|do|la) )?|-)[A-Z][\w'-]*)*)")
 
 
+@dataclass(frozen=True)
+class _History:
+    """All recent messages for personal names, but only uninterrupted exchanges for references."""
+
+    messages: tuple
+    depth: int
+
+    @property
+    def words(self):
+        return self.messages[-2]["content"]
+
+    @property
+    def answer(self):
+        return self.messages[-1]["content"]
+
+    def earlier(self):
+        return _History(self.messages[:-2], self.depth - 1)
+
+
 def look_up(words, history, right_after, atlas, notes, wiki, *, depth=None):
     """Snippets for the question that the words stand for, if they come `right_after` the end of `history`."""
-    # A stopped or failed turn is missing from history. Even a retry that skips
-    # a clipped question must stay on this side of it. Wikipedia keeps its usual history.
-    recent = history[-2 * depth :] if depth else history
-    full = complete(words, recent, atlas, notes) if right_after else words
+    full = complete(words, history, atlas, notes, depth=depth) if right_after else words
     return atlas.look_up(full, lambda text: wiki(text, history))
 
 
-def complete(words, history, atlas, notes):
+def complete(words, history, atlas, notes, *, depth=None):
     """The whole question: "How far is Lisbon from Madrid" for "How far is it from Madrid?". Or just the words."""
-    if len(history) < 2 or safety.given(history[-1]["content"]):
+    count = len(history) // 2
+    return _complete(words, _History(history, count if depth is None else min(depth, count)), atlas, notes)
+
+
+def _complete(words, history, atlas, notes):
+    if not history.depth or safety.given(history.answer):
         return words
     text = " ".join(THANKS.sub("", words.replace("’", "'")).split()).rstrip(" ?!.")
     full = next(
@@ -56,8 +79,8 @@ def complete(words, history, atlas, notes):
 
 def _before(history, atlas, notes):
     """The kind and the parts of the question before, if it brought a map. And that question."""
-    words = history[-2]["content"]
-    asked = complete(words, history[:-2], atlas, notes)
+    words = history.words
+    asked = _complete(words, history.earlier(), atlas, notes)
     found = atlas.find(asked)
     if not found or not found.places or about_a_person(words, "\n".join(snippet.text for snippet in notes(words))):
         return None, None, ""  # About somebody in the notes there was no map either, see context.gather().
@@ -69,7 +92,7 @@ def _place(history, atlas, notes, before):
     kind, parts, _ = before
     if kind:
         return parts["a"] if kind != "far" and atlas.named(parts["a"])[0] else ""
-    asked, answer = history[-2]["content"], history[-1]["content"]
+    asked, answer = history.words, history.answer
     names = {name for name in IN.findall(answer) if atlas.named(name)[0] and not atlas.named(name)[1]}
     if len(names) != 1:
         return ""
@@ -79,14 +102,12 @@ def _place(history, atlas, notes, before):
 
 
 def _it(text, history, atlas, notes):
-    retry = re.fullmatch(
-        r"(?:(?:can|could) you )?(?:(show me (?:a|the) map(?: again)?)|find out where it is)", text, re.I
-    )
+    retry = match(RETRY, text)
     if retry:
         # A clipped start followed by the whole question is still one request.
-        if len(history) >= 4 and history[-2]["content"].lower().rstrip(" ?.") in ("can you", "could you"):
-            history = history[:-2]
-            if safety.given(history[-1]["content"]):
+        if history.words.lower().rstrip(" ?.") in ("can you", "could you"):
+            history = history.earlier()
+            if not history.depth or safety.given(history.answer):
                 return ""
         text = "Show me a map of it"
     kind, parts = question(text)
@@ -97,14 +118,21 @@ def _it(text, history, atlas, notes):
         return ""
     before = _before(history, atlas, notes)
     earlier, said, asked = before
-    if retry and retry[1] and earlier in ("show", "far"):
-        return asked  # The same map, even if it had two towns.
+    if retry and retry["map"] and earlier:
+        # A "where" question may have put two towns on the same map, too.
+        return f"Show me a map of {said['a']}" if earlier == "where" else asked
     (key,), name = keys, _place(history, atlas, notes, before)
     if not name:
         if earlier == "far" and kind == "show" and not retry:
             return asked  # The same two places again.
         # "How far is Porto from Lisbon? And how far is it from Madrid?" is about Porto.
-        if earlier == "far" and key == "a" and parts["a"].lower() == "it" and not _way(said, "a"):
+        if (
+            earlier == "far"
+            and key == "a"
+            and parts["a"].lower() == "it"
+            and _way(said, "b") in ("from", "to")
+            and not _way(said, "a")
+        ):
             name = said["a"]
     start, end = parts.span(key)
     return f"{parts.string[:start]}{name}{parts.string[end:]}" if name else ""
@@ -114,9 +142,11 @@ def _next(text, history, atlas, notes):
     said = NEXT.fullmatch(text)
     if not said or not said.start("a"):
         return ""
+    own = own_people("\n".join(turn["content"] for turn in history.messages[::2]))
+    if own & set(re.findall(r"\w+", said["a"])):
+        return ""
     places, doubt = atlas.named(said["a"])
-    own = own_people("\n".join(turn["content"] for turn in history[::2]))
-    if not places or doubt or own & set(re.findall(r"\w+", said["a"])):
+    if not places or doubt:
         return ""
     kind, parts, _ = _before(history, atlas, notes)
     if kind not in ("where", "show") or not atlas.named(parts["a"])[0]:
@@ -142,7 +172,7 @@ def _other_end(text, history, atlas, notes):
 
 def _apart(text, history, atlas, notes):
     kind, parts, asked = _before(history, atlas, notes) if APART.fullmatch(text) else (None, None, "")
-    if kind != "show" or atlas.named(parts["a"])[0]:
+    if kind not in ("show", "where") or atlas.named(parts["a"])[0]:
         return asked if kind == "far" else ""
     one, _, two = parts["a"].partition(" and ")
     return f"How far is {one} from {two}"

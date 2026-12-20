@@ -48,6 +48,13 @@ NOTES = ["My brother lives in Lisbon.", "My sister lives in Porto, in the north.
 
 # What was asked before > what is said now = the question that it stands for.
 FOLLOW = """
+Where are Lisbon and Madrid on the map? > Can you show me the map again? = Show me a map of Lisbon and Madrid.
+Where are Lisbon and Madrid on the map? > How far apart are they? = How far is Lisbon from Madrid?
+Where is Lisbon? > Can you please show me the map again? = Show me a map of Lisbon.
+Show me a map of Lisbon. > Please show me the map again. = Show me a map of Lisbon.
+Show me Lisbon on the map. > Can you show me the map again, please? = Show me Lisbon on the map.
+How far apart are Lisbon and Madrid? > Can you show me the map again? = How far apart are Lisbon and Madrid?
+How far is Lisbon from Madrid? > Can you find out where it is? = Show me a map of Lisbon.
 Show me a map of Lisbon and Madrid. > Can you show me the map again? = Show me a map of Lisbon and Madrid.
 How far is Lisbon from Madrid? > Can you show me a map? = How far is Lisbon from Madrid?
 Show me a map of Porto Portugal. > Can you > Can you find out where it is? = Show me a map of Porto.
@@ -101,6 +108,10 @@ Where does my brother live? > Show me that on the map. > And Oslo? = Show me Osl
 """
 # What was asked before > what is said now. Today's way stays: notes, Wikipedia, and then a model.
 ORDINARY = """
+Where are Lisbon and Madrid on the map? > Can you find out where it is?
+How far apart are Lisbon and Madrid? > Can you find out where it is?|How far is it from Porto?
+What is the distance between Lisbon and Madrid? > Can you find out where it is?
+How far is it from Lisbon to Madrid? > Can you find out where it is?
 Show me a map of Lisbon and Madrid. > Can you find out where it is?
 Show me Lisbon on the map. > What is my password? > Can you > Can you find out where it is?
 Show me Lisbon on the map. > And how tall is it?|How many people live there?|What can I eat there?|Is it big?|And you?
@@ -232,6 +243,23 @@ class FollowTest(unittest.TestCase):
             found = follow.look_up(words, history, True, atlas, notes, wiki)
             wiki.assert_called_once_with(words, history)
             self.assertIn(article.text, context.prompt(words, found))
+
+    def test_an_interruption_limits_place_references_but_not_personal_names(self):
+        history = self.chat(["What should I get my daughter Florence for her birthday?", "Show me a map of Paris."])
+        more = mock.Mock(return_value=[])
+        for words in ("And Florence?", "What about Florence?"):
+            self.assertFalse(follow.look_up(words, history, True, self.atlas, notes, more, depth=1))
+            more.assert_called_with(words, history)
+        found = follow.look_up("And Berlin?", history, True, self.atlas, notes, more, depth=1)
+        self.assertEqual(found[0].found.places[0].name, "Berlin")
+        # Reconstructing the last question on a retry must respect the same guard.
+        history += tuple(pair("And Florence?", "A book would be nice."))
+        self.assertFalse(follow.look_up("Show me the map again.", history, True, self.atlas, notes, more, depth=2))
+
+    def test_a_named_follow_up_can_be_the_first_lookup_after_reopening(self):
+        history = pair("Show me Oslo on the map.", "Oslo is in Norway.")
+        self.assertFalse(self.atlas.loaded)
+        self.assertEqual(self.look_up("And Bergen?", history).places[0].name, "Bergen")
 
     def test_somebody_in_a_note_is_not_the_place_before(self):
         def own(words):

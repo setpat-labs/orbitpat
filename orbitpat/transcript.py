@@ -43,7 +43,7 @@ class Turn:
     # Session only, deliberately outside the dataclass fields saved by asdict().
     # Each turn carries the last displays up to that point and how far a follow-up
     # may look back, including this turn. Taking a turn back restores both.
-    mapped_names = ()
+    mapped_places = ()
     map_depth = 1
 
 
@@ -70,6 +70,11 @@ class Transcript:
         texts = summary + [text for turn in turns for text in (turn.words, turn.speaker, turn.answer, turn.found)]
         if not all(isinstance(text, str) for text in texts):
             raise TypeError("not text")
+        # A source credit lets us reconstruct a chain of lookups, never a display.
+        # An unanswered fragment has no such credit, so it cannot bridge a gap.
+        for previous, turn in zip(turns, turns[1:], strict=False):
+            if turn.found.startswith("map ("):
+                turn.map_depth = previous.map_depth + 1
         self.summary, self.turns = summary, turns
         self.restored = bool(turns)
         self.skipped = max(0, len(turns) - WINDOW)

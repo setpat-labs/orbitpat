@@ -268,7 +268,7 @@ class MapWindowTest(unittest.TestCase):
         self.assertNotIn("Paris", app.transcript.path.read_text())
         self.assertIn("Perris, Westport", self.ask("What maps did you show me?", shown=False))
         saved = app.transcript.path.read_text()
-        for text in ("Paris", "mapped_names", "map_depth"):
+        for text in ("Paris", "mapped_places", "map_depth"):
             self.assertNotIn(text, saved)
 
         # Stop while the corrected map is already visible but the answer is still pending.
@@ -292,6 +292,7 @@ class MapWindowTest(unittest.TestCase):
         retry = "Can you find out where it is?"
         for stop in (True, False):
             app.reset_chat()
+            self.ask("What should I get my daughter Barcelona for her birthday?", shown=False)
             self.ask("Show me a map of Westport.")
             gate = threading.Event()
             self.addCleanup(gate.set)
@@ -309,9 +310,48 @@ class MapWindowTest(unittest.TestCase):
             self.assertEqual(self.ask(retry, shown=False), "It is there.")
             self.assertIsNone(app.picture)
             self.assertEqual(self.ask(retry, shown=False), "It is there.")
+            self.ask("Show me a map of Westport.")
+            self.assertEqual(self.ask("And Barcelona?", shown=False), "It is there.")
+            self.assertEqual(app.mapped_names, ("Westport",))
             self.ask("Show me a map of Barcelona.")
             self.ask("Can you", shown=False)
             self.assertIn("Barcelona", self.ask(retry))
+
+    def test_a_restart_restores_lookup_context_but_no_display_evidence(self):
+        self.ask("Show me Westport on the map.")
+        self.ask("How far is it from Barcelona?")
+        self.close(self.app)
+        self.open()
+        self.assertFalse(self.app.mapped_names)
+        self.assertIn("Westport is about", self.ask("And from Oversea?"))
+        self.assertEqual(self.app.mapped_names, ("Westport", "Oversea"))
+        reply = self.ask("What maps did you show me?", shown=False)
+        self.assertNotIn("Barcelona", reply)
+        self.assertIn("Oversea", reply)
+        self.close(self.app)
+        self.open()
+        self.assertIn("can't confirm", self.ask("What maps did you show me?", shown=False))
+
+    def test_reopening_does_not_turn_an_unresolved_clip_into_a_map_reference(self):
+        self.ask("Show me a map of Westport.")
+        with mock.patch.object(self.app, "hermes_reply", side_effect=OSError):
+            self.app.heard("Where is my wallet?")
+            self.app.ask()
+            self.wait_for(lambda: self.app.state == "error", "the failed answer")
+        self.ask("Can you", shown=False)
+        self.close(self.app)
+        self.open()
+        self.assertEqual(self.ask("Can you find out where it is?", shown=False), "It is there.")
+        self.assertFalse(self.app.mapped_names)
+
+    def test_history_distinguishes_namesakes_on_separate_maps(self):
+        self.ask("Show me a map of Twinport Eastland.")
+        self.ask("Show me a map of Twinport Westland.")
+        self.ask("Show me a map of Twinport, Westland.")
+        answer = self.ask("Did you show me a map of Twinport, Eastland?", shown=False)
+        for country in ("Westland", "Eastland"):
+            self.assertEqual(answer.count(f"Twinport, {country}"), 1)
+        self.assertFalse(self.asked)
 
     def test_unrelated_maps_reach_the_model_in_both_modes(self):
         app = self.app

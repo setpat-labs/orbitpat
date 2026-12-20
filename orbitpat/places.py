@@ -49,15 +49,18 @@ COUNT = (
 )
 CAPABILITY = (
     r"(?:do you )?(?:show|display|draw|open|have|support)(?: me)? "
-    r"(?:(?:a|an|the|your|any) )?(?:offline )?maps?(?: again)?",
+    r"(?:(?:a|an|the|your|any) )?(?:offline )?maps?(?: again)?(?:,? please)?",
     r"can i see (?:a |the |your )?map",
 )
+# Commas separate names and qualifiers. Only abbreviations may contain a
+# full stop, so a second sentence stays a question for the model.
+NAMES = r"(?: of (?P<names>(?:\b(?:St|Ste|Mt|Ft)\.|[\w', -])+))?"
 HISTORY = (
     r"(?:what|which) maps? (?:did|have) you (?:just )?(?:show|shown)(?: me)?(?: earlier)?",
     r"what did you (?:just )?show me on (?:the|your) map",
-    r"(?:did|have|didn't) you (?:just )?(?:show|shown)(?: me)? (?:a |any |the )?maps?(?: of (?P<names>[\w' -]+))?",
+    rf"(?:did|have|didn't) you (?:just )?(?:show|shown)(?: me)? (?:a |any |the )?maps?{NAMES}",
     r"(?:(?:that's (?:strange|odd) because|but|earlier) )?you "
-    r"(?:just |already )?showed me (?:a |the )?maps?(?: of (?P<names>[\w' -]+))?",
+    rf"(?:just |already )?showed me (?:a |the )?maps?{NAMES}",
     r"he just showed me a map",  # A clipped challenge. Do not take other people's maps for ours.
 )
 UNIT = r"(?P<unit>miles|kilomet(?:re|er)s|km)"
@@ -159,20 +162,26 @@ def looks_like_name(words):
     return bool(words) and all(word[0].isupper() or word[0].isdigit() or word[0] == "'" for word in words)
 
 
+def map_subject(name):
+    """Some other kinds of maps routinely have capitalized titles too."""
+    other = r"(?:the )?(?:solar system|milky way|universe|galaxy|middle[- ]earth|human (?:body|brain)|nervous system)"
+    return looks_like_name(name) and not re.fullmatch(other, name, re.I)
+
+
 def map_topic(words):
     """A question about the map itself, or an explicit request for a map of a place. No file access."""
     if "map" not in words.lower():
         return ""
     if history := match(HISTORY, words):
         names = history.groupdict().get("names")
-        return "history" if not names or looks_like_name(names) else ""
+        return "history" if not names or map_subject(names) else ""
     if match(COUNT, words):
         return "count"
     if match(CAPABILITY, words):
         return "capability"
     kind, parts = question(words)
     if kind == "show" or kind == "where" and re.search(MAP, words, re.I):
-        return "show" if looks_like_name(parts["a"]) else ""
+        return "show" if map_subject(parts["a"]) else ""
     return ""
 
 
@@ -233,7 +242,8 @@ class Atlas:
         kind = re.match(r"(?:the )?(city|town|country|capital) (?:of )?(?=[A-Z])", words)
         words = words[kind.end() :] if kind else words
         bare = re.sub(r"^the ", "", words, flags=re.IGNORECASE)
-        if not looks_like_name(words):
+        # A follow-up to a restored exchange can ask for a name before find() runs.
+        if not looks_like_name(words) or not self.load():
             return [], ""
         place = None if kind and kind[1] != "country" else self.countries.get(fold(bare)) or self.areas.get(fold(bare))
         if place and countries:
@@ -275,12 +285,17 @@ class Atlas:
 
     # Questions
 
-    def about(self, words, shown=()):
+    def about(self, words, shown=(), namesakes=()):
         """Answer about the installed map or previous displays without asking a language model."""
         topic = map_topic(words)
         if topic == "history":
             if shown:
-                return "Maps in this conversation showed " + ", ".join(shown) + "."
+                if namesakes and len(namesakes) == len(shown):
+                    return "Maps in this conversation showed " + " and ".join(namesakes) + "."
+                answer = "Maps in this conversation showed " + ", ".join(dict.fromkeys(shown)) + "."
+                if namesakes:
+                    answer += " These include " + " and ".join(namesakes) + "."
+                return answer
             return "I can't confirm which maps appeared in this conversation."
         if not topic:
             return ""
@@ -317,7 +332,7 @@ class Atlas:
         if on_map and not places and " and " in name:
             return self._both(name)
         if not places or doubt == "!" or doubt and not on_map:
-            return self._missing(name, places) if on_map and looks_like_name(name) else None
+            return self._missing(name, places) if on_map and map_subject(name) else None
         facts, shown = self._facts(places), tuple(places[:2])
         # Asked to show something, a model says that it can't, next to the map. And it would name a country for a
         # place in a disputed area.

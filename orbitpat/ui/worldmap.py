@@ -171,10 +171,21 @@ class WorldMap:
     chart = chart_of = picture = None
 
     @property
-    def mapped_names(self):
+    def mapped_places(self):
         """Only completed turns count. A correction or a stop can still take a map back."""
         turns = self.transcript.turns
-        return turns[-1].mapped_names if self.mode == "hermes" and turns else ()
+        return turns[-1].mapped_places if self.mode == "hermes" and turns else ()
+
+    @property
+    def mapped_names(self):
+        return tuple(place.name for place in self.mapped_places)
+
+    def map_namesakes(self):
+        """Use the same labels as the dots, including for towns drawn on separate maps."""
+        groups = {}
+        for place in self.mapped_places:
+            groups.setdefault(place.name, []).append(place)
+        return tuple(label for group in groups.values() if len(group) > 1 for label in titles(group, True))
 
     def find_map(self, found):
         """The window goes on meanwhile, and so does the answer."""
@@ -205,8 +216,8 @@ class WorldMap:
             try:
                 self.picture = Picture(self.cv, chart)
                 if self.mode == "hermes":
-                    names = tuple(place.name for place in chart.places)
-                    self.chart_of.mapped_names = tuple(dict.fromkeys(names + self.chart_of.mapped_names))[:6]
+                    places = (*chart.places, *self.chart_of.mapped_places)
+                    self.chart_of.mapped_places = tuple(dict.fromkeys(places))[:6]
             except Exception as error:  # The window must go on: this runs in the same timer as everything else.
                 processes.note(f"map not drawn: {type(error).__name__}: {error}")
                 self.chart = None

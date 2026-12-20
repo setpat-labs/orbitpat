@@ -228,6 +228,9 @@ class PlacesTest(unittest.TestCase):
             for words in (
                 "Show me a map of my network topology.",
                 "Show me a map of the human brain.",
+                "Show me a map of the Milky Way.",
+                "Show me a map of the Solar System.",
+                "Show me a map of Middle Earth.",
                 "Where is Paris?",
             ):
                 self.assertFalse(atlas.about(words), words)
@@ -237,9 +240,19 @@ class PlacesTest(unittest.TestCase):
             "He showed me a map of the solar system. Can you explain the planets?",
             "She showed me a map of her family tree.",
             "Did you show me a map of my story in the book?",
+            "Did you show me a map of the Human Brain?",
+            "You showed me a map of St. Louis. What is the population there?",
+            "You showed me a map of Paris, France. What about hotels?",
         ):
             self.assertFalse(self.atlas.about(words, ("Lisbon",)), words)
-        for words in ("He just showed me a map.", "Did you show me a map of Lisbon?", "Which maps did you show me?"):
+        for words in (
+            "He just showed me a map.",
+            "Did you show me a map of Lisbon?",
+            "Did you show me a map of Paris, France?",
+            "Did you show me a map of St. Louis?",
+            "Did you show me a map of Lisbon, Madrid and Vigo?",
+            "Which maps did you show me?",
+        ):
             self.assertIn("Lisbon", self.atlas.about(words, ("Lisbon",)), words)
 
     def test_questions_about_places(self):
