@@ -3,6 +3,7 @@
 import dataclasses
 import gc
 import os
+import queue
 import signal
 import subprocess as sp
 import tempfile
@@ -1757,6 +1758,8 @@ class WindowTest(unittest.TestCase):
     def test_the_model_and_the_voice_load_before_the_first_question(self):
         loads, spoken = self.loads()
         self.ask("My dog is called Biscuit.")
+        self.wait_for(lambda: loads, "the model of this question")
+        loads.clear()
         self.reopen()
         self.app.speech = True
         self.wait_for(lambda: spoken, "the voice, after the model")
@@ -1830,17 +1833,22 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(len(self.sounds()), 1, "one player, so they never overlap")
         self.assertEqual(app.turns[-1].answer, "Gates and water.")
 
-    def test_a_quick_answer_needs_no_explanation(self):
+    def test_only_a_wait_for_a_model_is_explained(self):
         app, said = self.app, []
-        self.converse("What is Mars?")
-        voice = app.speech_engine.voice
-        app.speech_engine.voice = lambda text, name: (text and said.append(text)) or voice(text, name)
+        app.speech_engine.voice = lambda text, name: said.append(text) or b""
+        app.sentences = queue.Queue()
+        self.addCleanup(app.silence)
         app.hermes.loading = True
-        with mock.patch.object(ui.talk, "EXPLAIN_MS", 50):
-            self.press()
-            self.wait_for(lambda: app.turns and app.state == "recording", "the next turn")
-            self.run_for(0.1)
-        self.assertEqual(said, ["Synthetic turn 1"])
+        app.explain_wait(app.turn - 1)  # That question is over.
+        app.response = "Mars is"
+        app.explain_wait(app.turn)
+        app.response, app.hermes.loading = "", False
+        app.explain_wait(app.turn)
+        self.run_for(0.05)
+        self.assertEqual(said, [])
+        app.hermes.loading = True
+        app.explain_wait(app.turn)
+        self.wait_for(lambda: said, "the explanation")
 
     def test_an_answer_that_is_broken_off_loads_the_model_again(self):
         app, gate = self.app, threading.Event()
