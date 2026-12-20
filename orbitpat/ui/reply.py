@@ -22,7 +22,7 @@ class Reply:
     def start_voice(self):
         """Waits for sentences, unless only text is wanted."""
         self.said, self.clips, self.player, self.wav = [], [], None, b""
-        self.sentences = None
+        self.sentences, self.explained = None, 0.0  # When the explanation of the wait ends, if there is one.
         if not self.speech:
             return
         sentences = self.sentences = queue.Queue()
@@ -66,14 +66,22 @@ class Reply:
             self.was_muted = self.muted()
             if not self.was_muted:
                 self.start_player()
-                self.levels, self.voice_start = [], now
-                self.show("playing", self.speaker_name(), self.response)
+                self.levels, self.voice_start = [], max(now, self.explained)
+                if self.voice_start > now:  # The explanation is still heard, so this is not spoken yet.
+                    wait = int((self.voice_start - now) * 1000)
+                    self.timers["speak"] = self.root.after(wait, self.show_speaking, self.turn)
+                else:
+                    self.show_speaking(self.turn)
         if self.was_muted:
             return  # The answer is still written to its end, shown and remembered.
         # The animation is silent for as long as this clip came too late.
         self.levels += [0] * (int((now - self.voice_start) * audio.FRAMES) - len(self.levels))
         self.levels += audio.envelope(wav)
         self.player.add(wav)
+
+    def show_speaking(self, turn):
+        if turn == self.turn and self.player and self.state in ("thinking", "talking"):
+            self.show("playing", self.speaker_name(), self.response)
 
     def start_player(self):
         if self.player is None:  # It may have explained the wait already.
@@ -84,7 +92,7 @@ class Reply:
         """Says why it takes so long, while a model is loaded for this question. It is no part of the answer."""
         if turn != self.turn or self.draft or self.response or not (self.sentences and self.loading()):
             return
-        name, voice, words = self.voice_name, self.speech_engine.voice, self.patience()
+        name, voice, words = self.voice_name, self.speech_engine.voice, self.patience().split("\n")[0]
 
         def explain():
             try:
@@ -95,9 +103,11 @@ class Reply:
         self.work("explained", explain)
 
     def play_explanation(self, wav):
-        if wav and self.sentences and not self.clips and not self.muted():
+        """Only while the model still loads: an answer that has begun, or is about to, must not wait for this."""
+        if wav and self.sentences and self.loading() and not (self.draft or self.response or self.muted()):
             self.start_player()
             self.player.add(wav)
+            self.explained = time.monotonic() + len(audio.envelope(wav)) / audio.FRAMES
 
     def spoken_part(self):
         """How much of the answer has been said by now, from 0 to 1."""

@@ -75,6 +75,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.sentences = self.player = None  # for the voice, while it speaks
         self.said, self.clips = [], []  # The answer as sentences, and those that are sound already.
         self.turn = 0
+        self.chats = 0  # Counts them, so that nothing of an earlier one is loaded again.
         self.mic = self.mic_open = None  # The recorder, and the same once it has delivered something.
         self.mic_level = 0.0
         self.started = 0.0
@@ -241,7 +242,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.release()
         self.hush()
         self.summariser.stop()
-        self.hermes.stop()
+        self.hermes.forget()
         self.notes.stop()
         self.leave_memory()
         processes.kill_all()

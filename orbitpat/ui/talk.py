@@ -15,6 +15,8 @@ from ..transcript import Turn
 from ..wiki.rules import for_model
 from .common import MIC_SECONDS, credits
 
+# Auto's choice for this is what it loads ahead: Everyday on a graphics chip, and Quick without one.
+ORDINARY = "What is the capital of China?"
 # After so long without a word, Orbit says aloud that it is loading a model. A quick answer needs no excuse.
 EXPLAIN_MS = 1200
 
@@ -192,32 +194,35 @@ class Talk:
 
         def answer():
             snippets = context.gather(sources, words)
+            if turn != self.turn:
+                raise RuntimeError("nobody waits for it any more")
             self.events.put((turn, "found", credits(snippets)))
             question = context.prompt(for_model(words) if snippets else words, snippets)
             return ask(question, lambda text: self.events.put((turn, "part", text)))
 
         self.work("answer", answer)
 
-    def get_ready(self, tier=None):
+    def get_ready(self, needed=None):
         """Loads the model that the next question most likely needs, and the voice, while nobody waits for them.
 
-        `tier` is the one it does need, when the question is known already. Returns at once. A question that comes
-        meanwhile goes first, see WarmModel.get_ready().
+        `needed` is the one it does need, when the question is known already. Returns at once. A question that
+        comes meanwhile goes first, see WarmModel.get_ready().
         """
         if self.mode != "hermes":
             return
-        auto, history = self.policy == "auto", self.transcript.messages("")
+        tier, keep = needed or self.pick(ORDINARY)[0], self.policy == "auto" and not needed
+        chat, turn, history = self.chats, self.turn, self.transcript.messages("")
         voice, name = self.speech_engine.voice if self.speech else None, self.voice_name
+
+        def wanted():
+            return chat == self.chats and (turn == self.turn or not needed)
 
         def load():
             try:
                 # Auto goes on with the model that is loaded: the next question may well be for it.
-                likely = "balanced" if auto else self.policy
-                self.hermes.load(history, tier or likely, keep=auto and not tier, sure=bool(tier))
+                self.hermes.load(history, tier, keep, sure=bool(needed), wanted=wanted)
                 if voice:
                     voice("", name)
-                if auto:
-                    self.hermes.read_ahead()
             except Exception as error:  # The question itself will report what is wrong.
                 processes.note(f"not loaded ahead: {type(error).__name__}: {error}")
 

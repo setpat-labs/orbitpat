@@ -1,9 +1,6 @@
 """The Hermes session: one sandboxed process that keeps Hermes running and the current model loaded."""
 
 import json
-import shutil
-import subprocess as sp
-import threading
 
 from . import config, processes, sandbox
 from .router import TIERS
@@ -13,15 +10,15 @@ from .warm import WarmModel
 UNLOAD_AFTER = 300  # Seconds until a model that was loaded ahead leaves memory again, if nobody asks anything.
 # Memory that stays free for everything else when a model is loaded before anybody has asked, in GB.
 SPARE_GB = 3
+# What Hermes and a model take in addition to the model's file. Measured on the processor: 1.5 GB with Everyday, 0.9 GB
+# with Deep.
+BESIDES_GB = 1.6
 
 
 class Hermes(WarmModel):
     def __init__(self, config):
         super().__init__()
         self.config = config
-        self.reader = None  # The program that reads the Deep model ahead.
-        self.reading = threading.Lock()
-        self.read = False
 
     def models(self):
         """The model file of every size that is installed."""
@@ -62,52 +59,36 @@ class Hermes(WarmModel):
         return {"words": words, "history": history, "tier": tier}
 
     def _process(self, tier):
-        if tier == "deep" and self.reader:
-            self.reader.kill()  # Now the model server reads it, and nothing should be in its way.
         models = self.models()
         if tier not in models:
             raise FileNotFoundError(self.config.model_path(TIERS[tier]))
         return models, lambda: self.command(models)
 
-    def load(self, history, tier, keep=False, sure=False):
+    def load(self, history, tier, keep=False, sure=False, wanted=lambda: True):
         """Loads a model before the question is there, and has it read what every question starts with.
 
-        With `keep`, any model that is loaded will do. Unless it is `sure` that the question needs it, this does
-        nothing when that would leave too little memory for everything else on this computer.
+        With `keep`, any model that is loaded will do. Does nothing when wanted() says no by the time it is its turn.
+        Unless it is `sure` that a question needs the model, the same when that would leave too little memory for
+        everything else on this computer.
         """
-        models, command = self._process(tier)
-        if sure:
-            self.asking.set()  # What is loading now may be the wrong model.
-        with self.lock:  # An answer that was just broken off ends first.
+
+        def choose():
+            if not wanted():
+                return None
             loaded = self.model if self.process and self.process.poll() is None else None
-        if keep and loaded:
-            tier = loaded
-        if tier != loaded and not sure:
-            free, size = config.memory_gb(kind="MemAvailable"), self.config.model_path(TIERS[tier]).stat().st_size / 1e9
-            if free is not None and free < size * 1.2 + SPARE_GB:
-                processes.note(f"{tier} not loaded ahead: {free:.1f} GB free")
-                return
-        # Only the words differ from a real question, and they come last.
-        message = self._message("Hello", history, tier) | {"only_load": True}
-        self.get_ready(models, command, message, UNLOAD_AFTER)
+            chosen = loaded if keep and loaded else tier
+            models, command = self._process(chosen)
+            if chosen != loaded and not sure and not self._fits(chosen):
+                return None
+            # Only the words differ from a real question, and they come last.
+            return models, command, self._message("Hello", history, chosen) | {"only_load": True}
 
-    def read_ahead(self):
-        """Reads the Deep model's file once, at the lowest priority, so that it loads without waiting for the disk.
+        self.get_ready(choose, UNLOAD_AFTER, sure)
 
-        The system keeps it only in memory that nobody uses, and gives that to the first program that wants it.
-        """
-        file, free = self.config.model_path("deep"), config.memory_gb(kind="MemAvailable")
-        if not file.is_file() or free is None or free < file.stat().st_size / 1e9 + SPARE_GB:
-            return
-        if self.read or self.model == "deep" or not self.reading.acquire(blocking=False):
-            return
-        try:
-            idle = ["ionice", "-c", "3"] if shutil.which("ionice") else []
-            self.reader = processes.start([*idle, "nice", "-n", "19", "cat", str(file)], stdout=sp.DEVNULL)
-            if processes.closing.is_set():
-                self.reader.kill()
-            self.read = self.reader.wait() == 0
-        finally:
-            processes.children.discard(self.reader)
-            self.reader = None
-            self.reading.release()
+    def _fits(self, tier):
+        free = config.memory_gb(kind="MemAvailable")
+        needed = self.config.model_path(TIERS[tier]).stat().st_size / 1e9 + BESIDES_GB
+        if free is None or free >= needed + SPARE_GB:
+            return True
+        processes.note(f"{tier} not loaded ahead: {free:.1f} GB free")
+        return False

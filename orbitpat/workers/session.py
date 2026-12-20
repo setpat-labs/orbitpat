@@ -21,6 +21,9 @@ COMPACT = ("--cache-type-k", "q8_0", "--cache-type-v", "q8_0")
 FACTUAL = ("--temp", "0.2", "--top-p", "0.8", "--top-k", "20", "--min-p", "0")
 
 
+GONE = 75  # The exit code when the model server has ended by itself. warm.py then tries once more.
+
+
 class Ended(Exception):
     """This model is not wanted any more."""
 
@@ -32,7 +35,8 @@ class Model:
         self.session, self.tier = session, tier
         self.server = None
         self.prompt = None  # What Hermes would send, once it has said so.
-        self.ready, self.asked, self.ended = threading.Event(), threading.Event(), threading.Event()
+        self.ready, self.rehearsed = threading.Event(), threading.Event()
+        self.asked, self.ended = threading.Event(), threading.Event()
         self.lock = threading.Lock()
         self.thread = threading.Thread(target=self.load, daemon=True)
         self.thread.start()
@@ -50,10 +54,16 @@ class Model:
             return
         self.session.say({"ready": self.tier})
         self.ready.set()
-        while not (self.ended.is_set() or self.asked.wait(0.05)):
-            if self.prompt:
-                self.read_ahead()
-                return
+        while not (self.ended.is_set() or self.asked.is_set()):
+            if self.rehearsed.wait(0.05):
+                if self.prompt:
+                    self.read_ahead()
+                break
+        while not self.ended.wait(0.5):
+            with self.lock:
+                if self.server.poll() is not None and not self.ended.is_set():
+                    # For example when the system needed the memory. Hermes would go on trying for minutes.
+                    self.session.give_up("the model server stopped", GONE)
 
     def started(self, server):
         with self.lock:
@@ -103,12 +113,17 @@ class Session:
 
     def pass_back(self):
         for line in self.hermes.stdout:
-            message = json.loads(line)
-            if "prompt" in message:
-                self.rehearsing.pop(0).prompt = message["prompt"]
-                continue
+            try:
+                message = json.loads(line)
+                if "prompt" in message:
+                    model = self.rehearsing.pop(0)
+                    model.prompt = message["prompt"]
+                    model.rehearsed.set()
+                    continue
+            except (ValueError, TypeError):
+                continue  # Something that Hermes prints by itself.
             if "answer" in message and self.model.server.poll() is not None:
-                self.give_up("the model server stopped")  # Hermes explains that in words, like an answer.
+                self.give_up("the model server stopped", GONE)  # Hermes explains that in words, like an answer.
             self.say(message)
         if not self.stopping:
             self.give_up("Hermes stopped")
@@ -134,13 +149,13 @@ class Session:
         self.hermes.kill()
         self.hermes.wait()
 
-    def give_up(self, reason):
+    def give_up(self, reason, code=1):
         """The window sees that everything has ended, and starts anew with the next question."""
         print(reason, file=sys.stderr, flush=True)
         for process in (self.hermes, self.model and self.model.server):
             if process:
                 process.kill()
-        os._exit(1)
+        os._exit(code)
 
 
 def main():

@@ -54,7 +54,8 @@ class Settings:
         if self.reading:
             self.stop_reading()
         self.turns = list(self.transcript.turns) if self.mode == "hermes" else []
-        self.hermes.stop()
+        self.chats += 1
+        self.hermes.forget()
         self.leave_memory()
         self.clear()
         self.get_ready()

@@ -19,6 +19,7 @@ from orbitpat.notes import facts
 from orbitpat.skins import SKINS
 
 from .fakes import clip, fake_mic, fake_paplay, open_window
+from .test_session import stand_in
 
 TURNS = (
     ("fast", "What is the capital of China?"),
@@ -41,6 +42,9 @@ class WindowTest(unittest.TestCase):
         self.broken = []  # Tk only prints what goes wrong in its callbacks.
         self.addCleanup(lambda: self.assertEqual(self.broken, []))
         self.addCleanup(self.forget_window)
+        memory = mock.patch.object(config, "memory_gb", return_value=99)  # Whatever this computer has free.
+        memory.start()
+        self.addCleanup(memory.stop)
         self.open(Config(data_dir=self.data, vault=self.data / "vault"))
 
     def forget_window(self):
@@ -447,11 +451,15 @@ class WindowTest(unittest.TestCase):
 
     def test_late_results_are_dropped(self):
         app = self.app
+        gate, reply = threading.Event(), app.hermes_reply
+        self.addCleanup(gate.set)
+        app.hermes_reply = lambda *question: reply(*question) and gate.wait(20) and "Beijing."
         self.review("What is the capital of China?")
         app.ask()
+        self.wait_for(lambda: self.asked, "the model call")
         app.state = "idle"
         app.clear()
-        self.wait_for(lambda: self.asked, "the model call")
+        gate.set()
         app.events.put((app.turn, "fail", "marker"))
         self.wait_for(lambda: app.state == "error", "the marker")
         self.assertFalse(app.history or app.response)
@@ -1740,14 +1748,15 @@ class WindowTest(unittest.TestCase):
         gate.set()
         self.wait_for(lambda: app.state == "done", "the answer")
 
+    def after_the_start(self):
+        """Waits until the window has begun to load what it loads by itself."""
+        app = self.app
+        self.wait_for(lambda: app.timers["ready"] not in app.root.tk.call("after", "info"), "the load at the start")
+
     def loads(self):
         """What is loaded before anybody asks, from here on: a list that grows."""
         loads, spoken = [], []
-
-        def load(hermes, history, tier, keep=False, sure=False):
-            loads.append((history, tier, "surely" if sure else keep))
-
-        patch = mock.patch.object(agent.Hermes, "load", load)
+        patch = mock.patch.object(agent.Hermes, "load", lambda hermes, *what, sure, wanted: loads.append((*what, sure)))
         patch.start()
         self.addCleanup(patch.stop)
         voice = mock.patch.object(speech.Speech, "voice", lambda engine, text, name: spoken.append((text, name)))
@@ -1759,18 +1768,18 @@ class WindowTest(unittest.TestCase):
         loads, spoken = self.loads()
         self.ask("My dog is called Biscuit.")
         self.wait_for(lambda: loads, "the model of this question")
-        loads.clear()
+        self.app.close = lambda close=self.app.close: (close(), loads.clear())
         self.reopen()
         self.app.speech = True
         self.wait_for(lambda: spoken, "the voice, after the model")
-        self.assertEqual(loads, [(self.app.transcript.messages(""), "balanced", True)], "with what was said before")
+        self.assertEqual(loads, [(self.app.transcript.messages(""), "fast", True, False)], "with what was said before")
         self.assertIn("Biscuit", str(loads))
         self.assertEqual(spoken, [("", "joe")])
 
         loads.clear()
         self.clear_chat()
         self.wait_for(lambda: loads, "the model after Clear chat")
-        self.assertEqual(loads, [([], "balanced", True)], "nothing of the old chat")
+        self.assertEqual(loads, [([], "fast", True, False)], "nothing of the old chat")
         loads.clear()
         self.app.set_mode("quick")
         self.run_for(0.05)
@@ -1780,7 +1789,101 @@ class WindowTest(unittest.TestCase):
         loads.clear()
         self.app.get_ready()
         self.wait_for(lambda: loads, "the chosen model")
-        self.assertEqual(loads, [([], "deep", False)])
+        self.assertEqual(loads, [([], "deep", False, False)])
+
+    @mock.patch.object(config, "vulkan_ready", return_value=True)
+    def test_on_the_graphics_chip_it_is_the_everyday_model(self, _):
+        for name in ("models/everyday.gguf", "llama-vulkan/llama-server"):
+            (self.data / name).parent.mkdir()
+            (self.data / name).touch()
+        loads, _ = self.loads()
+        self.reopen()
+        self.wait_for(lambda: loads, "the model")
+        self.assertEqual(loads, [([], "balanced", True, False)])
+
+    def test_the_model_loads_when_the_microphone_opens(self):
+        app = self.app
+        self.converse()
+        self.after_the_start()
+        loads, _ = self.loads()
+        self.press()
+        self.wait_for(lambda: loads, "the model, in a conversation")
+        self.press("Escape")
+        self.assertEqual(loads, [([], "fast", True, False)])
+        loads.clear()
+        app.push_to_talk, app.speech_engine.get_ready = True, lambda: None
+        app.record()
+        self.wait_for(lambda: loads, "the model, with push to talk")
+        app.release()
+        self.assertEqual(loads, [([], "fast", True, False)])
+
+    def real_hermes(self, seconds):
+        """The real Hermes class and session.py, with a model that needs `seconds` to load. Returns its log."""
+        (self.data / "models").mkdir()
+        for name in ("quick", "everyday", "deep"):
+            (self.data / f"models/{name}.gguf").touch()
+        run = stand_in(self.data, seconds)
+        command = mock.patch.object(agent.Hermes, "command", lambda hermes, models: run(models))
+        command.start()
+        self.addCleanup(command.stop)
+        return self.data / "log"
+
+    def test_after_clear_chat_no_word_of_the_old_chat_reaches_a_model(self):
+        """The microphone opens while the first model still loads, so another load waits."""
+        self.ask("My dog is called Biscuit.")
+        log = self.real_hermes(60)
+        self.reopen()
+        self.converse()
+        self.wait_for(lambda: "starts" in log.read_text(), "the model")
+        self.press()
+        self.wait_for(lambda: self.app.state == "recording", "the microphone")
+        self.press("Escape")
+        (self.data / "log.seconds").write_text("0")
+        log.write_text("")
+        self.clear_chat()
+        self.wait_for(lambda: "reads" in log.read_text(), "the model of the new chat")
+        self.run_for(0.5)
+        self.assertNotIn("Biscuit", log.read_text())
+        self.assertEqual(log.read_text().count("starts"), 1)
+
+    def test_a_load_that_comes_after_clear_chat_brings_nothing_back(self):
+        """Its thread was so slow that Clear chat was there first."""
+        self.ask("My dog is called Biscuit.")
+        log, load, late = self.real_hermes(0), agent.Hermes.load, []
+
+        def slow(hermes, *what, **how):
+            go = threading.Event()
+            late.append((what, go))
+            go.wait(20)
+            load(hermes, *what, **how)
+
+        patch = mock.patch.object(agent.Hermes, "load", slow)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.reopen()
+        self.wait_for(lambda: late, "the load at the start")
+        self.assertIn("Biscuit", str(late[0][0]))
+        self.clear_chat()
+        self.wait_for(lambda: len(late) == 2, "the load after Clear chat")
+        late[0][1].set()
+        self.run_for(0.5)
+        self.assertEqual(log.read_text(), "")
+        late[1][1].set()
+        self.wait_for(lambda: "reads" in log.read_text(), "the model of the new chat")
+        self.assertNotIn("Biscuit", log.read_text())
+
+    def test_a_question_that_was_stopped_never_reaches_a_model(self):
+        app, gate, searched = self.app, threading.Event(), []
+        self.addCleanup(gate.set)
+        self.converse("What is Mars?")
+        app.sources[:] = [lambda words: gate.wait(20) and searched.append(words) or []]
+        self.press()
+        self.wait_for(lambda: app.state == "thinking", "the question")
+        self.press("Escape")
+        gate.set()
+        self.wait_for(lambda: searched, "the notes")
+        self.run_for(0.2)
+        self.assertEqual(self.asked, [])
 
     def test_the_first_start_loads_no_model_while_it_tests_the_sound(self):
         loads, _ = self.loads()
@@ -1799,39 +1902,105 @@ class WindowTest(unittest.TestCase):
         self.wait_for(lambda: loads, "the model, when the recogniser has done its work")
 
     def test_the_model_of_a_hard_question_loads_while_its_words_are_confirmed(self):
-        loads, _ = self.loads()
         app = self.app
+        self.after_the_start()
+        loads, _ = self.loads()
         (self.data / "models").mkdir()
         (self.data / "models/deep.gguf").touch()
         app.heard("Explain step by step how a lock on a canal works.")
         self.wait_for(lambda: loads, "the model")
-        self.assertEqual((app.state, loads), ("review", [([], "deep", "surely")]))
+        self.assertEqual((app.state, loads), ("review", [([], "deep", False, True)]))
         app.clear()
         loads.clear()
         app.heard("Remember that my locker is number 42.")
         self.run_for(0.05)
         self.assertEqual(loads, [], "a note needs no model")
 
-    def test_a_long_wait_is_explained_aloud_and_the_answer_follows(self):
-        app, gate, said = self.app, threading.Event(), []
+    def test_a_discarded_question_needs_no_model_any_more(self):
+        app, asked = self.app, []
+        self.after_the_start()
+        with mock.patch.object(app.hermes, "load", lambda *what, wanted, **how: asked.append(wanted)):
+            app.heard("Explain step by step how a lock on a canal works.")
+            self.wait_for(lambda: asked, "the load")
+            self.assertTrue(asked[0]())
+            app.clear()
+            self.assertFalse(asked[0]())
+
+    def test_the_model_of_a_question_loads_while_the_notes_are_searched(self):
+        app, gate = self.app, threading.Event()
+        self.addCleanup(gate.set)
+        self.after_the_start()
+        loads, _ = self.loads()
+        app.sources[:] = [lambda words: gate.wait(20) and []]
+        self.review("Describe a sunset.")
+        app.ask()
+        self.wait_for(lambda: loads, "the model")
+        self.assertEqual((self.asked, loads), ([], [([], "balanced", False, True)]), "nothing was asked yet")
+        gate.set()
+        self.wait_for(lambda: app.state == "done", "the answer")
+
+    def explain(self, voice):
+        """A question in a conversation whose wait is explained at once. Returns what opens the way for the answer."""
+        app, gate = self.app, threading.Event()
         self.addCleanup(gate.set)
         self.converse("Explain step by step how a lock on a canal works.")
-        voice = app.speech_engine.voice
-        app.speech_engine.voice = lambda text, name: (text and said.append(text)) or voice(text, name)
+        app.speech_engine.voice = voice
         app.hermes_reply = lambda words, history, tier, on_part: gate.wait(20) and "Gates and water."
         app._has_model = lambda tier: True
+        app.get_ready = lambda needed=None: None
         app.hermes.loading = True
-        with mock.patch.object(ui.talk, "EXPLAIN_MS", 50):
-            self.press()
-            self.wait_for(lambda: self.sounds(), "the explanation")
+        patch = mock.patch.object(ui.talk, "EXPLAIN_MS", 20)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.press()
+        return gate
+
+    def test_a_long_wait_is_explained_aloud_and_the_answer_follows(self):
+        app, said = self.app, []
+        gate = self.explain(lambda text, name: clip(bytes(22050)) if text and not said.append(text) else b"")
+        self.wait_for(lambda: self.sounds(), "the explanation")
         self.assertEqual((app.state, said), ("thinking", ["One moment. This one needs my bigger model."]))
         self.assertIn(said[0], self.seen(), "the same words as on screen")
-        app.hermes.loading = False
         gate.set()
-        self.wait_for(lambda: app.turns[-1].answer and app.state == "recording", "the next turn")
+        self.wait_for(lambda: app.clips, "the answer as sound")
+        # Half a second of explanation is not over yet, and the window must not claim to say the answer.
+        shown = app.show
+        with mock.patch.object(
+            app, "show", side_effect=lambda state, *more: times.append((state, time.monotonic())) or shown(state, *more)
+        ):
+            times, over = [], app.explained
+            self.wait_for(lambda: app.state == "recording", "the next turn")
+        speaking = [at for state, at in times if state == "playing"]
+        self.assertTrue(all(at >= over - 0.01 for at in speaking), (over, times))
         self.assertEqual(said[1:], ["Gates and water."])
         self.assertEqual(len(self.sounds()), 1, "one player, so they never overlap")
         self.assertEqual(app.turns[-1].answer, "Gates and water.")
+
+    def explain_too_late(self, change):
+        app, made, making, played = self.app, threading.Event(), [], []
+        self.addCleanup(made.set)
+
+        def voice(text, name):
+            if "One moment" not in text:
+                return b""
+            making.append(text)
+            made.wait(20)
+            return clip(bytes(22050))
+
+        self.explain(voice)
+        play = app.play_explanation
+        app.play_explanation = lambda wav: played.append(play(wav))
+        self.wait_for(lambda: making, "the explanation")
+        change()
+        made.set()
+        self.wait_for(lambda: played, "the explanation as sound")
+        self.assertIsNone(app.player)
+
+    def test_no_explanation_once_the_answer_has_begun(self):
+        self.explain_too_late(lambda: setattr(self.app, "draft", "Gates"))
+
+    def test_no_explanation_once_the_model_is_ready(self):
+        self.explain_too_late(lambda: setattr(self.app.hermes, "loading", False))
 
     def test_only_a_wait_for_a_model_is_explained(self):
         app, said = self.app, []
