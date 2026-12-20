@@ -1810,7 +1810,8 @@ class WindowTest(unittest.TestCase):
     def real_hermes(self, seconds):
         """The real Hermes class and session.py, with a model that needs `seconds` to load. Returns its log."""
         (self.data / "models").mkdir()
-        (self.data / "models/quick.gguf").touch()
+        for name in ("quick", "everyday", "deep"):
+            (self.data / f"models/{name}.gguf").touch()
         run = stand_in(self.data, seconds)
         command = mock.patch.object(agent.Hermes, "command", lambda hermes, models: run(models))
         command.start()
