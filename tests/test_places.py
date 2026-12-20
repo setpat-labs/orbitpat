@@ -222,6 +222,13 @@ class PlacesTest(unittest.TestCase):
         for town in shown:
             self.assertIn("Riverton" + town.coordinates, answer)
 
+    def test_a_region_with_the_towns_name_cannot_replace_the_country(self):
+        capital = places.Place("town", "Riverton", "Westland", "Riverton", lat=1)
+        other = places.Place("town", "Riverton", "Westland", "East", lat=3)
+        answer = self.atlas.about("What maps did you show me?", (capital, other))
+        self.assertIn("Riverton, Westland", answer)
+        self.assertIn("Riverton, East", answer)
+
     def test_in_can_belong_to_the_town_before_a_country(self):
         towns = "lake in the hills|Lake in the Hills|US|Illinois|42|-88|29000|\n"
         self.file.write_text(self.file.read_text().replace("\nend\n", "\n" + towns.replace("|", "\t") + "end\n"))

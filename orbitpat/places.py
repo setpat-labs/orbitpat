@@ -122,10 +122,11 @@ class Place:
         if plain or self.kind == "country":
             return self.name
         more = self.country.removeprefix("the ")
-        if others and self.region and (more == "United States" or any(p.country == self.country for p in others)):
+        same_country = any(p.country == self.country for p in others)
+        if others and self.region not in ("", self.name) and (more == "United States" or same_country):
             more = self.region
         label = f"{self.name}, {more}" if more and more != self.name else self.name
-        if any((p.country, p.region) == (self.country, self.region) for p in others):
+        if others and (label == self.name or any((p.country, p.region) == (self.country, self.region) for p in others)):
             return label + self.coordinates
         return label
 
