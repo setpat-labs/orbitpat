@@ -1,5 +1,6 @@
 """The notes vault: what counts as a note, the index, and the sandboxed program that owns it."""
 
+import json
 import os
 import shutil
 import sqlite3
@@ -139,6 +140,46 @@ class IndexTest(VaultFixture):
         with self.assertRaises(OSError):
             self.open().save("text", "2026-12-17", "14:32")
         self.assertEqual(target.read_text(), "untouched")
+
+    def test_ordinary_deletions_never_overwrite_an_earlier_recovery_copy(self):
+        index = self.open()
+        original = "- tea\n- coffee\n- plums\n"
+        path = self.write(f"{FOLDER}/About me.md", original)
+        fsync = os.fsync
+        retained = {}
+
+        def substitute(fd):
+            fsync(fd)
+            scratch = next(p for p in path.parent.glob(".orbitpat-copy*") if os.path.samestat(p.stat(), os.fstat(fd)))
+            editor = path.with_suffix(".new")
+            retained[scratch] = f"Editor change {len(retained)}"
+            editor.write_text(retained[scratch])
+            editor.replace(scratch)
+
+        for _ in range(2):
+            with mock.patch.object(worker.os, "fsync", substitute), self.assertRaises(worker.Recovery):
+                index.drop("About me", ["tea"], worker.revision(path.stat()))
+            self.assertEqual(path.read_text(), original)
+        self.assertEqual(len(retained), 2)
+        for text in ("coffee", "plums"):
+            index.drop("About me", [text])
+            self.assertEqual({p: p.read_text() for p in retained}, retained)
+        self.assertEqual(path.read_text(), "- tea\n")
+
+    def test_a_post_write_index_failure_is_not_a_refusal(self):
+        index = self.open()
+        path = self.write(f"{FOLDER}/About me.md", "- tea\n- coffee\n")
+        request = b'{"drop":["tea"],"from":"About me"}\n'
+        with (
+            mock.patch.object(worker.select, "select", return_value=([0], [], [])),
+            mock.patch.object(worker.os, "read", side_effect=[request, request, b""]),
+            mock.patch.object(worker.os, "write") as send,
+            mock.patch.object(index, "update", side_effect=sqlite3.OperationalError("locked")),
+            mock.patch.object(index, "entries", side_effect=[{"tea": ("About me", "tea")}, OSError("no access")]),
+        ):
+            worker.serve(index)
+        self.assertEqual(path.read_text(), "- coffee\n")
+        self.assertEqual([json.loads(call.args[1])["refused"] for call in send.call_args_list], [False, True])
 
     def test_retry_refuses_an_edit_before_the_exchange(self):
         index = self.open()

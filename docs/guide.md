@@ -229,7 +229,7 @@ The facts are in `Orbitpat/About me.md` in your notes folder, one line each with
 
 If **Undo** fails, check the note before choosing **Retry Undo**. Close other editors first. **Retry Undo** still applies to the original fact. If you then save a new daily note, Orbit shows that "Forget that" applies to the new note.
 
-If Orbit cannot verify the entry, it asks you to check your notes. If a retry or correction was interrupted or another editor changed the file, open the `Orbitpat` folder, show hidden files and look for names starting with `.orbitpat-copy-`. These files may contain an earlier version or a change from another editor. Keep all versions until you have compared them with `About me.md` and copied over any missing edits.
+If Orbit cannot verify the entry, it asks you to check your notes. If a removal or correction was interrupted or another editor changed the file, open the `Orbitpat` folder and show hidden files. Look for `.orbitpat-copy` and any names starting with `.orbitpat-copy-`. These files may contain an earlier version or a change from another editor. Keep all versions until you have compared them with the affected note and copied over any missing edits. The recovery reminder stays in the chat until you clear it or turn notes off.
 
 ## Wikipedia
 

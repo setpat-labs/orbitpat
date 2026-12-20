@@ -40,6 +40,10 @@ class Unconfirmed(RuntimeError):
     """A complete request reached the pipe, but the worker did not report its outcome."""
 
 
+class RemovalRefused(RuntimeError):
+    """The worker stopped before changing any of the requested notes."""
+
+
 class Notes:
     def __init__(self, config):
         self.vault = config.vault
@@ -105,6 +109,10 @@ class Notes:
         if answer.get("changed"):
             raise NoteChanged(answer.get("recovery", False))
         if "error" in answer:
+            if "drop" in message:
+                if answer.get("refused"):
+                    raise RemovalRefused(answer["error"])
+                raise Unconfirmed(answer["error"])
             raise RuntimeError(answer["error"])
         if (revisions := answer.get("revisions")) and message.get("from", facts.NOTE) == facts.NOTE:
             before, after = revisions

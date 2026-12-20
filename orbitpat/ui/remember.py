@@ -9,12 +9,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .. import processes
-from ..notes import NoteChanged, Unconfirmed, facts, note_in
+from ..notes import NoteChanged, RemovalRefused, Unconfirmed, facts, note_in
 
 IDLE_MS = 1500
 MOST_WAITING = 12  # Statements kept for later while the user goes on talking.
 QUIET = ("idle", "done", "error")
-RECOVERY = "Check your Orbitpat folder for hidden .orbitpat-copy-* files."
+RECOVERY = "Check Orbitpat for .orbitpat-copy and .orbitpat-copy-*."
 UNDO_PROMPT = ("What should I forget?", "Please say the whole sentence.")
 
 
@@ -58,8 +58,8 @@ class PendingOffer:
 
     learner: threading.Event | None
     lines: list[str]
+    fresh: list[str] | None  # Only these lines can become voice targets after cancellation.
     pending: int = 0
-    fresh: bool = True
     uncertain: bool = False
 
 
@@ -75,7 +75,7 @@ class Remember:
         self.note_problem = self.unconfirmed = self.shown_warning = ""
         self.undoing = None  # Only one Undo can be pending. New offers wait behind it.
         self.retry_undo = []
-        self.offered = False  # They have been on screen, and not only below a problem.
+        self.offered = None  # Unseen. False if seen only below an error, True once shown normally.
         self.added = []  # every line that this window has written to the note
         # Which turns said each statement, also after they have left the screen. A correction takes back
         # only what its own turn caused.
@@ -113,7 +113,8 @@ class Remember:
             elif key == "forget_finished":
                 offer, outcome = data
                 offer.pending -= 1
-                offer.fresh &= outcome == "cancelled"
+                if outcome != "cancelled":
+                    offer.fresh = None
                 offer.uncertain |= outcome == "unknown"
                 self.release_offer(offer)
             elif key == "undo_changed":
@@ -129,7 +130,7 @@ class Remember:
         # A stopped daily write and an independent Undo can both need attention.
         warning = f"I couldn’t confirm the {self.unconfirmed}. "
         if RECOVERY in self.note_problem:
-            return warning + "Check notes and hidden .orbitpat-copy-* files."
+            return warning + "Check .orbitpat-copy and .orbitpat-copy-*."
         return warning + (self.note_problem or "Check your notes before trying again.")
 
     # Asked for
@@ -166,7 +167,9 @@ class Remember:
         self.just_saved, self.just_offered, self.just_said = [], (), ()
         self.fact_shown = False
         if self.shown_warning == self.note_warning:
-            self.note_problem = self.unconfirmed = self.shown_warning = ""
+            self.unconfirmed = self.shown_warning = ""
+            if RECOVERY not in self.note_problem:
+                self.note_problem = ""
 
     def unconfirmed_write(self, memory, action):
         # Stop can discard the turn. Keep the warning with its conversation.
@@ -184,14 +187,15 @@ class Remember:
     def track_forget(self, job):
         """Only a cancellation before dispatch leaves a fresh voice target."""
         if self.pending_offer is None:
-            if not self.stop_learning and not self.deferred:
+            # An offer can wait through several hands-free requests. Even when
+            # it is no longer a voice target, Stop must not reveal it mid-write.
+            lines = self.offering if self.offered is None else []
+            if not self.stop_learning and not lines:
                 return job
-            # The learner can finish while the microphone is open. Hold its unseen
-            # offer just as if it were still running, even if Stop repaints first.
-            unseen = set(map(id, self.deferred))
-            self.pending_offer = PendingOffer(self.stop_learning, self.deferred)
-            self.offering = [line for line in self.offering if id(line) not in unseen]
+            self.pending_offer = PendingOffer(self.stop_learning, lines, self.deferred)
             self.deferred = []
+            if self.offered is None:
+                self.offering = []
         offer, memory = self.pending_offer, self.memory
         offer.pending += 1
 
@@ -217,8 +221,10 @@ class Remember:
         if offer.uncertain:
             return  # The worker may have removed these facts even though it never replied.
         # A completed deletion may already have removed some of the original lines.
-        lines = [line for line in offer.lines if any(line is added for added in self.added)]
-        self.offer_learned(lines, fresh=offer.fresh)
+        owned = set(map(id, self.added))
+        lines = [line for line in offer.lines if id(line) in owned]
+        fresh = [line for line in offer.fresh or () if id(line) in owned]
+        self.offer_learned(lines, fresh)
 
     def _forget(self, thing, that, waiting, learner, turn, owners, memory, retry):
         def wanted():
@@ -271,7 +277,12 @@ class Remember:
                         self.notes.unlearn(gone, wanted=wanted, owned=True)
                     else:
                         self.notes.unlearn(gone, wanted=wanted)
-                except NoteChanged:
+                except RemovalRefused:
+                    return "I couldn’t remove that. Nothing was deleted."
+                except NoteChanged as error:
+                    if error.recovery:
+                        self.events.put((memory, "note_warning", "The note changed. " + RECOVERY))
+                        return "The note changed. Please check the recovery files."
                     return "The note changed. Please check the note. I left it unchanged."
                 except Unconfirmed:
                     # Only a dispatched deletion can have committed. Keep pending
@@ -426,17 +437,19 @@ class Remember:
         self.waiting = [words for words in self.waiting if words not in statements]
         self.mind_memory()
         self.fold_later()  # It waited, so that only one of them uses the processor.
-        if self.pending_offer and stop is self.pending_offer.learner:
-            self.pending_offer.learner = None
-            self.pending_offer.lines.extend(lines)
-            self.release_offer(self.pending_offer)
+        offer = self.pending_offer
+        if offer and stop is not None and stop is offer.learner:
+            offer.learner = None
+            offer.lines.extend(lines)
+            if offer.fresh is not None:
+                offer.fresh.extend(lines)
+            self.release_offer(offer)
         else:
-            self.offer_learned(lines, fresh=True)
+            self.offer_learned(lines, lines)
 
-    def offer_learned(self, lines, *, fresh):
+    def offer_learned(self, lines, fresh):
         if lines:
-            if fresh:
-                self.deferred.extend(lines)
+            self.deferred.extend(fresh)
             self._offer([*([] if self.offered else self.offering), *lines])
 
     @property
@@ -465,7 +478,7 @@ class Remember:
 
     def _offer(self, lines):
         """Shows what was remembered, with Undo."""
-        self.offering, self.offered = lines, False
+        self.offering, self.offered = lines, None
         self.refresh()
 
     def note_displayed(self):
@@ -480,8 +493,7 @@ class Remember:
             self.deferred = []
         if not self.offer_visible() or not set(map(id, self.just_offered or ())).issubset(map(id, self.remembered)):
             self.just_offered = None
-        if self.state != "error":
-            self.offered = True
+        self.offered = self.offered or self.state != "error"
 
     def leave_memory(self, *, same_chat=False, keep_save=False):
         """Invalidate background jobs and onscreen offers. Only Clear and notes off end ownership."""
@@ -501,7 +513,7 @@ class Remember:
         self.just_offered, self.just_said, self.that = (), (), Target([])
         self.waiting, self.offering, self.deferred, self.retry_undo = [], [], [], []
         self.undo_owners, self.undoing = {}, None
-        self.offered = False
+        self.offered = None
         if self.stop_learning:
             self.picker.stop()
         self.stop_learning = self.learner = self.pending_offer = None

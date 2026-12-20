@@ -2150,7 +2150,8 @@ signal.pause()
                         scratch = notes.vault / "Orbitpat" / ".orbitpat-copy"
                         scratch.mkdir()
                         app.ask()
-                        self.wait_for(lambda: app.state == "error", "the failed write")
+                        self.wait_for(lambda: app.state == "done", "the refused deletion")
+                        self.assertIn("Nothing was deleted", app.response)
                         scratch.rmdir()
                     self.assertEqual(app.waiting, ["I like tea", "I like coffee"])
                     self.assertEqual(app.said_in, owners)
@@ -2286,6 +2287,107 @@ signal.pause()
                     self.ask("Forget that.")
                     self.assertIn("What should I forget", app.response)
                     self.assertEqual(path.read_bytes(), before)
+
+    def test_refused_forget_preserves_the_unrelated_undo_without_redirecting_voice(self):
+        app, notes = self.app, self.notes_worker()
+        notes.learn(["I like coffee", "My cat is named Moss"])
+        path = notes.vault / "Orbitpat" / "About me.md"
+        original = path.read_bytes()
+        scratch = path.with_name(".orbitpat-copy")
+        for early in (True, False):
+            with self.subTest(early=early):
+                app.reset_chat()
+                lines = notes.learn(["I like plums"])
+                before = path.read_bytes()
+                app.added.extend(lines)
+                stop = app.stop_learning = threading.Event()
+                app.show("recording", "", "")
+                if early:
+                    app.learned(stop, [], lines)
+                self.review("Forget that I like coffee.")
+                scratch.mkdir()
+                try:
+                    app.ask()
+                    if not early:
+                        app.learned(stop, [], lines)
+                    self.wait_for(lambda: not app.note_jobs, "a refusal before replacement")
+                finally:
+                    scratch.rmdir()
+                self.assertIn("Nothing was deleted", self.seen())
+                self.assertIn("plums", self.seen())
+                self.assertEqual(app.remembered, lines)
+                self.assertTrue(app.undo_button.visible)
+                self.assertFalse(app.just_offered)
+                self.assertEqual(path.read_bytes(), before)
+                app.undo_button.action()
+                self.wait_for(lambda: app.undoing is None, "Undo of just the new fact")
+                self.assertEqual(path.read_bytes(), original)
+
+    def test_unseen_undo_waits_for_the_second_hands_free_deletion(self):
+        app, notes = self.app, self.notes_worker()
+        notes.learn(["My cat is named Moss"])
+        path = notes.vault / "Orbitpat" / "About me.md"
+        original = path.read_bytes()
+        exchange = notes._exchange
+        for outcome in ("stopped", "lost", "answered"):
+            with self.subTest(outcome=outcome):
+                app.reset_chat()
+                notes.learn(["I like coffee"])
+                lines = notes.learn(["I like pears"])
+                app.added.extend(lines)
+                self.converse("Forget that I like coffee.", "Forget that I like pears.", "Okay, stop.")
+                app.push_to_talk = False
+                self.mic("silence")
+                stop = app.stop_learning = threading.Event()
+                committed, release = threading.Event(), threading.Event()
+                self.addCleanup(release.set)
+
+                def complete(process, request, seconds, committed=committed, release=release, outcome=outcome):
+                    reply = exchange(process, request, seconds)
+                    if b'"drop"' in request and b"pears" in request:
+                        committed.set()
+                        release.wait(5)
+                        if outcome != "answered":
+                            raise Unconfirmed
+                    return reply
+
+                with mock.patch.object(notes, "_exchange", complete):
+                    self.press()
+                    self.wait_for(lambda: app.state == "recording", "the first recording")
+                    app.learned(stop, [], lines)
+                    self.mic("speech")
+                    self.wait_for(committed.is_set, "the second deletion")
+                    if outcome == "stopped":
+                        self.press("Escape")
+                        self.assertFalse(app.undo_button.visible)
+                    release.set()
+                    self.wait_for(lambda: not app.auto and not app.note_jobs, "the end of the conversation")
+                self.assertEqual(path.read_bytes(), original)
+                self.assertFalse(app.remembered or app.undo_button.visible)
+                self.assertNotIn("I’ll remember", self.seen())
+                if outcome != "answered":
+                    self.assertIn("couldn’t confirm the deletion", self.line())
+
+    def test_ordinary_deletions_keep_the_recovery_location_until_clear(self):
+        app, notes = self.app, self.notes_worker()
+        notes.learn(["I like coffee", "I like pears"])
+        lines = notes.learn(["I like plums"])
+        app.added.extend(lines)
+        app._offer(lines)
+        path = notes.vault / "Orbitpat" / "About me.md"
+        backup = path.with_name(".orbitpat-copy")
+        backup.write_bytes(b"An editor's version")
+        with mock.patch.object(notes, "unlearn", side_effect=ui.remember.NoteChanged(recovery=True)):
+            app.undo()
+            self.wait_for(lambda: app.undoing is None, "the conflict")
+        for fact in ("coffee", "pears"):
+            self.ask(f"Forget that I like {fact}.")
+            self.assertNotIn(fact.encode(), path.read_bytes())
+            self.assertIn(b"plums", path.read_bytes())
+            self.assertEqual(backup.read_bytes(), b"An editor's version")
+            self.assertIn(".orbitpat-copy and .orbitpat-copy-*", self.line())
+        app.reset_chat()
+        self.assertNotIn(".orbitpat-copy", self.seen())
 
     def test_failed_forget_lookup_keeps_the_saved_offer_and_undo(self):
         app, notes = self.app, self.notes_worker()

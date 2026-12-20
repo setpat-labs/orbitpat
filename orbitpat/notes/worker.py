@@ -342,18 +342,16 @@ class Index:
                 lines[number] = b""
                 del entries[number]
         # A finished copy takes the place of the note, so a crash cannot leave half of it.
-        copy = os.path.join(self.vault, self.folder, ".orbitpat-copy")
-        if retry:
-            # Never leave a displaced note at the reusable path, even if the worker dies.
-            copy += "-" + os.urandom(12).hex()
         with contextlib.ExitStack() as held:
-            written, current = prepare_copy(copy, full, lines, retry, held)
+            copy, written, current = prepare_copy(full, lines, retry, held)
             if current != before:
                 discard_scratch(copy, written, b"".join(lines))
                 return False
             if retry:
+                self.removal_started = True
                 return retry_drop(copy, full, before, written, original, b"".join(lines))
         os.replace(copy, full)
+        self.removal_started = True
         after = revision(os.stat(full))
         # Rename can change ctime. A different inode, size or mtime is not our copy.
         return before, after if revision(written)[:-1] == after[:-1] else None
@@ -370,11 +368,14 @@ class Index:
         return found
 
 
-def prepare_copy(copy, full, lines, retry, held):
-    """Finish and check the copy before it can ever hold a displaced note."""
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
-    if retry:
-        flags |= os.O_EXCL
+def prepare_copy(full, lines, retry, held):
+    """Reserve and check a new copy before it can ever hold a displaced note."""
+    copy = os.path.join(os.path.dirname(full), ".orbitpat-copy")
+    if retry or os.path.isfile(copy):
+        # A previous operation may have left another writer's data here.
+        # Even if the name changes under us, O_EXCL prevents truncation.
+        copy += "-" + os.urandom(12).hex()
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
     written = None
     note = open(os.open(copy, flags, 0o600), "wb")
     try:
@@ -393,12 +394,11 @@ def prepare_copy(copy, full, lines, retry, held):
             written = os.fstat(note.fileno())
         if not os.path.samestat(written, os.stat(copy, follow_symlinks=False)):
             raise Recovery
-        return written, revision(os.stat(full))
+        return copy, written, revision(os.stat(full))
     except OSError as error:
-        if retry:
-            if written is None:
-                raise Recovery from error  # No complete copy to compare with.
-            discard_scratch(copy, written, b"".join(lines))
+        if written is None:
+            raise Recovery from error  # No complete copy to compare with.
+        discard_scratch(copy, written, b"".join(lines))
         raise
 
 
@@ -447,12 +447,18 @@ def serve(index, requests=0, answers=1):
             return
         *lines, waiting = (waiting + block).split(b"\n")
         for line in lines:
+            request = json.loads(line)
+            # One request may remove entries from several files. A later
+            # failure (including indexing) cannot undo an earlier replacement.
+            index.removal_started = False
             try:
-                result = answer(json.loads(line))
+                result = answer(request)
             except Changed as error:
                 result = {"changed": True, "recovery": isinstance(error, Recovery)}
             except (OSError, sqlite3.OperationalError) as error:
                 result = {"error": str(error)}
+                if "drop" in request:
+                    result["refused"] = not index.removal_started
             os.write(answers, json.dumps(result).encode() + b"\n")
 
 
