@@ -156,6 +156,10 @@ class Config:
         return self.data_dir / "wikipedia"
 
     @property
+    def map_file(self):
+        return self.data_dir / "map/world.txt"
+
+    @property
     def hermes_home(self):
         return self.data_dir / "hermes/.hermes"
 
