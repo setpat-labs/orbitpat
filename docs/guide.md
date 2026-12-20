@@ -132,8 +132,8 @@ All of them can be wrong. Check anything that matters.
 - **Orbit starts to speak before the answer is complete.** It says the first sentence while the model writes the next one, and the text appears as it is written. **Hear it again**, with push to talk, has all of it.
 - **The voice stays loaded.** Before, Orbit loaded it again for every reply, which took about two seconds.
 - **The model stays loaded.** Before, Orbit loaded it again for every question.
-- **The model loads when Orbit opens.** While you read the screen or speak, Orbit gets the Everyday model ready. It leaves memory again if you ask nothing for five minutes, and it does not load ahead when a game or another program needs the memory.
-- **Deep starts to load as soon as Orbit has understood a hard question.** If that takes a moment, Orbit says so: “This one needs my bigger model.”
+- **The model loads when Orbit opens.** While you read the screen or speak, Orbit gets a model ready: Everyday on the graphics chip, Quick without one. It leaves memory again if you ask nothing for five minutes. If less than 3 GB would stay free for games and other programs, Orbit loads it only when you ask.
+- **The model for a hard question loads as soon as Orbit has understood it.** If that takes a moment, Orbit says so: “One moment. This one needs my bigger model.”
 - **The models run on the Deck's graphics chip.** Before, they ran on the processor. If the chip cannot be used, Orbit still uses the processor.
 - **Auto gives better short answers.** On the graphics chip it uses Everyday for them instead of Quick, which is wrong more often.
 
