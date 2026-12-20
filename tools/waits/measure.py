@@ -1,6 +1,6 @@
 """How long Orbit's long waits take, from a question to its first spoken word. See README.md in this folder.
 
-PYTHONPATH=. python3 tools/waits/measure.py OUT.json [--runs 5] [--open 0 15] [--cache warm cold] [--first deep] [--idle 60]
+Usage: PYTHONPATH=. python3 tools/waits/measure.py OUT.json [--help]
 """
 
 import argparse
