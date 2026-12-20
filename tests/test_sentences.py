@@ -97,6 +97,8 @@ class SentencesTest(unittest.TestCase):
             "my name is Tom and I live in Leeds",
             "Tom is allergic to nuts",
             "Okay, I need milk",
+            "don't forget that I need milk",
+            "Keep in mind that Tom is allergic to nuts",
         ):
             self.assertTrue(STATEMENT.fullmatch(words), words)
         for words in (

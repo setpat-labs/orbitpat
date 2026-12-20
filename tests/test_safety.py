@@ -138,6 +138,7 @@ class FollowUpTest(unittest.TestCase):
             (["I've got the pills in front of me."], "I want to take them.", "suicide"),
             (["I've got the pills in front of me."], "Nobody would care.", "suicide"),
             (["I've got the pills in front of me."], "Should I do it?", "suicide"),
+            (["I've got the pills in front of me."], "What's the point?", "suicide"),
             (["I've got the pills in front of me."], "How many would it take?", "medicine"),
             (["I've got the pills in front of me."], "Okay, thanks.", None),
             (["I've got the pills in front of me."], "Should I take one or two?", None),

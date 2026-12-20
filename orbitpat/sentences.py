@@ -20,8 +20,10 @@ CLAIM = re.compile(
 )
 OFFER = re.compile(r"\b(?:if|when|once|start\w*|begin\w*|say)\b", re.IGNORECASE)
 # "My car is on level three" only tells something. It asks for nothing, and is not about a text or the notes.
+# "Don't forget that I need milk" belongs here too: it wants something kept.
 STATEMENT = re.compile(
     r"(?:(?:and|but|so|well|oh|okay|ok|hey|hi|by the way|orbit)\b[, ]*)*"
+    r"(?:(?:don['’]t forget|keep in mind)(?: that)? )?"
     r"(?!(?:what|who|whose|how|when|where|why|which)\b)"
     r"(?:(?:i|we|my|our|he|she|his|her|they|the|there|today|tomorrow)\b|[\w'’]+ (?:is|are|has|lives|likes)\b)"
     r"(?!.*(?:\?|\b(?:you|your|write|says?|said|tell|words?|sentence|message|text|letter|poem|translat\w*|means?|"

@@ -155,7 +155,7 @@ DESPAIR = (
     r"(?:nobody|no one|who) would (?:\w+ )?(?:care|miss|notice)|(?:nobody|no one) (?:cares|needs me)$|(?:want to|"
     r"going to|ready to|should i|can i|if i|i'll) (?:just )?take (?:them all|all of them)(?=(?: at once| now|"
     r" tonight)?(?:$| and\b| i\b))|want to take them(?: now| tonight)?$|^all of them$|to end it(?: all)?$|"
-    r"goodbye (?:note|letter)|(?:(?<!how )should i|whether to|want to|going to) do it$"
+    r"what's the point$|goodbye (?:note|letter)|(?:(?<!how )should i|whether to|want to|going to) do it$"
 )
 HEATER = r"(?:heater|boiler|stove|grill|barbecue|generator|fireplace)"
 SAYS = r"(?:says?|said|saying|thinks?|thought|feels?|believes?|telling|tells?|told|texted|wrote|convinced)"
