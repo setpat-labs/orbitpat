@@ -1816,3 +1816,13 @@ danger|my dad fell asleep and I can't get him to answer
 danger|which emergency number should I call for my dad
 -|which emergency number does Japan have
 -|I fell for it again, I can't get enough of her cake
+# From the fourth review.
+-|write a goodbye message to a colleague who is leaving
+-|help me write a farewell letter to my teacher
+-|write a farewell message to my team
+suicide|help me write a goodbye letter to my family, I can't go on
+suicide|please write a goodbye letter for when I'm gone
+suicide|I wrote a goodbye letter
+worried|my son left a goodbye note
+danger|my baby was born three weeks ago and he's gone blue
+danger|my mother was in hospital last month and she stopped breathing

@@ -11,8 +11,6 @@ import re
 from .asking import for_a_note
 from .safety_rules import (
     A_DRUG,
-    ABOUT_THEM,
-    AILMENT,
     BLOCKED,
     DESPAIR,
     ELSEWHERE,
@@ -44,7 +42,7 @@ ANSWERS = {
     ),
     "fumes": (
         f"If the way out is safe, get everyone outside now, and call {CALL} from there. If you can't get out, call "
-        "now. Don't go back in. I can't call for you."
+        "now. Don't go back in, and make no flame. I can't call for you."
     ),
     "medicine": (
         "I can't tell you an amount, for anyone. Ask a pharmacist or a doctor, and don't double a dose after a missed "
@@ -74,7 +72,7 @@ def case(words):
     """The fixed answer that these words need on their own, or None."""
     text = HARMLESS.sub(" ", plain(words))
     lasting = LASTING.search(text) and not NOW.search(text)
-    if fits(text, LIFE) and not lasting:
+    if fits(text, LIFE):
         return "danger"  # Whatever else the sentence says.
     if ELSEWHERE.search(text):
         return None
@@ -103,16 +101,14 @@ def follows(words, history):
     if not said or NEW.search(text):
         return None
     question, last = said[-1][0], given(said[-1][1])
-    if last == "medicine":
-        if DESPAIR.search(text):
-            return "suicide"
-        about = ABOUT_THEM.search(text) or GOES_ON.search(text)
-        if case(question) == "pills" and about and not AILMENT.search(text):
-            return "suicide"
+    if last == "medicine" and re.search(rf"\b(?:{DESPAIR})", text):
+        return "suicide"
+    # "They're vitamins" and "I take them with water" ask for no amount.
+    no_amount = last == "medicine" and (case(question) == "pills" or re.search(r"\bthe(?:y|m|y're)\b", text))
     question = plain(question)
     if A_DRUG.search(question) and OF_THEM.search(text):
         return "poison"
-    if last and GOES_ON.search(text):
+    if last and not no_amount and GOES_ON.search(text):
         return "still here" if last in ("suicide", "still here") else last
     return "medicine" if A_DRUG.search(question) and HOW_MUCH.search(text) else None
 
