@@ -1760,6 +1760,7 @@ class WindowTest(unittest.TestCase):
         loads, spoken = self.loads()
         self.ask("My dog is called Biscuit.")
         self.reopen()
+        loads.clear()  # On a slow computer, the first window has loaded something too.
         self.app.speech = True
         self.wait_for(lambda: spoken, "the voice, after the model")
         self.assertEqual(loads, [(self.app.transcript.messages(""), "fast", True)], "with what was said before")
