@@ -1962,19 +1962,29 @@ class WindowTest(unittest.TestCase):
         self.assertEqual((app.state, said), ("thinking", ["One moment. This one needs my bigger model."]))
         self.assertIn(said[0], self.seen(), "the same words as on screen")
         gate.set()
-        self.wait_for(lambda: app.clips, "the answer as sound")
-        # Half a second of explanation is not over yet, and the window must not claim to say the answer.
-        shown = app.show
-        with mock.patch.object(
-            app, "show", side_effect=lambda state, *more: times.append((state, time.monotonic())) or shown(state, *more)
-        ):
-            times, over = [], app.explained
-            self.wait_for(lambda: app.state == "recording", "the next turn")
-        speaking = [at for state, at in times if state == "playing"]
-        self.assertTrue(all(at >= over - 0.01 for at in speaking), (over, times))
+        self.wait_for(lambda: app.clips and app.state == "recording", "the answer and the next turn")
         self.assertEqual(said[1:], ["Gates and water."])
         self.assertEqual(len(self.sounds()), 1, "one player, so they never overlap")
         self.assertEqual(app.turns[-1].answer, "Gates and water.")
+
+    def test_the_window_does_not_claim_to_say_the_answer_while_it_explains(self):
+        app = self.app
+        fake_paplay(self, self.data)
+        self.ask("What is Mars?")
+        app.sentences, app.player, app.clips, app.response = queue.Queue(), None, [], ""
+        self.addCleanup(app.silence)
+        app.show("thinking", "", "")
+        app.hermes.loading = True
+        app.play_explanation(clip(bytes(44100 * 60)))  # A minute, so that a slow computer does not matter.
+        app.response = "Mars is a planet."
+        app.play_clip(clip(bytes(44100)))
+        self.run_for(0.1)
+        self.assertEqual(app.state, "thinking")
+        self.assertEqual(app.voice_start, app.explained, "the mouth and the text follow the answer itself")
+        app.show_speaking(app.turn - 1)
+        self.assertEqual(app.state, "thinking", "an old answer changes nothing")
+        app.show_speaking(app.turn)
+        self.assertEqual(app.state, "playing")
 
     def explain_too_late(self, change):
         app, made, making, played = self.app, threading.Event(), [], []
