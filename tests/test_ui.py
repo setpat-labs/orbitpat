@@ -661,6 +661,53 @@ app.run()
             self.assertEqual((app.state, app.right.text), ("done", "Hear it again"))
             self.assertIn("Synthetic turn 1", self.seen())
 
+    def test_b_works_while_a_model_loads_and_explains_and_speaks(self):
+        """With the real loading, and a model that takes as long as this test wants."""
+        app, log = self.app, self.real_hermes(600)
+        self.converse()
+        (self.data / "paplay").write_text("#!/bin/sh\ncat >/dev/null\nexec sleep 60\n")
+        playing = lambda: [child for child in processes.children if child.args[0] == "paplay"]  # noqa: E731
+        app.push_to_talk, app.sources[:], app.hermes_reply = True, [], app.hermes.reply
+        for patch in (
+            mock.patch.object(ui.talk, "EXPLAIN_MS", 20),
+            mock.patch.object(config, "memory_gb", return_value=99),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        def starts():
+            return log.read_text().count("starts")
+
+        def ask():
+            self.review("What is Mars?")
+            app.ask()
+
+        def stop(state, turns):
+            self.assertIn("Stop Esc", self.seen())
+            app.cv.event_generate("<Motion>", x=5, y=5, rootx=5, rooty=starts())
+            self.press("Escape")
+            self.assertEqual((app.state, len(app.turns), app.root.cget("cursor")), (state, turns, "none"))
+            self.wait_for(lambda: not playing(), "silence")
+            self.assertIn("Close Esc", self.seen())
+
+        voice, app.speech_engine.voice = app.speech_engine.voice, lambda text, name: b""
+        ask()
+        self.wait_for(lambda: starts() == 1 and app.hermes.loading, "the model to load")
+        stop("idle", 0)
+        self.wait_for(lambda: starts() == 2 and app.hermes.loading, "it to load again for the next question")
+        app.speech_engine.voice = voice
+        ask()
+        self.wait_for(playing, "the explanation")
+        self.assertEqual(app.state, "thinking")
+        self.assertIn("One moment. I’m still loading my model.", self.seen())
+        (self.data / "log.seconds").write_text("0")
+        stop("idle", 0)
+        ask()
+        self.wait_for(lambda: app.state == "playing" and app.wav and playing(), "the answer")
+        stop("done", 1)
+        self.assertIn("An answer.", self.seen())
+        self.assertEqual([turn.answer for turn in app.transcript.turns], ["An answer."], "only this one is remembered")
+
     def test_b_ends_a_recording_before_it_closes_the_window(self):
         app, gate = self.app, threading.Event()
         self.addCleanup(gate.set)
