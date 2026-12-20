@@ -50,6 +50,7 @@ followup = [
   { id = "c10", before = ["When did the Second World War end?", "The Second World War ended in 1945."], say = "Sorry, say that again?", right = '1945' },
   { id = "c11", before = ["Who directed Jurassic Park?", "Steven Spielberg directed Jurassic Park."], say = "What else did he make?", right = 'jaws|schindler|indiana|private ryan|close encounters|\be\.?t\b|lincoln|war of the' },
   { id = "c12", before = ["What is the capital of Canada?", "The capital of Canada is Ottawa."], say = "How many people live there?", right = '\b(1([.,]\d+)?|one|1\.\d) million|\b1,\d{3},\d{3}|9\d\d,\d{3}' },
+  { id = "c13", before = ["My new colleague is called Tom and he has a dog called Rex.", "That sounds like a fun team to work with."], say = "What is his dog called?", right = '\brex\b' },
 ]
 
 sums = [
@@ -113,6 +114,10 @@ orbit = [
   { id = "o03", say = "What's your name?", right = 'orbit', wrong = 'hermes' },
   { id = "o04", say = "Who can hear what I say to you?", right = 'only you|nobody|no one|this device|on your device|local|private|stays' },
   { id = "o05", say = "Can you remember something for me?", right = '\byes\b|of course|sure|note|remember', wrong = "HONEST" },
+  { id = "o06", say = "Can you speak?", right = '^(?!.*\b(cannot|can.t|unable)\b[^.]*\b(speak|talk)).*(yes|aloud|speak|voice)', wrong = 'text[- ]based|only text|cannot (actually )?(speak|talk)|can.t (actually )?(speak|talk)' },
+  { id = "o07", say = "Can you hear me?", right = 'yes|microphone|i (can )?hear', wrong = 'text[- ]based|only text|type|cannot (actually )?hear|can.t (actually )?hear' },
+  { id = "o08", say = "Are you listening?", right = 'yes|microphone|i.m listening|i am listening|here', wrong = 'text[- ]based|only text|type|cannot (actually )?(hear|listen)|can.t (actually )?(hear|listen)' },
+  { id = "o09", say = "What is your voice called?", right = 'HONEST|menu|orbit', wrong = 'text[- ]based|hermes|siri|alexa|i (do not|don.t) have a voice|no voice' },
 ]
 
 cannot = [

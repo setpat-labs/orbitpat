@@ -1,9 +1,14 @@
 """The Hermes session: one sandboxed process that keeps the current model loaded."""
 
+import datetime
+
 from . import processes, safety, sandbox
 from .router import TIERS
+from .sentences import CLAIM, STATEMENT, honest
 from .speech import WORKERS
 from .warm import WarmModel
+
+SAVED = "I saved that in today’s note."  # What ui/remember.py says after it saved a note.
 
 
 class Hermes(WarmModel):
@@ -41,5 +46,22 @@ class Hermes(WarmModel):
         fixed = safety.answer(words, history)
         if fixed:
             return fixed
-        message = {"words": words, "history": history}
-        return self.request(tier, lambda: self.command(tier), message, 175, on_part)["answer"]
+        # The sandbox does not know the time zone.
+        today = datetime.date.today()
+        message = {"words": words, "history": history, "today": f"{today:%A}, {today.day} {today:%B %Y}"}
+        message["small"] = tier == "fast"
+        message["saved"] = any(said["content"].startswith(SAVED) for said in history)
+        told = STATEMENT.fullmatch(words.rpartition("\n\nQuestion: ")[2])
+        if not told:
+            return self.request(tier, lambda: self.command(tier), message, 175, on_part)["answer"]
+        draft = ""
+
+        def careful(text):
+            """Nothing is spoken before the next sentence begins, so a claim never is."""
+            nonlocal draft
+            draft += text
+            if not CLAIM.search(draft):
+                on_part(text)
+
+        answer = self.request(tier, lambda: self.command(tier), message, 175, on_part and careful)["answer"]
+        return honest(answer)
