@@ -224,6 +224,30 @@ class MapWindowTest(unittest.TestCase):
         self.assertEqual((app.scene.x, app.cv.find_withtag("map")), (worldmap.MIDDLE[0], ()))
         self.assertEqual(self.asked[-1], "Why is it there?")
 
+    def test_map_answers_use_only_drawn_places_in_this_conversation(self):
+        challenge = "That's strange because you just showed me a map of Westport and of Barcelona and of"
+        self.assertIn("can't confirm", self.ask(challenge, shown=False))
+        self.ask("Show me a map of Westport Westland and give me some context about the city.")
+        self.ask("Can you show me a map?")
+        self.ask("Show me a map of Barcelona Eastland.")
+        self.ask("Show me a map of Atlantis.", shown=False)
+        self.assertIn("7 towns", self.ask("How many towns do you have um on the map?", shown=False))
+        reply = self.ask(challenge, shown=False)
+        self.assertIn("Westport", reply)
+        self.assertIn("Barcelona", reply)
+        self.assertNotIn("Atlantis", reply)
+        self.app.reset_chat()
+        self.assertIn("can't confirm", self.ask("You just showed me a map.", shown=False))
+        self.assertFalse(self.asked)
+
+    def test_ask_once_has_the_map_but_no_display_history(self):
+        self.app.set_mode("quick")
+        self.ask("Show me a map of Westport Westland.")
+        self.assertFalse(self.app.mapped_names)
+        self.assertIn("can show", self.ask("Can you show me a map?", shown=False))
+        self.assertIn("can't confirm", self.ask("What maps did you show me?", shown=False))
+        self.assertIn("7 towns", self.ask("How many cities do you have on the map?", shown=False))
+
     def test_anything_else_gets_no_map(self):
         for words in (
             "Where is Nemo?",
@@ -380,6 +404,17 @@ class MapWindowTest(unittest.TestCase):
             gate.set()
             self.wait_for(lambda: app.picture, "the map")
 
+    def test_a_late_chart_does_not_count_as_shown(self):
+        app = self.app
+        with mock.patch.object(app, "find_map") as pending:
+            self.ask("Show me a map of Westport.", shown=False)
+        old = app.turns[-1]
+        self.ask("What maps did you show me?", shown=False)
+        app.handle("map", (old, Chart(app.atlas.world(), pending.call_args.args[0])))
+        app.update_view()
+        self.assertIsNone(app.picture)
+        self.assertIn("can't confirm", self.ask("Did you show me a map?", shown=False))
+
     def test_a_map_that_fails_leaves_the_answer_alone(self):
         for name in ("Chart", "Picture"):
             with mock.patch.object(worldmap, name, side_effect=ValueError("broken")) as made:
@@ -388,6 +423,7 @@ class MapWindowTest(unittest.TestCase):
                 self.app.update_view()
                 self.assertEqual((self.app.state, self.app.picture), ("done", None))
         self.assertEqual(self.app.scene.x, worldmap.MIDDLE[0])
+        self.assertIn("can't confirm", self.ask("Did you show me a map?", shown=False))
 
     def test_a_map_that_fails_leaves_a_conversation_alone(self):
         app, gate = self.app, threading.Event()

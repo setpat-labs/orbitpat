@@ -160,6 +160,34 @@ class PlacesTest(unittest.TestCase):
         self.file = map_file(self.folder)
         self.atlas = Atlas(Config(data_dir=self.folder))
 
+    def test_a_country_after_a_town_without_punctuation(self):
+        for town, country in (
+            ("Lisbon", "Portugal"),
+            ("Paris", "France"),
+            ("Paris", "United States"),
+            ("Paris", "the US"),
+            ("St. Louis", "USA"),
+        ):
+            with self.subTest(town=town, country=country):
+                target = self.atlas.find(f"Show me a map of {town}, {country}")
+                self.assertEqual(len(target.places), 1)
+                self.assertEqual(self.atlas.find(f"Show me a map of {town} {country}"), target)
+        self.assertFalse(self.atlas.find("Show me a map of Lisbon France").places)
+        self.assertEqual(len(self.atlas.find("Show me a map of Springfield USA").places), 2)
+        self.assertIsNone(self.atlas.find("Where is Paris Hilton?"))
+
+    def test_map_coverage_counts_towns_once_per_location(self):
+        first = "port|Port|PT||1|2|2000|"
+        rows = [first, "harbour|Harbour|PT||1|2|2000|?", "port|Port|US||3|4|5000|"]
+        map_file(self.folder, "\n".join([json.dumps(SHAPES), *[row.replace("|", "\t") for row in rows], "end", ""]))
+        self.assertIn("2 towns", self.atlas.about("How many towns are on the map?"))
+        self.assertIn("can show", self.atlas.about("Can you display maps?"))
+        self.assertFalse(self.atlas.about("How many cities are on the map of my game?"))
+        self.file.unlink()
+        offline = Atlas(Config(data_dir=self.folder))
+        for words in ("Can you show maps?", "How many cities are on your map?", "Show me a map of Paris"):
+            self.assertIn("unavailable", offline.about(words))
+
     def test_questions_about_places(self):
         for words, facts in FOUND.items():
             with self.subTest(words):

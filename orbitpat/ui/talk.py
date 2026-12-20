@@ -205,6 +205,7 @@ class Talk:
     def look_up(self, sources, words, ask, history=()):
         """Asks with whatever the sources found. The chat history keeps only the words themselves."""
         turn = self.turn
+        shown = self.mapped_names if self.mode == "hermes" else ()
 
         def answer():
             snippets = context.gather(sources, words, history)
@@ -216,6 +217,12 @@ class Talk:
                 self.events.put((turn, "place", place))
             if place and place.answer:
                 return place.answer
+            if (
+                "map" in words.lower()
+                and not self.hermes.known(words, history)
+                and (answer := self.atlas.about(words, shown))
+            ):
+                return answer
             asked = context.prompt(for_model(words) if snippets else words, snippets)
             return ask(asked, lambda text: self.events.put((turn, "part", text)))
 

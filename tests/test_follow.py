@@ -48,6 +48,9 @@ NOTES = ["My brother lives in Lisbon.", "My sister lives in Porto, in the north.
 
 # What was asked before > what is said now = the question that it stands for.
 FOLLOW = """
+Show me a map of Porto Portugal. > Can you > Can you find out where it is? = Show me a map of Porto.
+Show me a map of Porto Portugal and give me context about the city. > Can you show me a map? = Show me a map of Porto.
+Show me a map of Porto, Portugal. > Can you find out where it is? = Show me a map of Porto.
 Show me Lisbon on the map. > And how far is it from Madrid? = How far is Lisbon from Madrid?
 Show me Lisbon on the map. > How far is it to Madrid? = How far is Lisbon from Madrid?
 Show me Lisbon on the map. > How far is that from Porto? = How far is Lisbon from Porto?

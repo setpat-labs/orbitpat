@@ -76,6 +76,11 @@ def _place(history, atlas, notes):
 
 
 def _it(text, history, atlas, notes):
+    if re.fullmatch(r"(?:(?:can|could) you )?(?:show me (?:a|the) map(?: again)?|find out where it is)", text, re.I):
+        # A clipped start followed by the whole question is still one request.
+        if len(history) >= 4 and history[-2]["content"].lower().rstrip(" ?.") in ("can you", "could you"):
+            history = history[:-2]
+        text = "Show me a map of it"
     kind, parts = question(text)
     keys = [
         key for key in ("ab" if kind == "far" else "a") if kind and re.fullmatch(f"{MEANT}|there", parts[key], re.I)

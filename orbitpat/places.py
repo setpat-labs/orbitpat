@@ -33,9 +33,31 @@ WHERE = (
 )
 SEE = r"(?:show|find|mark)(?: me)?|(?:(?:can|could|may) i|let me|i want to|(?:i'd|i would) (?:like|love) to) see"
 HAVE = r"(?:give|get)(?: me)?|open|pull up|bring up|do you have|i want|(?:i'd|i would) like"
+# Keep a request for context out of the name, without swallowing a second town.
+CONTEXT = (
+    r"(?:,? and (?:give me (?:some |a little )?context(?: about (?:the city|the town|it))?"
+    r"|tell me (?:a little |more )?about (?:the city|the town|it)))?"
+)
 SHOW = (
-    rf"(?:{SEE}) (?P<a>.+?)(?: to me)?(?:'s (?:place|position))? {MAP}(?:,? please)?",
-    rf"(?:(?:{SEE}|{HAVE}) )?(?:(?:a|the|your) )?map of (?P<a>.+?)(?:,? please)?",
+    rf"(?:{SEE}) (?P<a>.+?)(?: to me)?(?:'s (?:place|position))? {MAP}{CONTEXT}(?:,? please)?",
+    rf"(?:(?:{SEE}|{HAVE}) )?(?:(?:a|the|your) )?map of (?P<a>.+?){CONTEXT}(?:,? please)?",
+)
+COUNT = (
+    r"how many (?:towns|cities|places|towns and cities|cities and towns) "
+    r"(?:do you have |are (?:there )?|can you show )?(?:(?:um|uh) )?(?:on|in) (?:your|the) (?:offline )?maps?",
+    r"how many (?:towns|cities|places) does (?:the|your) map (?:have|cover|show)",
+)
+CAPABILITY = (
+    r"(?:do you )?(?:show|display|draw|open|have|support)(?: me)? "
+    r"(?:(?:a|an|the|your|any) )?(?:offline )?maps?(?: again)?",
+    r"can i see (?:a |the |your )?map",
+)
+HISTORY = (
+    r"(?:what|which) maps? (?:did|have) you (?:just )?(?:show|shown)(?: me)?(?: earlier)?",
+    r"what did you (?:just )?show me on (?:the|your) map",
+    r"(?:did|have|didn't) you (?:just )?(?:show|shown)(?: me)? (?:a |any |the )?maps?(?: of .+)?",
+    r"(?:(?:that's (?:strange|odd) because|but|earlier) )?(?:you|he|she|it) "
+    r"(?:just |already )?showed me (?:a |the )?maps?(?: of .+)?",
 )
 UNIT = r"(?P<unit>miles|kilomet(?:re|er)s|km)"
 LINE = rf"(?:,? (?:in {UNIT}|in a straight line|as the crow flies|please))*"
@@ -172,6 +194,9 @@ class Atlas:
         if unknown := {code for found in regions.values() for code in found} - set(codes):
             raise ValueError(f"countries without a name: {unknown}")
         areas = {fold(name): Place("area", name, number=i) for i, (name, _) in enumerate(shapes["areas"]) if name}
+        # Some countries (including small islands) only have a name in the towns table.
+        self.country_names = {fold(name.removeprefix("the ")): name for name in codes.values() if name}
+        self.country_names.update({key: place.country for key, place in countries.items()})
         self.towns, self.regions, self.codes = towns, {fold(r): c for r, c in regions.items() if r}, codes
         self.countries, self.areas, self.shapes = countries, areas, shapes
 
@@ -200,11 +225,23 @@ class Atlas:
         if rows and not (kind and kind[1] == "country"):
             return self._towns(rows), "" if kind else rows[0].split("\t")[7].replace("c", "")
         parts = re.fullmatch(r"(.+?)(?:, | in )(.+)", words)  # "Paris, Texas"
-        if not parts:
-            return [], ""
-        country, region = self.countries.get(fold(re.sub(r"^the ", "", parts[2], flags=re.IGNORECASE))), fold(parts[2])
-        places = self._towns(self.towns.get(fold(parts[1]), ()))
-        return [p for p in places if fold(p.region) == region or country and p.country == country.country], ""
+        if parts:
+            country = self._country(parts[2])
+            region = fold(parts[2])
+            places = self._towns(self.towns.get(fold(parts[1]), ()))
+            return [p for p in places if fold(p.region) == region or p.country == country], ""
+        # Speech often omits the comma. Keep exact names first, then try a whole country
+        # suffix. A matching town must actually be in that country.
+        matches = []
+        for space in re.finditer(" ", words):
+            country = self._country(words[space.end() :])
+            if country:
+                rows = self.towns.get(fold(words[: space.start()]), ())
+                matches.extend(p for p in self._towns(rows) if p.country == country)
+        return list(dict.fromkeys(matches)), ""
+
+    def _country(self, words):
+        return self.country_names.get(fold(re.sub(r"^the ", "", words, flags=re.IGNORECASE)))
 
     def _towns(self, rows):
         places = []
@@ -216,6 +253,29 @@ class Atlas:
         return places
 
     # Questions
+
+    def about(self, words, shown=()):
+        """Answer about the installed map or previous displays without asking a language model."""
+        if "map" not in words.lower():
+            return ""
+        if match(HISTORY, words):
+            if shown:
+                return "Maps in this conversation showed " + ", ".join(shown) + "."
+            return "I can't confirm which maps appeared in this conversation."
+        count = match(COUNT, words)
+        capable = match(CAPABILITY, words)
+        if not count and not capable and question(words)[0] != "show":
+            return ""
+        if not self.load():
+            return "The offline map is unavailable on this device."
+        if not count and not capable:
+            return ""
+        if count:
+            # Alternate names can change both text fields. Count distinct entries
+            # by country, region, position and population, ignoring spelling and flags.
+            towns = {tuple(row.split("\t")[2:7]) for rows in self.towns.values() for row in rows}
+            return f"My offline map lists {len(towns):,} towns and cities."
+        return "I can show offline maps of countries and towns. Which place would you like to see?"
 
     def look_up(self, words, more):
         """Snippets for a question, together with those that `more` finds. Code answers some questions alone."""
