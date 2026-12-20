@@ -124,13 +124,24 @@ def verified(path, expected, contents, *, discard=False):
         return False
 
 
+def discard_scratch(path, created):
+    """Only our own pre-exchange inode is disposable. A replaced path can contain someone else's data."""
+    try:
+        if not os.path.samestat(created, os.stat(path, follow_symlinks=False)):
+            raise Recovery
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
 def retry_drop(backup, full, before, written, original, replacement):
     """Keep both versions if we cannot safely finish or roll back the exchange."""
     try:
         exchange(backup, full)
     except Changed:
-        os.remove(backup)  # The copy never went live.
+        discard_scratch(backup, written)
         raise
+    written = revision(written)
     if not verified(backup, before, original, discard=True):
         if not verified(full, written, replacement):
             raise Recovery
@@ -314,27 +325,20 @@ class Index:
                 lines[number] = b""
                 del entries[number]
         # A finished copy takes the place of the note, so a crash cannot leave half of it.
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
         copy = os.path.join(self.vault, self.folder, ".orbitpat-copy")
         if retry:
             # Never leave a displaced note at the reusable path, even if the worker dies.
             copy += "-" + os.urandom(12).hex()
-            flags |= os.O_EXCL
-        with open(os.open(copy, flags, 0o600), "wb") as note:
-            note.writelines(lines)
-            note.flush()
-            os.fsync(note.fileno())
-        os.chmod(copy, stat.S_IMODE(os.stat(full).st_mode))
-        written = revision(os.stat(copy))
-        if revision(os.stat(full)) != before:
-            os.remove(copy)
+        written, current = prepare_copy(copy, full, lines, retry)
+        if current != before:
+            discard_scratch(copy, written)
             return False
         if retry:
             return retry_drop(copy, full, before, written, original, b"".join(lines))
         os.replace(copy, full)
         after = revision(os.stat(full))
         # Rename can change ctime. A different inode, size or mtime is not our copy.
-        return before, after if written[:-1] == after[:-1] else None
+        return before, after if revision(written)[:-1] == after[:-1] else None
 
     def entries(self, title):
         """The list entries of the note, and what was saved in the daily notes, as {line: (note, entry)}."""
@@ -346,6 +350,29 @@ class Index:
                         if re.match(r"\d\d:\d\d ", text):
                             found.setdefault(f"{name[:-3]} {text}", (name[:-3], text))
         return found
+
+
+def prepare_copy(copy, full, lines, retry):
+    """Finish and check the copy before it can ever hold a displaced note."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+    if retry:
+        flags |= os.O_EXCL
+    created = None
+    try:
+        with open(os.open(copy, flags, 0o600), "wb") as note:
+            created = os.fstat(note.fileno())
+            note.writelines(lines)
+            note.flush()
+            os.fsync(note.fileno())
+            os.fchmod(note.fileno(), stat.S_IMODE(os.stat(full).st_mode))
+            written = os.fstat(note.fileno())
+        if not os.path.samestat(written, os.stat(copy, follow_symlinks=False)):
+            raise Recovery
+        return written, revision(os.stat(full))
+    except OSError:
+        if retry and created is not None:
+            discard_scratch(copy, created)
+        raise
 
 
 def serve(index, requests=0, answers=1):

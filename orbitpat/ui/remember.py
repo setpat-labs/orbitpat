@@ -31,7 +31,7 @@ class Target:
     receipt: list[str]
     offered: tuple[str, ...] = ()
     said: tuple[str, ...] = ()
-    hidden_offer: bool = False
+    fact_shown: bool = False
 
 
 @dataclass
@@ -67,8 +67,31 @@ class Remember:
         self.saving = threading.Lock()  # Held while facts are written, and to call that off.
         self.called_off = threading.Event()
         self.just_saved, self.just_offered, self.just_said = [], (), ()
-        self.hidden_offer = False
+        self.fact_shown = False
         self.that = Target([])
+
+    def memory_event(self, memory, key, data):
+        """A removal or warning belongs to the chat. Buttons belong only to the current view."""
+        if memory.chat is not self.memory.chat:
+            return
+        current = memory is self.memory
+        if key in ("forgot", "undone"):
+            if key == "undone" and current:
+                self.undoing, self.undo_owners = None, {}
+            self.forgot(*data, current=current)
+        elif key == "note_warning" or (key == "undo_changed" and data and not current):
+            message = data if key == "note_warning" else "The note changed. " + RECOVERY
+            if RECOVERY not in self.note_warning or RECOVERY in message:
+                self.note_warning, self.shown_warning = message, ""
+            self.refresh()
+        elif current:
+            if key == "learned":
+                self.learned(*data)
+            elif key == "undo_changed":
+                self.undo_changed(data)
+            elif key == "fail":
+                self.retry_undo, self.undoing = self.undoing, None
+                self.refresh()
 
     # Asked for
 
@@ -100,9 +123,9 @@ class Remember:
         """Only what was said or saved just before can be "that"."""
         # Each save fills its own list under the notes lock, before the next request can
         # read the file. Stop may discard its spoken reply, but not what was saved.
-        self.that = Target(self.just_saved, self.just_offered, self.just_said, self.hidden_offer)
+        self.that = Target(self.just_saved, self.just_offered, self.just_said, self.fact_shown)
         self.just_saved, self.just_offered, self.just_said = [], (), ()
-        self.hidden_offer = False
+        self.fact_shown = False
         if self.shown_warning == self.note_warning:
             self.note_warning = self.shown_warning = ""
 
@@ -126,7 +149,7 @@ class Remember:
             lines = self.notes.facts()
             gone, maybe = facts.choose(lines, thing)
             never = facts.choose(waiting, thing)[0]
-        elif saved and (that.offered or that.hidden_offer):
+        elif saved and that.fact_shown:
             return "Which should I forget, the fact I showed you or the saved note? Please say the whole sentence."
         elif saved:
             gone, maybe, never = [saved], [], []
@@ -191,10 +214,14 @@ class Remember:
             if learner:
                 learner.join(10)  # It is stopped now. What it had found is in the note then.
             gone = [line for line in added if facts.bare(line) in mistaken and facts.bare(line) not in self.said_in]
+
+            def wanted():
+                # Checked again under the notes lock, immediately before dispatch.
+                return memory.chat is self.memory.chat and all(facts.bare(line) not in self.said_in for line in gone)
+
             try:
                 if gone:
-                    # The same transcript can outlive an Undo button or a tab change.
-                    self.notes.unlearn(gone, owned=True, retry=True, wanted=lambda: memory is self.memory)
+                    self.notes.unlearn(gone, owned=True, retry=True, wanted=wanted)
             except (NoteChanged, Unconfirmed) as error:
                 recovery = isinstance(error, Unconfirmed) or error.recovery
                 message = RECOVERY if recovery else "Please check the correction in your notes."
@@ -314,7 +341,7 @@ class Remember:
     @property
     def saved_text(self):
         """Only show a definite target beside an older Retry Undo."""
-        if not self.just_saved or self.just_offered or self.hidden_offer:
+        if not self.just_saved or self.fact_shown:
             return ""
         return textwrap.shorten(facts.bare(self.just_saved[0]), width=60, placeholder="…")
 
@@ -322,6 +349,19 @@ class Remember:
         """Shows what was remembered, with Undo."""
         self.offering, self.offered = lines, False
         self.refresh()
+
+    def note_displayed(self):
+        """Record what the user saw before recording can hide it, even while Undo is busy."""
+        if not self.remembered or self.retry_undo:
+            return
+        # Any displayed fact competes with a daily save, even when carried over
+        # from a microphone error. Only a fresh offer can itself be removed.
+        self.fact_shown = True
+        if self.deferred:
+            self.just_offered = tuple(self.deferred)
+            self.deferred = []
+        if self.state != "error":
+            self.offered = True
 
     def leave_memory(self, *, same_chat=False, keep_save=False):
         """Invalidate background jobs and onscreen offers. Only Clear and notes off end ownership."""
@@ -332,16 +372,16 @@ class Remember:
             self.memory = Memory(self.memory.chat if same_chat else object())
             if not same_chat:
                 self.added, self.said_in = [], {}
+                self.note_warning = self.shown_warning = ""
         # Turning off learning hides the offer, but cannot resolve an ambiguity
         # in favour of a daily save (whose receipt may still be on its way).
-        self.hidden_offer = keep_save and (self.hidden_offer or bool(self.just_offered))
         if not keep_save:
             self.just_saved = []
+            self.fact_shown = False
         self.just_offered, self.just_said, self.that = (), (), Target([])
         self.waiting, self.offering, self.deferred, self.retry_undo = [], [], [], []
         self.undo_owners, self.undoing = {}, None
         self.offered = False
-        self.note_warning = self.shown_warning = ""
         if self.stop_learning:
             self.picker.stop()
         self.stop_learning = self.learner = self.forget_learner = None

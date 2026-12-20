@@ -1583,6 +1583,64 @@ signal.pause()
         self.assertIn("exactly what", app.response)
         self.assertEqual(notes.facts(), tea + coffee)
 
+    def test_recording_while_retry_is_pending_keeps_the_displayed_fact_and_save_ambiguous(self):
+        app, notes = self.app, self.notes_worker()
+        self.fail_undo(notes.learn(["I like tea"]))
+        coffee = notes.learn(["I like coffee"])
+        app.added.extend(coffee)
+        app.learned(None, [], coffee)
+        self.ask("Remember that my locker is 42.")
+        self.assertIn("“Forget that” removes the new note", self.seen())
+        self.assertNotIn("I like coffee", self.seen())
+        with notes.lock:
+            app.undo()
+            self.assertIn("I like coffee", self.seen())
+            self.assertFalse(app.undo_button.visible)
+            app.show("recording", "", "")
+        self.wait_for(lambda: app.undoing is None, "the completed retry")
+        before = notes.facts()
+        self.assertEqual(set(map(facts.bare, before)), {"I like coffee", "my locker is 42."})
+        self.ask("Forget that.")
+        self.assertIn("Which should I forget", app.response)
+        self.assertEqual(notes.facts(), before)
+
+    def test_redisplaying_a_fact_after_mic_failure_keeps_it_beside_the_new_save(self):
+        app, notes = self.app, self.notes_worker()
+        with mock.patch.object(app, "mic_status", return_value=("", "missing")):
+            app.record()
+        self.assertEqual(app.state, "error")
+        app.learned(None, [], notes.learn(["I like tea"]))
+        self.assertIn("I like tea", self.seen())
+        app.show("recording", "", "")
+        self.ask("Remember that my locker is 42.")
+        self.assertIn("I like tea", self.seen())
+        before = notes.facts()
+        app.toggle_learning()
+        app.show("recording", "", "")
+        self.ask("Forget that.")
+        self.assertIn("Which should I forget", app.response)
+        self.assertEqual(notes.facts(), before)
+
+    def test_redisplaying_a_fact_does_not_make_a_second_forget_delete_it(self):
+        app, notes = self.app, self.notes_worker()
+        exchange = notes._exchange
+
+        def lose_reply(*args):
+            exchange(*args)
+            raise Unconfirmed
+
+        with mock.patch.object(notes, "_exchange", lose_reply):
+            self.review("Remember that my locker is 42.")
+            app.ask()
+            self.wait_for(lambda: app.state == "error", "the lost acknowledgement")
+        app.learned(None, [], notes.learn(["I like tea"]))
+        before = notes.facts()
+        self.ask("Forget that.")
+        self.assertIn("couldn’t confirm", app.response)
+        self.assertIn("I like tea", self.seen())
+        self.ask("Forget that.")
+        self.assertEqual(notes.facts(), before)
+
     def test_retry_undo_refuses_an_external_duplicate_or_replacement(self):
         app, notes = self.app, self.notes_worker()
         unlearn = notes.unlearn
@@ -1673,6 +1731,32 @@ signal.pause()
         app.toggle_notes()
         self.assertNotIn(".orbitpat-copy-", self.seen())
         self.assertFalse(app.remembered)
+
+    def test_recovery_advice_follows_the_chat_without_reviving_old_controls(self):
+        app = self.app
+        warning = "Undo interrupted. " + ui.remember.RECOVERY
+        for key, data in (("undo_changed", True), ("note_warning", warning)):
+            with self.subTest(key=key):
+                memory = app.memory
+                app.set_mode("quick")
+                app.events.put((memory, key, data))
+                app.events.put((memory, "fail", "note"))
+                self.wait_for(app.events.empty, "the stale notifications")
+                app.set_mode("hermes")
+                app.toggle_learning()
+                app.toggle_learning()
+                app.refresh()
+                self.assertIn(".orbitpat-copy-", self.line())
+                self.assertEqual(app.cv.itemcget(app.topline, "state"), "normal")
+                self.assertFalse(app.undo_button.visible or app.remembered)
+                if key == "undo_changed":
+                    app.reset_chat()
+                else:
+                    app.toggle_notes()
+                    app.toggle_notes()
+                app.events.put((memory, key, data))
+                self.wait_for(app.events.empty, "the notification from a forgotten chat")
+                self.assertNotIn(".orbitpat-copy-", self.seen())
 
     def test_a_daily_save_and_a_later_visible_fact_require_clarification(self):
         app, notes = self.app, self.notes_worker()
@@ -1873,6 +1957,57 @@ signal.pause()
         self.ask("No, I said Paris.")
         self.wait_for(lambda: not notes.facts(), "the correction with learning off", 3)
         self.assertFalse(app.waiting or app.remembered)
+
+    def test_a_pending_correction_rechecks_ownership_in_the_retained_chat(self):
+        app, notes = self.app, self.notes_worker()
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda words, stop: (words, len(words))
+        unlearn = notes.unlearn
+        for change in ("tabs", "learning", "later owner", "clear", "notes off"):
+            with self.subTest(change=change), mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+                app.reset_chat()
+                if lines := notes.facts():
+                    unlearn(lines)
+                self.ask("I live in Paris.")
+                self.wait_for(lambda: app.remembered, "the original fact")
+                resume, workers = threading.Event(), []
+
+                def hold(*args, resume=resume, workers=workers, **kwargs):
+                    workers.append(threading.current_thread())
+                    if resume.wait(10):
+                        unlearn(*args, **kwargs)
+
+                with (
+                    mock.patch.object(notes, "unlearn", hold),
+                    mock.patch.object(notes, "_request", wraps=notes._request) as request,
+                ):
+                    try:
+                        self.ask("No, I said Perris.")
+                        self.wait_for(lambda workers=workers: workers and "Perris" in app.memory_text, "the correction")
+                        if change == "tabs":
+                            app.set_mode("quick")
+                            app.set_mode("hermes")
+                        elif change == "learning":
+                            app.toggle_learning()
+                            app.toggle_learning()
+                        elif change == "later owner":
+                            self.ask("I live in Paris.")
+                        elif change == "clear":
+                            app.reset_chat()
+                        else:
+                            app.toggle_notes()
+                            app.toggle_notes()
+                    finally:
+                        resume.set()
+                        for thread in workers:
+                            thread.join(5)
+                            self.assertFalse(thread.is_alive())
+                self.wait_for(app.events.empty, "the correction notification")
+                expected = {"I live in Perris"}
+                if change not in ("tabs", "learning"):
+                    expected.add("I live in Paris")
+                    self.assertFalse(any("drop" in call.args[0] for call in request.call_args_list))
+                self.assertEqual(set(map(facts.bare, notes.facts())), expected)
 
     def test_learning_off_keeps_confirmed_and_unconfirmed_daily_receipts(self):
         app, notes = self.app, self.notes_worker()

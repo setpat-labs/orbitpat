@@ -166,6 +166,42 @@ class IndexTest(VaultFixture):
                 self.assertEqual(path.read_text(), edited)
                 self.assertEqual(list(path.parent.iterdir()), [path])
 
+    def test_retry_cleans_up_only_its_own_unfinished_copy(self):
+        index = self.open()
+        original = "- I like tea\n- I like coffee\n"
+        path = self.write(f"{FOLDER}/About me.md", original)
+        expected = worker.revision(path.stat())
+        for operation in ("fsync", "permissions"):
+            failure = mock.Mock(side_effect=OSError)
+            fail = {"fsync": failure} if operation == "fsync" else {"chmod": failure, "fchmod": failure}
+            with self.subTest(operation=operation), mock.patch.multiple(worker.os, **fail):
+                with self.assertRaises(OSError):
+                    index.drop("About me", ["I like tea"], expected, retry=True)
+                self.assertEqual(list(path.parent.iterdir()), [path])
+                self.assertEqual(path.read_text(), original)
+        backup = path.parent / (".orbitpat-copy-" + "00" * 12)
+        backup.write_text("Earlier recovery file")
+        with mock.patch.object(worker.os, "urandom", return_value=bytes(12)), self.assertRaises(FileExistsError):
+            index.drop("About me", ["I like tea"], expected, retry=True)
+        self.assertEqual(backup.read_text(), "Earlier recovery file")
+
+    def test_failed_copy_does_not_unlink_a_replacement_at_the_scratch_path(self):
+        index = self.open()
+        path = self.write(f"{FOLDER}/About me.md", "- I like tea\n")
+
+        def replace(fd):
+            (scratch,) = path.parent.glob(".orbitpat-copy-*")
+            scratch.unlink()
+            scratch.write_text("Another writer")
+            raise OSError("flush failed")
+
+        with mock.patch.object(worker.os, "fsync", replace), self.assertRaises((worker.Recovery, OSError)) as caught:
+            index.drop("About me", ["I like tea"], worker.revision(path.stat()), retry=True)
+        (backup,) = path.parent.glob(".orbitpat-copy-*")
+        self.assertEqual(backup.read_text(), "Another writer")
+        self.assertEqual(path.read_text(), "- I like tea\n")
+        self.assertIsInstance(caught.exception, worker.Recovery)
+
     def test_retry_compares_bytes_even_if_the_editor_restores_the_timestamp(self):
         index = self.open()
         path = self.write(f"{FOLDER}/About me.md", "- I like tea\n")

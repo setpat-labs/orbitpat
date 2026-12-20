@@ -168,22 +168,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             if key == "note" or (isinstance(turn, int) and (key, data) == ("fail", "note")):
                 self.note_jobs -= 1
                 self.mind_memory()
-            if key in ("forgot", "undone") and isinstance(turn, Memory):
-                if turn.chat is self.memory.chat:
-                    if key == "undone" and turn is self.memory:
-                        self.undoing, self.undo_owners = None, {}
-                    self.forgot(*data, current=turn is self.memory)
-            elif turn is self.memory:
-                if key == "learned":
-                    self.learned(*data)
-                elif key == "undo_changed":
-                    self.undo_changed(data)
-                elif key == "note_warning":
-                    self.note_warning, self.shown_warning = data, ""
-                    self.refresh()
-                elif key == "fail":
-                    self.retry_undo, self.undoing = self.undoing, None
-                    self.refresh()
+            if isinstance(turn, Memory):
+                self.memory_event(turn, key, data)
             elif key == "armed" and turn != self.turn:
                 end(data[0])  # Stop between the detector becoming ready and the microphone opening.
             elif (key, data) == ("fail", "map"):
