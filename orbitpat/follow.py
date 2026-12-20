@@ -1,18 +1,19 @@
 """Right after a place was on the map, "it", "that" and "there" mean that place, and "And Bergen?" asks for a map too.
 
-Nothing is remembered here. The place comes from the exchange before, and from no earlier one: from its question when
-that brought a map, or from its answer when a note says so. So clearing the chat clears this as well. Whenever
-it is not clear which place is meant, the words stay as they are and go to the notes, Wikipedia and a model.
+Use the preceding lookup, or reconstruct it from saved questions on reopening. A note can supply a place too.
+Whenever the place is unclear, the words stay as they are and go to the notes, Wikipedia and a model.
 """
 
 import re
+from dataclasses import dataclass, replace
 
 from . import safety
 from .context import about_a_person, own_people
-from .places import fold, question
+from .places import LINE, MAP, fold, match, question, ways
 
 THANKS = re.compile(r"^(?:(?:thanks|thank you|great|nice|cool)[,.!]* )+", re.IGNORECASE)
 MEANT = r"(?:it|that|this|they)"
+RETRY = (r"(?:(?P<map>show me (?:a|the) map(?: again)?)|find out where it is)(?:,? please)?",)
 # "And Bergen?", "What about Bergen?", "Now show me Bergen." Not "Thanks, Florence."
 NEXT = re.compile(
     r"(?:(?:ok|okay|so|well|please),? )*(?=and|now|then|what|how|show|can|could)(?:(?:and|now|then),? )*"
@@ -20,7 +21,7 @@ NEXT = re.compile(
     r"(?P<a>.+?)(?:,? (?:please|now|then|too|as well))*",
     re.IGNORECASE,
 )
-OTHER_END = re.compile(r"(?:(?:and|what about|how about) )+(?P<way>from|to) (?P<a>.+)", re.IGNORECASE)
+OTHER_END = re.compile(rf"(?:(?:and|what about|how about) )+(?P<way>from|to) (?P<a>.+?){LINE}", re.IGNORECASE)
 # About a disputed area. The second kind names a country: "Is it part of Ukraine?"
 BELONGS = re.compile(
     r"(?:(?:so|and|but) )*(?:"
@@ -33,109 +34,184 @@ APART = re.compile(r"(?:(?:so|and) )*how far (?:apart )?are they(?: apart| (?:aw
 IN = re.compile(r"\bin ((?:[A-Z][\w'-]*)(?:(?:,? (?:(?:of|the|de|da|do|la) )?|-)[A-Z][\w'-]*)*)")
 
 
-def look_up(words, history, right_after, atlas, notes, wiki):
-    """Snippets for the question that the words stand for, if they come `right_after` the end of `history`."""
-    full = complete(words, history, atlas, notes) if right_after else words
-    return atlas.look_up(full, lambda text: wiki(text, history))
+@dataclass(frozen=True)
+class _History:
+    """All recent messages for personal names, but only uninterrupted exchanges for references."""
+
+    messages: tuple
+    depth: int
+    lookups: tuple = ()
+
+    @property
+    def words(self):
+        return self.messages[-2]["content"]
+
+    @property
+    def answer(self):
+        return self.messages[-1]["content"]
+
+    def earlier(self):
+        return _History(self.messages[:-2], self.depth - 1, self.lookups[:-1])
 
 
-def complete(words, history, atlas, notes):
-    """The whole question: "How far is Lisbon from Madrid" for "How far is it from Madrid?". Or just the words."""
-    if len(history) < 2 or safety.given(history[-1]["content"]):
-        return words
+def look_up(words, history, right_after, atlas, notes, wiki, *, depth=None, lookups=()):
+    """Use the resolved places for the map. Only a text source needs an expanded question."""
+    count = len(history) // 2
+    recent = _History(history, count if depth is None else min(depth, count), lookups)
+    full, found = _complete(words, recent, atlas, notes) if right_after else (words, None)
+    return atlas.look_up(full, lambda text: wiki(text, history), found)
+
+
+def complete(words, history, atlas, notes, *, depth=None):
+    """Expand a clear reference for text-only callers. Never pick one of several possible pairs."""
+    count = len(history) // 2
+    full, found = _complete(words, _History(history, count if depth is None else min(depth, count)), atlas, notes)
+    if found and found.kind == "far" and len(found.pairs) == 1 and not question(full)[0]:
+        one, two = map(atlas.reference, found.places)
+        unit = " in miles" if found.miles else ""
+        if found.ways == ("", ""):
+            return f"How far apart are {one} and {two}{unit}"
+        if found.ways[0]:
+            return f"How far is it from {one} to {two}{unit}"
+        return f"How far is {one} {found.ways[1]} {two}{unit}"
+    return full
+
+
+def _complete(words, history, atlas, notes):
+    if not history.depth or safety.given(history.answer):
+        return words, None
     text = " ".join(THANKS.sub("", words.replace("’", "'")).split()).rstrip(" ?!.")
-    full = next(
-        (full for rule in (_it, _next, _other_end, _apart, _belongs) if (full := rule(text, history, atlas, notes))), ""
-    )
-    found = atlas.find(full) if full else None
-    return full if found and found.places else words
+    for rule in (_it, _next, _other_end, _apart, _belongs):
+        result = rule(text, history, atlas, notes)
+        if result:
+            full, found = result
+            if found and found.places:
+                return full, found
+            break
+    return words, None
 
 
 def _before(history, atlas, notes):
-    """The kind and the parts of the question before, if it brought a map. And that question."""
-    words = history[-2]["content"]
-    asked = complete(words, history[:-2], atlas, notes)
-    found = atlas.find(asked)
-    if not found or not found.places or about_a_person(words, "\n".join(snippet.text for snippet in notes(words))):
-        return None, None, ""  # About somebody in the notes there was no map either, see context.gather().
-    return *question(asked), asked
+    """Actual lookup, independent of whether the window managed to draw it."""
+    if history.lookups and history.lookups[-1]:
+        return history.lookups[-1]
+    words = history.words
+    _, found = _complete(words, history.earlier(), atlas, notes)
+    found = found or atlas.find(words)
+    if found and found.places and not about_a_person(words, "\n".join(snippet.text for snippet in notes(words))):
+        return found
+    return None
 
 
-def _place(history, atlas, notes):
-    """The name of the one place that the exchange before was about, or an empty string."""
-    kind, parts, _ = _before(history, atlas, notes)
-    if kind:
-        return parts["a"] if kind != "far" and atlas.named(parts["a"])[0] else ""
-    asked, answer = history[-2]["content"], history[-1]["content"]
+def _place(history, atlas, notes, before):
+    """The single place meant by the previous question, or supported by a note."""
+    if before:
+        return before.places[0] if len(before.places) == 1 else None
+    asked, answer = history.words, history.answer
     names = {name for name in IN.findall(answer) if atlas.named(name)[0] and not atlas.named(name)[1]}
     if len(names) != 1:
-        return ""
+        return None
     (name,) = names
-    town = f" {fold(name.partition(',')[0])} "  # The note says Lisbon, and the answer "Lisbon, Portugal".
-    return name if any(town in f" {fold(snippet.text)} " for snippet in notes(asked)) else ""
+    town = f" {fold(name.partition(',')[0])} "
+    places, _ = atlas.named(name)
+    if len(places) == 1 and any(town in f" {fold(snippet.text)} " for snippet in notes(asked)):
+        return places[0]
+    return None
+
+
+def clipped(words):
+    return words.lower().rstrip(" ?.") in ("can you", "could you")
+
+
+def retry_request(words):
+    return match(RETRY, THANKS.sub("", words))
 
 
 def _it(text, history, atlas, notes):
+    retry = retry_request(text)
+    if retry:
+        # A clipped start followed by the whole question is still one request.
+        if clipped(history.words):
+            history = history.earlier()
+            if not history.depth or safety.given(history.answer):
+                return None
+        text = "Show me a map of it"
     kind, parts = question(text)
     keys = [
         key for key in ("ab" if kind == "far" else "a") if kind and re.fullmatch(f"{MEANT}|there", parts[key], re.I)
     ]
     if len(keys) != 1:
-        return ""
-    (key,), name = keys, _place(history, atlas, notes)
-    if not name:
-        earlier, said, asked = _before(history, atlas, notes)
-        if earlier == "far" and kind == "show":
-            return asked  # The same two places again.
-        # "How far is Porto from Lisbon? And how far is it from Madrid?" is about Porto.
-        if earlier == "far" and key == "a" and parts["a"].lower() == "it" and not _way(said, "a"):
-            name = said["a"]
+        return None
+    before = _before(history, atlas, notes)
+    if retry and retry["map"] and before:
+        # A whole-map replay includes all the original endpoints or namesakes.
+        return history.words, atlas.describe(before.places) if before.kind == "where" else before
+    (key,) = keys
+    place = _place(history, atlas, notes, before)
+    if before and before.kind == "far":
+        if kind == "show" and not retry:
+            return history.words, before
+        # A directional question may have a subject. A symmetric one never does.
+        if key == "a" and parts["a"].lower() == "it" and before.ways in (("", "from"), ("", "to")):
+            place = before.endpoint(0)
+    if not place:
+        return None
     start, end = parts.span(key)
-    return f"{parts.string[:start]}{name}{parts.string[end:]}" if name else ""
+    full = f"{parts.string[:start]}{atlas.reference(place)}{parts.string[end:]}"
+    if kind == "far":
+        a, b = (place, parts["b"]) if key == "a" else (parts["a"], place)
+        return full, atlas.between(a, b, parts["unit"], ways(parts))
+    on_map = kind == "show" or re.search(rf"{MAP}|\bshow me\b", text, re.I)
+    return full, atlas.describe([place], kind, on_map)
 
 
 def _next(text, history, atlas, notes):
     said = NEXT.fullmatch(text)
     if not said or not said.start("a"):
-        return ""
+        return None
+    own = own_people("\n".join(turn["content"] for turn in history.messages[::2]))
+    if own & set(re.findall(r"\w+", said["a"])):
+        return None
     places, doubt = atlas.named(said["a"])
-    own = own_people("\n".join(turn["content"] for turn in history[::2]))
-    if not places or doubt or own & set(re.findall(r"\w+", said["a"])):
-        return ""
-    kind, parts, _ = _before(history, atlas, notes)
-    if kind not in ("where", "show") or not atlas.named(parts["a"])[0]:
-        return ""
-    return f"Where is {said['a']}" if kind == "where" and not said["show"] else f"Show me {said['a']} on the map"
-
-
-def _way(parts, key):
-    """The word in front of a place: "from" or "to"."""
-    way = re.search(r"\b(from|to|between|and) $", parts.string[: parts.start(key)], re.I)
-    return way[1].lower() if way else ""
+    if not places or doubt:
+        return None
+    before = _before(history, atlas, notes)
+    if not before or before.kind == "far" or before.pairs:
+        return None
+    full = f"Where is {said['a']}" if before.kind == "where" and not said["show"] else f"Show me {said['a']} on the map"
+    return full, atlas.find(full)
 
 
 def _other_end(text, history, atlas, notes):
     said = OTHER_END.fullmatch(text)
-    kind, parts, _ = _before(history, atlas, notes) if said else (None, None, "")
-    keys = [key for key in "ab" if kind == "far" and _way(parts, key) == said["way"].lower()]
-    if not keys:
-        return ""
-    start, end = parts.span(keys[0])
-    return f"{parts.string[:start]}{said['a']}{parts.string[end:]}"
+    before = _before(history, atlas, notes) if said else None
+    if not before or said["way"].lower() not in before.ways:
+        return None
+    index = before.ways.index(said["way"].lower())
+    fixed = before.endpoint(1 - index)
+    if not fixed:
+        return None
+    a, b = (fixed, said["a"]) if index else (said["a"], fixed)
+    unit = said["unit"] or ("miles" if before.miles else None)
+    return text, atlas.between(a, b, unit, before.ways)
 
 
 def _apart(text, history, atlas, notes):
-    kind, parts, asked = _before(history, atlas, notes) if APART.fullmatch(text) else (None, None, "")
-    if kind != "show" or atlas.named(parts["a"])[0]:
-        return asked if kind == "far" else ""
-    one, _, two = parts["a"].partition(" and ")
-    return f"How far is {one} from {two}"
+    before = _before(history, atlas, notes) if APART.fullmatch(text) else None
+    if not before or not before.pairs:
+        return None
+    # Keep the endpoints and units, but neither town is the subject of a later "it".
+    if before.kind == "far":
+        return text, replace(before, ways=("", ""))
+    return text, atlas.between(*before.places)
 
 
 def _belongs(text, history, atlas, notes):
     said = BELONGS.fullmatch(text)
     named = [atlas.named(name)[0] for name in said["a"].split(" or ")] if said and said["a"] else []
     if not said or not all(places and places[0].kind == "country" for places in named):
-        return ""
-    name = _place(history, atlas, notes)
-    return f"Where is {name}" if name and not atlas.named(name)[0][0].country else ""
+        return None
+    place = _place(history, atlas, notes, _before(history, atlas, notes))
+    if place and not place.country:
+        return f"Where is {place.name}", atlas.describe([place], "where")
+    return None

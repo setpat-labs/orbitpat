@@ -20,21 +20,32 @@ TOWNS = """
 barcelona|Barcelona|ES|Catalonia|41.3888|2.1590|1686208|
 berlin|Berlin|DE||52.5244|13.4105|3426354|c
 bergen|Bergen|NO|Vestland|60.3930|5.3242|291940|
+boston|Boston|US|Massachusetts|42.3584|-71.0598|653833|
+cambridge|Cambridge|GB|England|52.2000|0.1167|145674|
+cambridge|Cambridge|US|Massachusetts|42.3751|-71.1056|118403|
 florence|Florence|IT|Tuscany|43.7793|11.2463|349296|
 florida|Florida|US|Elsewhere|21.5246|-78.2258|63007|!
 jupiter|Jupiter|US|Florida|26.9342|-80.0942|62707|?
+kansas city|Kansas City|US|Missouri|39.0997|-94.5786|475378|
+kansas city|Kansas City|US|Kansas|39.1142|-94.6275|152933|
 lisbon|Lisbon|PT|Lisbon|38.7251|-9.1498|517802|c
 madrid|Madrid|ES|Madrid|40.4165|-3.7026|3255944|c
 oslo|Oslo|NO|Oslo|59.9127|10.7461|709037|c
 paris|Paris|FR|Île-de-France|48.8534|2.3488|2138551|c
 paris|Paris|US|Texas|33.6609|-95.5555|24782|
 porto|Porto|PT|Porto|41.1496|-8.6110|249633|
+portugal|Portugal|US|Elsewhere|40|-80|20000|
+reading|Reading|GB|England|51.4562|-0.9711|318014|?
+sarajevo|Sarajevo|BA||43.8486|18.3564|696731|c
 simferopol|Simferopol|||44.9572|34.1108|336460|
+singapore|Singapore|SG||1.2897|103.8501|5638700|c
+singapore|Singapore|US|Elsewhere|41|-80|20000|
 springfield|Springfield|US|Missouri|37.2153|-93.2982|170188|
 springfield|Springfield|US|Massachusetts|42.1015|-72.5898|155929|
 springfield|Springfield|US|Illinois|39.8017|-89.6437|114394|
+sydney|Sydney|AU|New South Wales|-33.8679|151.2073|5557233|
 """
-OTHERS = SHAPES["others"] | {"NO": "Norway"}
+OTHERS = SHAPES["others"] | {"NO": "Norway", "BA": "Bosnia and Herzegovina"}
 COUNTRIES = [*SHAPES["countries"], ["RU", ["", "Russia"], "", [[0]]], ["SY", ["", "Syria"], "", [[0]]]]
 FILE = "\n".join(
     [
@@ -48,6 +59,18 @@ NOTES = ["My brother lives in Lisbon.", "My sister lives in Porto, in the north.
 
 # What was asked before > what is said now = the question that it stands for.
 FOLLOW = """
+Where are Lisbon and Madrid on the map? > Can you show me the map again? = Show me a map of Lisbon and Madrid.
+Where are Lisbon and Madrid on the map? > How far apart are they? = How far is Lisbon from Madrid?
+Where is Lisbon? > Can you please show me the map again? = Show me a map of Lisbon.
+Show me a map of Lisbon. > Please show me the map again. = Show me a map of Lisbon.
+Show me Lisbon on the map. > Can you show me the map again, please? = Show me Lisbon on the map.
+How far apart are Lisbon and Madrid? > Can you show me the map again? = How far apart are Lisbon and Madrid?
+How far is Lisbon from Madrid? > Can you find out where it is? = Show me a map of Lisbon.
+Show me a map of Lisbon and Madrid. > Can you show me the map again? = Show me a map of Lisbon and Madrid.
+How far is Lisbon from Madrid? > Can you show me a map? = How far is Lisbon from Madrid?
+Show me a map of Porto Portugal. > Can you > Can you find out where it is? = Show me a map of Porto.
+Show me a map of Porto Portugal and give me context about the city. > Can you show me a map? = Show me a map of Porto.
+Show me a map of Porto, Portugal. > Can you find out where it is? = Show me a map of Porto.
 Show me Lisbon on the map. > And how far is it from Madrid? = How far is Lisbon from Madrid?
 Show me Lisbon on the map. > How far is it to Madrid? = How far is Lisbon from Madrid?
 Show me Lisbon on the map. > How far is that from Porto? = How far is Lisbon from Porto?
@@ -62,6 +85,8 @@ Where is Lisbon? > Show me where it is. = Show me where Lisbon is.
 Where is Lisbon? > Where is that on the map? = Where is Lisbon on the map?
 Where is Lisbon? > And Porto? = Where is Porto?
 Where is Paris, Texas? > Show it on the map. = Show me Paris, Texas on the map.
+Show me a map of Paris. > Can you show me the map again? = Show me a map of Paris.
+Show me a map of Paris, Texas. > How far is it from Porto? = How far is Paris, Texas from Porto?
 Where is Portugal? > Can I see it on a map? = Show me Portugal on the map.
 Show me Oslo on the map. > And Bergen? = Show me Bergen on the map.
 Show me Oslo on the map. > What about Bergen? = Show me Bergen on the map.
@@ -96,6 +121,13 @@ Where does my brother live? > Show me that on the map. > And Oslo? = Show me Osl
 """
 # What was asked before > what is said now. Today's way stays: notes, Wikipedia, and then a model.
 ORDINARY = """
+Show me a map of Paris. > How far is it from Porto?|Can you find out where it is?
+Where are Lisbon and Madrid on the map? > Can you find out where it is?
+How far apart are Lisbon and Madrid? > Can you find out where it is?|How far is it from Porto?
+What is the distance between Lisbon and Madrid? > Can you find out where it is?
+How far is it from Lisbon to Madrid? > Can you find out where it is?
+Show me a map of Lisbon and Madrid. > Can you find out where it is?
+Show me Lisbon on the map. > What is my password? > Can you > Can you find out where it is?
 Show me Lisbon on the map. > And how tall is it?|How many people live there?|What can I eat there?|Is it big?|And you?
 Show me Lisbon on the map. > And then?|And why?|Thanks.|And the weather?|What about dinner?|What about my sister?
 Show me Lisbon on the map. > And Marta?|How far is it?|How far is it from here?|How far is it from my house?|And now?
@@ -210,6 +242,39 @@ class FollowTest(unittest.TestCase):
                 self.assertIsNone(self.look_up(words, history, right_after=False))
                 self.assertIsNone(self.look_up(words, ()))
 
+    def test_a_cold_or_unavailable_map_keeps_the_wikipedia_follow_up(self):
+        history = pair("Tell me about cities.", "There are many.")
+        file = self.atlas.file
+        article = context.Snippet("Wikipedia", "New York", "An offline article.")
+        for state in ("cold", "missing", "corrupt"):
+            if state == "missing":
+                file.unlink()
+            if state == "corrupt":
+                file.write_text("invalid")
+            atlas = Atlas(Config(data_dir=file.parent.parent))
+            wiki = mock.Mock(return_value=[article])
+            words = "What about New York?"
+            found = follow.look_up(words, history, True, atlas, notes, wiki)
+            wiki.assert_called_once_with(words, history)
+            self.assertIn(article.text, context.prompt(words, found))
+
+    def test_an_interruption_limits_place_references_but_not_personal_names(self):
+        history = self.chat(["What should I get my daughter Florence for her birthday?", "Show me a map of Paris."])
+        more = mock.Mock(return_value=[])
+        for words in ("And Florence?", "What about Florence?"):
+            self.assertFalse(follow.look_up(words, history, True, self.atlas, notes, more, depth=1))
+            more.assert_called_with(words, history)
+        found = follow.look_up("And Berlin?", history, True, self.atlas, notes, more, depth=1)
+        self.assertEqual(found[0].found.places[0].name, "Berlin")
+        # Reconstructing the last question on a retry must respect the same guard.
+        history += tuple(pair("And Florence?", "A book would be nice."))
+        self.assertFalse(follow.look_up("Show me the map again.", history, True, self.atlas, notes, more, depth=2))
+
+    def test_a_named_follow_up_can_be_the_first_lookup_after_reopening(self):
+        history = pair("Show me Oslo on the map.", "Oslo is in Norway.")
+        self.assertFalse(self.atlas.loaded)
+        self.assertEqual(self.look_up("And Bergen?", history).places[0].name, "Bergen")
+
     def test_somebody_in_a_note_is_not_the_place_before(self):
         def own(words):
             return [context.Snippet("Note", "Family", "My daughter Florence lives in Oslo.")]
@@ -254,6 +319,186 @@ class FollowTest(unittest.TestCase):
             self.assertEqual((found.answer, found.line), ("Lisbon is in Portugal. Madrid is in Spain.", ""))
         # Which Springfield? As with a distance, Orbit asks back.
         self.assertIn("Please ask again", self.look_up("Show me Oslo and Springfield on the map.").answer)
+
+    def test_apart_keeps_both_towns_without_choosing_a_subject(self):
+        for a, b in (("Lisbon", "Madrid"), ("Madrid", "Lisbon")):
+            for first in (
+                f"Where are {a} and {b} on the map?",
+                f"Show me a map of {a} and {b}.",
+                f"How far is {a} from {b} in miles?",
+            ):
+                with self.subTest(first):
+                    history = self.chat([first, "How far apart are they?"])
+                    replay = self.look_up("Can you show me the map again?", history)
+                    self.assertEqual([p.name for p in replay.places], [a, b])
+                    self.assertIn("miles" if "miles" in first else "km", replay.line)
+                    for words in ("How far is it from Porto?", "Can you find out where it is?", "And from Porto?"):
+                        self.assertIsNone(self.look_up(words, history), words)
+
+    def test_a_conjunction_inside_an_endpoint_does_not_change_the_pair(self):
+        city = "Sarajevo, Bosnia and Herzegovina"
+        for a, b in ((city, "Madrid"), ("Madrid", city)):
+            for first in (
+                f"How far is {a} from {b} in miles?",
+                f"How far is it from {a} to {b}?",
+                f"How far apart are {a} and {b}?",
+                f"Show me a map of {a} and {b}.",
+            ):
+                with self.subTest(first):
+                    initial = self.look_up(first)
+                    distance = self.look_up("How far apart are they?", self.chat([first]))
+                    self.assertEqual(distance.places, initial.places)
+                    self.assertIn("miles" if "miles" in first else "km", distance.line)
+                    history = self.chat([first, "How far apart are they?", "Show me the map again."])
+                    for words in ("Can you find out where it is?", "How far is it from Porto?", "And from Porto?"):
+                        self.assertIsNone(self.look_up(words, history))
+
+    def test_retries_keep_the_resolved_endpoint_or_leave_it_open(self):
+        locate = "Can you find out where it is?"
+        replay = "Can you show me the map again?"
+        for first in ("How far is Paris from Madrid?", "How far is Paris, Texas from Madrid?"):
+            history = self.chat([first])
+            original = self.look_up(first)
+            self.assertEqual(self.look_up(locate, history).places, original.places[:1])
+            self.assertEqual(self.look_up(replay, history), original)
+            self.assertEqual(self.look_up("And from Porto?", history).places[0], original.places[0])
+        first = "How far is Cambridge from Boston?"
+        history = self.chat([first])
+        self.assertIn("Cambridge in Massachusetts", history[-1]["content"])
+        self.assertIsNone(self.look_up(locate, history))
+        self.assertIsNone(self.look_up("And from Madrid?", history))
+        self.assertEqual(self.look_up(replay, history), self.look_up(first))
+
+    def test_a_clarification_keeps_the_agreed_end_and_the_unit(self):
+        for first, direction in (
+            ("How far is Lisbon from Springfield in miles?", "from"),
+            ("How far is it from Springfield to Lisbon in miles?", "from"),
+            ("How far is it from Lisbon to Springfield?", "to"),
+        ):
+            with self.subTest(first):
+                initial = self.look_up(first)
+                self.assertIn("Please ask again", initial.answer)
+                self.assertEqual([p.name for p in initial.places], ["Springfield", "Springfield"])
+                self.assertFalse(initial.line)
+                answer = self.look_up(f"And {direction} Springfield, Illinois?", self.chat([first]))
+                self.assertEqual(answer, self.look_up(first.replace("Springfield", "Springfield, Illinois")))
+                self.assertIn("4,100 miles" if "miles" in first else "km", answer.line)
+        for first in ("How far is Cambridge from Springfield?", "How far apart are Lisbon and Springfield?"):
+            self.assertIsNone(self.look_up("And from Springfield, Illinois?", self.chat([first])))
+
+    def test_a_replacement_endpoint_accepts_the_same_modifiers_as_a_full_distance(self):
+        for first, second, line in (
+            ("Lisbon from Madrid", "And from Porto in miles", "170 miles"),
+            ("Lisbon from Madrid in miles", "What about from Porto, please", "170 miles"),
+            ("Lisbon from Madrid in miles", "And from Porto in kilometres", "270 km"),
+            ("Lisbon to Madrid in miles", "How about to Porto in km, please", "270 km"),
+            ("it from Madrid to Lisbon", "And from Porto in a straight line", "270 km"),
+            ("it from Lisbon to Madrid", "And to Porto as the crow flies", "270 km"),
+            ("Lisbon from Springfield in miles", "And from Springfield, Illinois, please", "4,100 miles"),
+            ("it from Lisbon to Springfield", "And to Springfield, Illinois in miles", "4,100 miles"),
+            ("it from Springfield to Lisbon in miles", "And from Springfield, Illinois in kilometers", "6,700 km"),
+        ):
+            with self.subTest(first, second=second):
+                history = self.chat([f"How far is {first}?"])
+                found = self.look_up(second + "?", history)
+                self.assertEqual(found.line, line + ", straight line")
+                self.assertEqual(found, self.atlas.find(follow.complete(second, history, self.atlas, notes)))
+        history = self.chat(["How far is Paris, Texas from Madrid in miles?"])
+        found = self.look_up("And from Sarajevo, Bosnia and Herzegovina in km?", history)
+        self.assertEqual([p.region for p in found.places], ["Texas", ""])
+        self.assertFalse(found.miles)
+        for bad in (
+            "And to Porto in miles?",
+            "And from Porto by car?",
+            "And from there, please?",
+            "And from my house?",
+        ):
+            self.assertIsNone(self.look_up(bad, history), bad)
+        history = self.chat(["How far apart are Lisbon and Madrid?"])
+        self.assertIsNone(self.look_up("And from Porto in miles?", history))
+        full = follow.complete("How far apart are they?", history, self.atlas, notes)
+        self.assertEqual(self.atlas.find(full), self.look_up("How far apart are they?", history))
+
+    def test_nearby_regions_remain_distinct_for_articles_and_recall(self):
+        self.assertEqual(len(self.atlas.named("Kansas City")[0]), 1)
+        for region, other in (("Missouri", "Kansas"), ("Kansas", "Missouri")):
+            name = f"Kansas City, {region}"
+            right = context.Snippet("Wikipedia", "Kansas City", f"Kansas City is a city in {region}.")
+            wrong = context.Snippet("Wikipedia", "Kansas City", f"Kansas City is a city in {other}.")
+            history = self.chat([f"Show me a map of {name}."])
+            wiki = mock.Mock(return_value=[wrong, right])
+            article, source = follow.look_up("Where is it?", history, True, self.atlas, notes, wiki)
+            wiki.assert_called_once_with(f"Where is {name}", history)
+            self.assertEqual(article, right)
+            self.assertEqual(source.found.places[0].region, region)
+            challenge = f"Did you show me a map of Kansas City, {other}?"
+            self.assertEqual(
+                self.atlas.about(challenge, source.found.places), f"Maps in this conversation showed {name}."
+            )
+            found = self.look_up("How far is it from Lisbon?", history)
+            self.assertEqual(found.places[0].region, region)
+            self.assertIn(region, found.answer)
+
+    def test_geographic_clues_distinguish_towns_from_other_meanings(self):
+        for name, region, text in (
+            ("Jupiter", "Florida", "Jupiter is a planet visible from Florida."),
+            ("Reading", "England", "Reading is a way of understanding written words."),
+        ):
+            wrong = context.Snippet("Wikipedia", name, text)
+            right = context.Snippet("Wikipedia", f"{name}, {region}", f"A town in {region}.")
+            for form in (f"{name}, {region}", f"{name} in {region}"):
+                history = self.chat([f"Show me a map of {form}."])
+                wiki = mock.Mock(return_value=[wrong, right])
+                article, source = follow.look_up("Where is it?", history, True, self.atlas, notes, wiki)
+                wiki.assert_called_once_with(f"Where is {name}, {region}", history)
+                self.assertEqual(article, right)
+                self.assertEqual(source.found.places[0].label(), right.title)
+                wiki.return_value = [wrong]
+                for words in ("Where is it?", f"Where is {form}?"):
+                    (source,) = follow.look_up(words, history, True, self.atlas, notes, wiki)
+                    self.assertIn(region, source.found.answer)
+            wiki = mock.Mock(return_value=[wrong])
+            self.assertEqual(follow.look_up(f"Where is {name}?", (), True, self.atlas, notes, wiki), [wrong])
+            self.assertIsNone(self.look_up(f"What about {name}?", self.chat(["Show me a map of Lisbon."])))
+
+    def test_only_a_countrys_own_same_named_capital_can_stand_for_it(self):
+        for country in ("Singapore", "Portugal", "Crimea"):
+            history = self.chat([f"Show me a map of {country}."])
+            for words in ("How far is it from Sydney?", "How far is Sydney from there?"):
+                with self.subTest(country, words=words):
+                    found = self.look_up(words, history)
+                    if country != "Singapore":
+                        self.assertIsNone(found)
+                        continue
+                    self.assertIn("6,300 km", found.line)
+                    self.assertEqual({p.country for p in found.places}, {"Singapore", "Australia"})
+                    self.assertEqual(found, self.look_up(words.replace("it", country).replace("there", country)))
+
+    def test_a_namesake_keeps_its_qualifier_when_searching_for_an_article(self):
+        texas = context.Snippet("Wikipedia", "Paris, Texas", "A city in Texas.")
+        france = context.Snippet("Wikipedia", "Paris", "Paris is the capital of France.")
+        illinois = context.Snippet("Wikipedia", "Springfield, Illinois", "The capital of Illinois.")
+        other = context.Snippet("Wikipedia", "Springfield, Missouri", "A city in the United States.")
+        mixed = context.Snippet("Wikipedia", "Paris", "Paris in Texas shares its name with the capital of France.")
+        both = context.Snippet("Wikipedia", "Paris", "Paris is in Texas. Paris is also the capital of France.")
+        for name, right, wrong in (
+            ("Paris, Texas", texas, france),
+            ("Paris, France", france, texas),
+            ("Springfield, Illinois", illinois, other),
+        ):
+            with self.subTest(name):
+                history = self.chat([f"Show me a map of {name}."])
+                wiki = mock.Mock(return_value=[wrong, right])
+                articles = follow.look_up("Where is it?", history, True, self.atlas, notes, wiki)
+                wiki.assert_called_once_with(f"Where is {name}", history)
+                self.assertEqual(articles[:-1], [right])
+                self.assertIn(name.split(", ")[1], articles[-1].text)
+                for results in ([wrong], [mixed], [both], []):
+                    wiki.return_value = results
+                    for words in ("Where is it?", f"Where is {name}?"):
+                        (source,) = follow.look_up(words, history, True, self.atlas, notes, wiki)
+                        self.assertIn(name.split(", ")[1], source.found.answer)
+                        self.assertNotIn("Wikipedia", source.source)
 
 
 if __name__ == "__main__":

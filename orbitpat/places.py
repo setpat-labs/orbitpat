@@ -11,11 +11,12 @@ import re
 import threading
 import unicodedata
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 from . import processes
 from .chart import World
 from .context import Snippet
+from .sentences import LONGEST
 
 EARTH = 6371.0088  # Its mean radius in kilometres.
 MILE = 1.609344
@@ -33,9 +34,35 @@ WHERE = (
 )
 SEE = r"(?:show|find|mark)(?: me)?|(?:(?:can|could|may) i|let me|i want to|(?:i'd|i would) (?:like|love) to) see"
 HAVE = r"(?:give|get)(?: me)?|open|pull up|bring up|do you have|i want|(?:i'd|i would) like"
+# Keep a request for context out of the name, without swallowing a second town.
+CONTEXT = (
+    r"(?:,? and (?:give me (?:some |a little )?context(?: about (?:the city|the town|it))?"
+    r"|tell me (?:a little |more )?about (?:the city|the town|it)))?"
+)
 SHOW = (
-    rf"(?:{SEE}) (?P<a>.+?)(?: to me)?(?:'s (?:place|position))? {MAP}(?:,? please)?",
-    rf"(?:(?:{SEE}|{HAVE}) )?(?:(?:a|the|your) )?map of (?P<a>.+?)(?:,? please)?",
+    rf"(?:{SEE}) (?P<a>.+?)(?: to me)?(?:'s (?:place|position))? {MAP}{CONTEXT}(?:,? please)?",
+    rf"(?:(?:{SEE}|{HAVE}) )?(?:(?:a|the|your) )?map of (?P<a>.+?){CONTEXT}(?:,? please)?",
+)
+COUNT = (
+    r"how many (?:towns|cities|places|towns and cities|cities and towns) "
+    r"(?:do you have |are (?:there )?|can you show )?(?:(?:um|uh) )?(?:on|in) (?:your|the) (?:offline )?maps?",
+    r"how many (?:towns|cities|places) does (?:the|your) map (?:have|cover|show)",
+)
+CAPABILITY = (
+    r"(?:do you )?(?:show|display|draw|open|have|support)(?: me)? "
+    r"(?:(?:a|an|the|your|any) )?(?:offline )?maps?(?: again)?(?:,? please)?",
+    r"can i see (?:a |the |your )?map",
+)
+# Commas separate names and qualifiers. Only abbreviations may contain a
+# full stop, so a second sentence stays a question for the model.
+NAMES = r"(?: of (?P<names>(?:\b(?:St|Ste|Mt|Ft)\.|[\w', -])+))?"
+HISTORY = (
+    r"(?:what|which) maps? (?:did|have) you (?:just )?(?:show|shown)(?: me)?(?: earlier)?",
+    r"what did you (?:just )?show me on (?:the|your) map",
+    rf"(?:did|have|didn't) you (?:just )?(?:show|shown)(?: me)? (?:a |any |the )?maps?{NAMES}",
+    r"(?:(?:that's (?:strange|odd) because|but|earlier) )?you "
+    rf"(?:just |already )?showed me (?:a |the )?maps?{NAMES}",
+    r"he just showed me a map",  # A clipped challenge. Do not take other people's maps for ours.
 )
 UNIT = r"(?P<unit>miles|kilomet(?:re|er)s|km)"
 LINE = rf"(?:,? (?:in {UNIT}|in a straight line|as the crow flies|please))*"
@@ -47,6 +74,7 @@ FAR = (
     rf"how many {UNIT} (?:is it|are there) (?:from|between) (?P<a>.+?) (?:to|and) (?P<b>.+?)(?: please)?",
 )
 SMALL = set("of the and de del la le les di da do dos upon on am an der den by sur el al in au aux es ez i".split())
+KIND = re.compile(r"^(?:the )?(city|town|country|capital) (?:of )?(?=[A-Z])")
 
 
 def fold(name):
@@ -68,6 +96,25 @@ class Place:
     people: int = 0
     capital: bool = False
     number: int = -1  # Of a country or an area in the file.
+    # Clues from the lookup, independent of the town's geographic identity.
+    qualifier: str = field(default="", compare=False)
+    doubtful: bool = field(default=False, compare=False)
+    shared_region: bool = field(default=False, compare=False)
+
+    @property
+    def identity(self):
+        """Alternate spellings of a town share the geographic fields used for coverage."""
+        if self.kind == "town":
+            return self.country, self.region, self.lat, self.lon, self.people
+        return self.kind, self.number
+
+    @property
+    def coordinates(self):
+        return f" ({self.lat:.2f}°, {self.lon:.2f}°)"
+
+    @property
+    def region_given(self):
+        return bool(self.qualifier and self.qualifier == self.region and self.region != self.name)
 
     @property
     def where(self):
@@ -76,6 +123,26 @@ class Place:
             return "in a disputed area"
         return f"in {self.country}" + (f", region {self.region}" if self.region not in ("", self.name) else "")
 
+    def label(self, others=(), *, plain=False):
+        """The name by a marker or in recall. Distinguish namesakes in each country separately."""
+        if self.kind == "area" or self.kind == "town" and not self.country:
+            return f"{self.name}, disputed area"
+        if self.kind == "country" or plain and not self.region_given:
+            return self.name
+        more = self.country.removeprefix("the ")
+        same_country = any(p.country == self.country for p in others)
+        if not self.shared_region and (
+            self.region_given
+            or (others or self.doubtful)
+            and self.region not in ("", self.name)
+            and (more == "United States" or same_country)
+        ):
+            more = self.region
+        label = f"{self.name}, {more}" if more and more != self.name else self.name
+        if others and (label == self.name or any((p.country, p.region) == (self.country, self.region) for p in others)):
+            return label + self.coordinates
+        return label
+
 
 @dataclass(frozen=True)
 class Found:
@@ -83,6 +150,16 @@ class Found:
     facts: str = ""  # What the model has to know, so that its words fit the map.
     answer: str = ""  # The whole answer, when code can give it.
     line: str = ""  # What stands at the line between two places: "500 km, straight line".
+    # Context for another lookup, separate from the answer and the visible markers.
+    kind: str = field(default="show", compare=False)
+    pairs: tuple = ()  # All plausible endpoint pairs, even when only the first line is drawn.
+    ways: tuple = field(default=("", ""), compare=False)
+    miles: bool = False
+
+    def endpoint(self, index):
+        """A follow-up can keep an endpoint only if every interpretation agrees."""
+        choices = {pair[index] for pair in self.pairs}
+        return choices.pop() if len(choices) == 1 else None
 
 
 @dataclass(frozen=True)
@@ -120,6 +197,16 @@ def question(words):
     return next(((kind, parts) for kind, patterns in kinds if (parts := match(patterns, words))), (None, None))
 
 
+def ways(parts):
+    """Which endpoint follows 'from' or 'to'? Symmetric distances have no subject."""
+
+    def before(key):
+        word = re.search(r"\b(from|to|between|and) $", parts.string[: parts.start(key)], re.I)
+        return word[1].lower() if word else ""
+
+    return before("a"), before("b")
+
+
 PLURAL = re.compile(r"(Heights|Islands|Lands|Territories)$")
 # The regions of the United Nations, in words that are right for every country there: Mexico, Australia, Micronesia.
 SAID = {
@@ -132,8 +219,32 @@ SAID = {
 
 def looks_like_name(words):
     """Names have capitals, and speech recognition writes them: "where is the bathroom" asks for no place."""
-    words = [word for word in re.split(r"[\s-]+", words) if word.lower() not in SMALL]
+    words = [word for word in re.split(r"[\s,-]+", words) if word and word.lower() not in SMALL]
     return bool(words) and all(word[0].isupper() or word[0].isdigit() or word[0] == "'" for word in words)
+
+
+def map_subject(name):
+    """Some other kinds of maps routinely have capitalized titles too."""
+    name = KIND.sub("", name)
+    other = r"(?:the )?(?:solar system|milky way|universe|galaxy|middle[- ]earth|human (?:body|brain)|nervous system)"
+    return looks_like_name(name) and not re.fullmatch(other, name, re.I)
+
+
+def map_topic(words):
+    """A question about the map itself, or an explicit request for a map of a place. No file access."""
+    if "map" not in words.lower():
+        return ""
+    if history := match(HISTORY, words):
+        names = history.groupdict().get("names")
+        return "history" if not names or map_subject(names) else ""
+    if match(COUNT, words):
+        return "count"
+    if match(CAPABILITY, words):
+        return "capability"
+    kind, parts = question(words)
+    if kind == "show" or kind == "where" and re.search(MAP, words, re.I):
+        return "show" if map_subject(parts["a"]) else ""
+    return ""
 
 
 class Atlas:
@@ -141,6 +252,7 @@ class Atlas:
         self.file, self.lock, self.loaded = config.map_file, threading.Lock(), False
         self.shapes, self.towns, self.shaped = {}, {}, None
         self.countries, self.areas, self.codes, self.regions = {}, {}, {}, defaultdict(set)
+        self.country_names = {}
 
     def load(self):
         """Reads the file once. Returns whether there is a whole one."""
@@ -172,6 +284,9 @@ class Atlas:
         if unknown := {code for found in regions.values() for code in found} - set(codes):
             raise ValueError(f"countries without a name: {unknown}")
         areas = {fold(name): Place("area", name, number=i) for i, (name, _) in enumerate(shapes["areas"]) if name}
+        # Some countries (including small islands) only have a name in the towns table.
+        self.country_names = {fold(name.removeprefix("the ")): name for name in codes.values() if name}
+        self.country_names.update({key: place.country for key, place in countries.items()})
         self.towns, self.regions, self.codes = towns, {fold(r): c for r, c in regions.items() if r}, codes
         self.countries, self.areas, self.shapes = countries, areas, shapes
 
@@ -186,46 +301,185 @@ class Atlas:
     def named(self, words, countries=True):
         """(places with this name, how much that is in doubt: "" not at all, "?" it is also a word, "!" very much)."""
         words = words.strip(" ,")
-        kind = re.match(r"(?:the )?(city|town|country|capital) (?:of )?(?=[A-Z])", words)
+        kind = KIND.match(words)
         words = words[kind.end() :] if kind else words
         bare = re.sub(r"^the ", "", words, flags=re.IGNORECASE)
-        if not looks_like_name(words):
+        # A follow-up to a restored exchange can ask for a name before find() runs.
+        if not looks_like_name(words) or not self.load():
             return [], ""
         place = None if kind and kind[1] != "country" else self.countries.get(fold(bare)) or self.areas.get(fold(bare))
         if place and countries:
             return [place], ""
-        rows = self.towns.get(fold(words))
-        if place and not (rows and "\tc" in rows[0] and fold(rows[0].split("\t")[1]) == fold(words)):
-            return [], ""  # Jamaica is not the part of New York here. Singapore is a town as well.
-        if rows and not (kind and kind[1] == "country"):
-            return self._towns(rows), "" if kind else rows[0].split("\t")[7].replace("c", "")
-        parts = re.fullmatch(r"(.+?)(?:, | in )(.+)", words)  # "Paris, Texas"
-        if not parts:
+        if kind and kind[1] == "country":
             return [], ""
-        country, region = self.countries.get(fold(re.sub(r"^the ", "", parts[2], flags=re.IGNORECASE))), fold(parts[2])
-        places = self._towns(self.towns.get(fold(parts[1]), ()))
-        return [p for p in places if fold(p.region) == region or country and p.country == country.country], ""
+        rows = self.towns.get(fold(words))
+        if place:
+            # The spelling may be an alias registered for both the country and its capital.
+            return self._capital(place, fold(words)), ""
+        if rows:
+            return self._towns(rows), "" if kind else rows[0].split("\t")[7].replace("c", "")
+        # "in" may belong to either the town or its region. Prefer a comma,
+        # then try the longest town name that leaves a matching qualifier.
+        for split in [*re.finditer(", ", words), *reversed(list(re.finditer(" in ", words)))]:
+            town, qualifier = words[: split.start()], words[split.end() :]
+            towns = self._towns(self.towns.get(fold(town), ()), self._country(qualifier), fold(qualifier))
+            if towns:
+                return towns, ""
+        # Speech often omits the comma. Keep exact names first, then try a whole country
+        # suffix. A matching town must actually be in that country.
+        matches = []
+        for space in re.finditer(" ", words):
+            country = self._country(words[space.end() :])
+            if country:
+                rows = self.towns.get(fold(words[: space.start()]), ())
+                matches.extend(self._towns(rows, country))
+        return list(dict.fromkeys(matches)), ""
 
-    def _towns(self, rows):
+    def _capital(self, place, key=None):
+        if place.kind != "country":
+            return []
+        key = key or fold(place.name)
+        return [
+            town
+            for town in self._towns(self.towns.get(key, ()), place.country)
+            if town.capital and fold(town.name) == key
+        ]
+
+    def _country(self, words):
+        return self.country_names.get(fold(re.sub(r"^the ", "", words, flags=re.IGNORECASE)))
+
+    def _towns(self, rows, country=None, area=None):
         places = []
         for row in rows:
             _, name, code, region, lat, lon, people, marks = row.split("\t")
-            town = Place("town", name, self.codes[code], region, float(lat), float(lon), int(people), "c" in marks)
+            # Border towns can share a name and be much closer than TWICE.
+            if (country or area) and self.codes[code] != country and fold(region) != area:
+                continue
+            qualifier = region if area and fold(region) == area else (country or "").removeprefix("the ")
+            town = Place(
+                "town",
+                name,
+                self.codes[code],
+                region,
+                float(lat),
+                float(lon),
+                int(people),
+                "c" in marks,
+                qualifier=qualifier,
+                doubtful=bool(marks.replace("c", "")),
+            )
             if all(distance(town, other) > TWICE for other in places):
                 places.append(town)
+        # A region name can match in several countries. Keep that distinction
+        # even when a distance or a follow-up shows just one of these towns.
+        if area and len({p.country for p in places if p.region_given}) > 1:
+            return [replace(p, shared_region=True) if p.region_given else p for p in places]
         return places
 
     # Questions
 
-    def look_up(self, words, more):
+    def about(self, words, shown=()):
+        """Answer about the installed map or previous displays without asking a language model."""
+        topic = map_topic(words)
+        if topic == "history":
+            if not shown:
+                return "I can't confirm which maps appeared in this conversation."
+            # Only drawn places can enter the answer. Other records merely
+            # tell us when a bare name would leave the location unclear.
+            asked = match(HISTORY, words).groupdict().get("names")
+            labels = []
+            for place in shown:
+                others = self._others(place, [p for p in shown if p.name == place.name])
+                qualify = others or place.doubtful or place.region_given or asked and fold(place.name) in fold(asked)
+                labels.append(place.label(others) if qualify else place.name)
+            answer = "Maps in this conversation showed " + ", ".join(labels) + "."
+            if len(answer) <= LONGEST:
+                return answer
+            # Keep all six entries, including the ends that distinguish namesakes.
+            prefix = "Maps showed "
+            width = (LONGEST - len(prefix) - 1 - 2 * (len(labels) - 1)) // len(labels)
+            for i, place in enumerate(shown):
+                if len(labels[i]) > width:
+                    suffix = place.coordinates if place.kind == "town" else ""
+                    room = width - len(suffix)
+                    name = place.name if len(place.name) <= room else place.name[: room - 1] + "…"
+                    labels[i] = name + suffix
+            return prefix + ", ".join(labels) + "."
+        if not topic:
+            return ""
+        if not self.load():
+            return "The offline map is unavailable on this device."
+        if topic == "show":
+            return ""
+        if topic == "count":
+            # Alternate names can change both text fields. Count distinct entries
+            # by country, region, position and population, ignoring spelling and flags.
+            towns = {tuple(row.split("\t")[2:7]) for rows in self.towns.values() for row in rows}
+            return f"My offline map lists {len(towns):,} towns and cities."
+        return 'I can show offline maps of countries and towns. Try asking "Show me a map of Lisbon."'
+
+    def look_up(self, words, more, found=None):
         """Snippets for a question, together with those that `more` finds. Code answers some questions alone."""
-        found = self.find(words)
+        found = found or self.find(words)
         if found and found.answer:
             return [OnTheMap(BOTH, "", found.answer, found)]
         # An article is about one of several places with one name, and often not about the largest.
         others = more(words) if not found or len(found.places) == 1 else []
+        if found and len(found.places) == 1:
+            (place,) = found.places
+            qualifiers = self._qualifiers(place)
+            if qualifiers is not None:
+                # Full-text search can still return the other town. Without a matching
+                # article, give the location from the map alone.
+                others = [s for s in others if self._matches(place, qualifiers, s)]
+                if not others:
+                    found = self.describe(found.places, found.kind)
+                    return [OnTheMap(BOTH, "", found.answer, found)]
         # With Wikipedia there is only room for the credit that the licence asks for.
         return [*others, OnTheMap(GEONAMES if others else BOTH, "", found.facts, found)] if found else others
+
+    def _qualifiers(self, place):
+        """Country or region names that distinguish this town. None for an unambiguous name."""
+        others = self._others(place, ()) if place.kind == "town" else []
+        if not others and not place.doubtful and not place.region_given:
+            return None
+        country = place.country.removeprefix("the ")
+        choices = (place.region, country) if country == "United States" else (country, place.region)
+        shared = {fold(place.name)}
+        for other in others:
+            shared.update((fold(other.country.removeprefix("the ")), fold(other.region)))
+        return [q for q in dict.fromkeys((place.qualifier, *choices)) if q and fold(q) not in shared]
+
+    def reference(self, place):
+        """Keep a resolved namesake distinct when expanding a question for Wikipedia."""
+        qualifiers = self._qualifiers(place)
+        qualifier = qualifiers[0] if qualifiers else place.qualifier
+        return f"{place.name}, {qualifier}" if qualifier else place.name
+
+    def _matches(self, place, qualifiers, article):
+        title = fold(article.title)
+        if title != fold(place.name):
+            return any(title == fold(f"{place.name}, {q}") for q in qualifiers)
+        if place.doubtful:
+            # An article about a word's other meaning can mention the region
+            # too. Require the geographic qualifier in the title in this case.
+            return False
+
+        # A capital's article often has just the town name as its title. Require
+        # the location up front, and check the whole excerpt for other namesakes.
+        def mentioned(qualifier, text):
+            # A region inside the town name doesn't locate it. A country
+            # containing the town name must still be matched in full.
+            clue, subject = f" {fold(qualifier)} ", f" {title} "
+            return clue in (text.replace(subject, " ") if clue in subject else text)
+
+        lead = f" {fold(article.text.partition('. ')[0])} "
+        if not any(mentioned(q, lead) for q in qualifiers):
+            return False
+        excerpt = f" {fold(article.text)} "
+        return not any(
+            mentioned(q, excerpt) for other in self._others(place, ()) for q in self._qualifiers(other) or ()
+        )
 
     def find(self, words):
         """Found, or None when the question is not clearly about a place on the map."""
@@ -233,19 +487,27 @@ class Atlas:
         if not kind or not self.load():
             return None
         if kind == "far":
-            return self._far(parts)
+            direction = ways(parts)
+            if direction[1] == "and":
+                names = parts.string[parts.start("a") : parts.end("b")]
+                return self._joined(names, parts["unit"], direction)
+            return self.between(parts["a"], parts["b"], parts["unit"], direction)
         name, on_map = parts["a"], kind == "show" or re.search(MAP, words, re.IGNORECASE)
         places, doubt = self.named(name)
         if on_map and not places and " and " in name:
             return self._both(name)
         if not places or doubt == "!" or doubt and not on_map:
-            return self._missing(name, places) if on_map and looks_like_name(name) else None
+            return self._missing(name, places) if on_map and map_subject(name) else None
+        return self.describe(places, kind, on_map or re.search(r"\bshow me\b", words, re.IGNORECASE))
+
+    def describe(self, places, kind="show", on_map=True):
+        """Answer for the resolved places, without looking up their spellings again."""
         facts, shown = self._facts(places), tuple(places[:2])
         # Asked to show something, a model says that it can't, next to the map. And it would name a country for a
         # place in a disputed area.
-        if on_map or re.search(r"\bshow me\b", words, re.IGNORECASE) or not all(place.country for place in shown):
-            return Found(shown, facts, self._spoken(facts, shown))
-        return Found(shown, facts)
+        if on_map or not all(place.country for place in shown):
+            return Found(shown, facts, self._spoken(facts, shown), kind=kind)
+        return Found(shown, facts, kind=kind)
 
     @staticmethod
     def _missing(name, places):
@@ -285,27 +547,54 @@ class Atlas:
 
     def _both(self, name):
         """Two towns on one map: "Lisbon and Madrid"."""
-        one, _, two = name.partition(" and ")
-        found = self._far({"a": one, "b": two, "unit": None})
-        if not found or found.answer.count(" is about ") != 1:
+        found = self._joined(name)
+        if not found or len(found.pairs) != 1:
             return found  # With two distances, or a question back, the answer says which places may be meant.
         facts = " ".join(self._facts((place,)) for place in found.places)
-        return Found(found.places, answer=facts.replace(", region ", ", in "))
+        return Found(found.places, answer=facts.replace(", region ", ", in "), pairs=found.pairs)
 
-    def _far(self, question):
-        (a, doubt), (b, other) = (self.named(question[key], countries=False) for key in "ab")
+    def _joined(self, name, unit=None, ways=("", "")):
+        """An 'and' inside a country or town is not necessarily the separator."""
+        result = None
+        separator = " (and|to) " if ways[0] == "from" else " (and) "
+        for split in re.finditer(separator, name, re.I):
+            direction = ways[0], split[1].lower()
+            found = self.between(name[: split.start()], name[split.end() :], unit, direction)
+            if found:
+                if result and result != found:
+                    return None
+                result = found
+        return result
+
+    def between(self, one, two, unit=None, ways=("", "")):
+        """Either endpoint may already be resolved by a preceding exchange."""
+
+        def choices(value):
+            if isinstance(value, Place):
+                return ([value] if value.kind == "town" else self._capital(value)), ""
+            return self.named(value, countries=False)
+
+        (a, doubt), (b, other) = choices(one), choices(two)
         if not a or not b or "!" in doubt + other or doubt and other:
             return None
         pairs = self._meant(a, b)
         if not pairs:
             return None
+        miles = bool(unit) and unit.lower() == "miles"
         if len(pairs) > 2:
             firsts, seconds = (list(dict.fromkeys(places)) for places in zip(*pairs, strict=True))
-            name, towns = (question["a"], firsts) if len(firsts) > 1 else (question["b"], seconds)
+            name, towns = (one, firsts) if len(firsts) > 1 else (two, seconds)
             one, two = (self._full_name(town, towns) for town in towns[:2])
             answer = f"There are several places called {name.strip(' ,')}, such as {one} and {two}."
-            return Found(tuple(towns[:2]), answer=f"{answer} Please ask again with the country or the region.")
-        miles, sentences, lines = bool(question["unit"]) and question["unit"].lower() == "miles", [], []
+            return Found(
+                tuple(towns[:2]),
+                answer=f"{answer} Please ask again with the country or the region.",
+                kind="far",
+                pairs=tuple(pairs),
+                ways=ways,
+                miles=miles,
+            )
+        sentences, lines = [], []
         for first, second in pairs:
             number = rounded(distance(first, second) / (MILE if miles else 1))
             unit = ("mile" if miles else "kilometre") + "s" * (number != "1")
@@ -313,11 +602,23 @@ class Atlas:
             sentences.append(f"{one} is about {number} {unit} from {two}.")
             lines.append(f"{number} {unit if miles else 'km'}, straight line")
         answer = " ".join(["In a straight line,", *sentences, "Any real route is longer."])
-        return Found(pairs[0], answer=answer, line=lines[0])
+        return Found(pairs[0], answer=answer, line=lines[0], kind="far", pairs=tuple(pairs), ways=ways, miles=miles)
+
+    def _others(self, place, towns):
+        # Proximity limits dots on an unqualified map. A different region can
+        # still be selected explicitly, so it matters for labels and articles.
+        rows = self.towns.get(fold(place.name), ())
+        known = (self._towns([row])[0] for row in rows)
+        selected = [t for t in towns if t.identity != place.identity]
+        return selected + [
+            t for t in known if (t.country, t.region) != (place.country, place.region) or distance(t, place) > TWICE
+        ]
 
     def _full_name(self, place, towns):
         """ "Paris in Texas" or "Paris in France" if there are several places with this name."""
-        others = [t for t in (*towns, *self._towns(self.towns.get(fold(place.name), ()))) if t != place]
+        if place.region_given:
+            return f"{place.name} in {place.country if place.shared_region else place.region}"
+        others = self._others(place, towns)
         if not others or place.name == place.country:
             return place.name
         near = place.country == "the United States" or any(town.country == place.country for town in others)

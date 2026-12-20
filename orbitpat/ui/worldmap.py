@@ -19,21 +19,6 @@ def colours(skin):
     )  # fmt: skip
 
 
-def titles(places, several):
-    """What stands next to each dot. `several` places have one name. One in a disputed area gets no country."""
-    found = []
-    for place in places:
-        more = place.country.removeprefix("the ")
-        if several and place.region and (more == "United States" or places[0].country == places[1].country):
-            more = place.region
-        if place.kind == "area" or place.kind == "town" and not place.country:
-            more = "disputed area"
-        elif place.kind == "country" or more == place.name or len(places) > 1 and not several:
-            more = ""
-        found.append(f"{place.name}, {more}" if more else place.name)
-    return found
-
-
 class Picture:
     """Draws a chart on a canvas of its own, so that the map ends at its edges."""
 
@@ -63,7 +48,11 @@ class Picture:
 
     def _places(self):
         chart, look, several = self.chart, self.look, len(self.chart.dots) > 1 and not self.chart.way
-        names, size = titles(chart.places, several), 13 if several else 9
+        size = 13 if several else 9
+        names = []
+        for place in chart.places:
+            others = [p for p in chart.places if p != place and p.name == place.name]
+            names.append(place.label(others, plain=bool(chart.way) and not others))
         if chart.way:
             way = [v for point in chart.way for v in point]
             self.cv.line(*way, fill=look["plate"], width=9, tags="way")
@@ -170,6 +159,16 @@ class WorldMap:
 
     chart = chart_of = picture = None
 
+    @property
+    def mapped_places(self):
+        """Only completed turns count. A correction or a stop can still take a map back."""
+        turns = self.transcript.turns
+        return turns[-1].mapped_places if self.mode == "hermes" and turns else ()
+
+    @property
+    def mapped_names(self):
+        return tuple(place.name for place in self.mapped_places)
+
     def find_map(self, found):
         """The window goes on meanwhile, and so does the answer."""
         turn = self.turns[-1]
@@ -188,7 +187,9 @@ class WorldMap:
 
     def show_map(self, moment):
         """Only while the question that it belongs to is on screen."""
-        chart = self.chart if moment.heard and self.turns and self.turns[-1] is self.chart_of else None
+        if not self.turns or self.turns[-1] is not self.chart_of:
+            self.chart = self.chart_of = None
+        chart = self.chart if moment.heard else None
         if chart is (self.picture and self.picture.chart):
             return
         if self.picture:
@@ -198,8 +199,14 @@ class WorldMap:
         if chart:
             try:
                 self.picture = Picture(self.cv, chart)
+                if self.mode == "hermes":
+                    places = (*chart.places, *self.chart_of.mapped_places)
+                    recent = {}
+                    for place in places:
+                        recent.setdefault(place.identity, place)
+                    self.chart_of.mapped_places = tuple(recent.values())[:6]
             except Exception as error:  # The window must go on: this runs in the same timer as everything else.
                 processes.note(f"map not drawn: {type(error).__name__}: {error}")
-                self.chart = None
+                self.chart = self.chart_of = None
                 self.cv.delete("map")
         self.place_orbit()
