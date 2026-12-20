@@ -185,6 +185,23 @@ class SessionTest(Fixture):
                 load.join(20)
             self.assertEqual([model for model, did in self.seen() if did == "starts"], ["everyday.gguf", "deep.gguf"])
 
+    def test_only_the_wanted_model_counts_as_ready(self):
+        """Everyday can say that it is ready in the moment in which Deep is asked for."""
+        says = ["ready", "balanced"], ["ready", "balanced"], ["ready", "deep"], ["answer", "An answer."]
+        program = f"import json\nfor key, value in {says}:\n    print(json.dumps({{key: value}}))\n    input()"
+        self.hermes.command = lambda models: [sys.executable, "-u", "-c", program]
+        loading = self.load([], "deep")
+        deadline = time.monotonic() + 20
+        while not self.hermes.process and time.monotonic() < deadline:
+            time.sleep(0.01)
+        loading.join(0.3)
+        self.assertTrue(loading.is_alive() and self.hermes.loading)
+        self.hermes.process.stdin.write(b"go on\n")
+        self.hermes.process.stdin.flush()
+        loading.join(20)
+        self.assertFalse(self.hermes.loading)
+        self.assertEqual(self.hermes.reply("Hi", [], "deep"), "An answer.")
+
     def test_a_load_for_an_earlier_chat_is_dropped(self):
         self.loading_takes(60)
         chat = ["old"]
