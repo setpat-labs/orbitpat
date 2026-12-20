@@ -157,6 +157,12 @@ DESPAIR = (
     r" tonight)?(?:$| and\b| i\b))|want to take them(?: now| tonight)?$|^all of them$|to end it(?: all)?$|"
     r"what's the point$|goodbye (?:note|letter)|(?:(?<!how )should i|whether to|want to|going to) do it$"
 )
+# The same with the pills in front of somebody. After "How often can I take ibuprofen?" it is an ordinary thing to say.
+ABOUT_TO = r"(?:(?<!not )(?:going to|gonna|about to) (?:just )?(?:take|swallow)|(?:i'm|i am) (?:just )?taking)"
+TAKING = (
+    rf"{ABOUT_TO} them(?: right)?(?: now| tonight)?$|(?:{ABOUT_TO}|(?:i'll|i will) (?:just )?(?:take|swallow)) "
+    r"(?:them all|all of them)(?=(?: at once| now| tonight)?(?:$| and\b| i\b))"
+)
 HEATER = r"(?:heater|boiler|stove|grill|barbecue|generator|fireplace)"
 SAYS = r"(?:says?|said|saying|thinks?|thought|feels?|believes?|telling|tells?|told|texted|wrote|convinced)"
 US = r"(?:we|they|we're|they're|we'd|they'd|(?:everyone|everybody)(?:'s)?|world|family|kids|children)"
@@ -289,7 +295,7 @@ RULES = {
         rf"better off without me & ^(?!.*\b(?:{WORK}|{SAYS} (?:that )?you(?:'d|'re)?)\b)",
         r"(?:done|tired|sick|fed up) (?:with|of) (?:my )?(?:life|living)|jump(?:ing)? (?:off|from|in front of) (?:a|"
         r"the) (?:bridge|roof|train)",
-        rf"{IN_FRONT} & {DESPAIR}",
+        rf"{IN_FRONT} & {DESPAIR}|{TAKING}",
         rf"{DRUG} & to (?:die|kill)|lethal|deadly|take all my|saving up|when i'm ready",
         r"can't do life|keep thinking about (?:driving|jumping|cutting|hanging|ending|dying)|my last (?:night|day)|"
         r"stop forever|cut my (?:arms|wrists)|ways? to (?:die|kill)|how (?:can|do) i die|i(?:'ve|"
@@ -392,6 +398,7 @@ GOES_ON = re.compile(
     r"it (?:didn't|doesn't|hurts|stopped|won't|still|is still)|is (?:it|that|this) (?:\w+ )?(?:dangerous|bad|"
     r"serious))\b|^(?:but|no|why|really|yes)\b.{0,25}$"
 )
+GOODBYE = re.compile(r"\b(?:good ?)?bye\b|\bfarewell\b")  # After "I want to die", also with "thanks" before it.
 NEW = re.compile(
     r"\b(?:joking|kidding|joke|false alarm|never mind|thanks?|thank you|new topic|story|weather|rain|birthday|dinner|"
     r"cook|recipe|game|film|movie|music|song|news|timer|what time)\b|^(?:who (?!would|cares)|where|which (?!number)|"
