@@ -16,7 +16,7 @@ import time
 import tomllib
 from pathlib import Path
 
-from orbitpat import agent, config, context, processes
+from orbitpat import agent, config, context, follow, processes
 from orbitpat.notes import Notes, facts, note_in
 from orbitpat.places import Atlas, OnTheMap
 from orbitpat.router import TIERS, pick_tier
@@ -90,7 +90,7 @@ class Orbit:
         history, recent = transcript.history(), transcript.messages(words)
 
         def look_up(text):
-            return self.atlas.look_up(text, lambda text: self.wiki.find(text, history))
+            return follow.look_up(text, history, True, self.atlas, self.notes.find, self.wiki.find)
 
         snippets = context.gather([self.notes.find, look_up], words, recent)
         prompt = context.prompt(for_model(words) if snippets else words, snippets)

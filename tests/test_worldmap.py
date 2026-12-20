@@ -270,6 +270,44 @@ class MapWindowTest(unittest.TestCase):
         self.assertEqual(answer, "I can't find Atlantis on my map. It has countries and larger towns.")
         self.assertEqual((self.app.picture, self.asked), (None, []))
 
+    def test_follow_up_questions_are_about_the_place_on_the_map(self):
+        app = self.app
+        self.ask("Show me Westport on the map.")
+        self.assertEqual(self.ask("And Barcelona?"), "Barcelona is in Eastland, in North.")
+        self.assertIn("Barcelona is about", self.ask("And how far is it from Oversea?"))
+        self.assertEqual(self.asked, [])
+        app.reset_chat()
+        self.assertEqual(self.ask("And how far is it from Oversea?", shown=False), "It is there.")
+        # A question that fails is not in the saved chat. It came between as well.
+        self.ask("Show me Westport on the map.")
+        with mock.patch.object(app, "hermes_reply", side_effect=OSError):
+            app.words = "How tall is the tower?"
+            app.show("review", "You asked", app.words)
+            app.ask()
+            self.wait_for(lambda: app.state == "error", "the failure")
+        self.assertEqual(self.ask("And how far is it from Oversea?", shown=False), "It is there.")
+
+    def test_a_question_that_was_stopped_came_between(self):
+        app = self.app
+        reply, stopped = app.hermes_reply, threading.Event()
+        self.addCleanup(stopped.set)
+        for first in ("How tall is the tower?", "Where is my wallet?", "No, I said Barcelona."):
+            for then in ("And how far is it from Oversea?", "Show me that on the map.", "And Barcelona?"):
+                with self.subTest(first, then=then):
+                    app.clear()
+                    self.ask("Where is Westport?")
+                    # In a hands-free conversation, Stop takes the question off the screen too.
+                    app.hermes_reply, app.auto = lambda *_: stopped.wait(10), True
+                    app.words = first
+                    app.show("review", "You asked", first)
+                    app.ask()
+                    app.stop_auto()
+                    self.assertEqual(app.turns[-1].words, "Where is Westport?")
+                    app.hermes_reply = reply
+                    self.assertEqual(self.ask(then, shown=False), "It is there.")
+                    self.assertIsNone(app.picture)
+        self.assertIn("Westport is about", [self.ask("Where is Westport?"), self.ask("How far is it from Oversea?")][1])
+
     def test_an_emergency_stands_alone(self):
         app = self.app
         app.hermes_reply = lambda words, recent, *_: safety.answer(words, recent) or "It is there."

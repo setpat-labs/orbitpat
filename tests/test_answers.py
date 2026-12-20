@@ -109,6 +109,9 @@ class AnswersTest(unittest.TestCase):
             shown = orbit.ask({**question, "say": "Show me Lisbon on the map."}, "fast")
             self.assertEqual(shown["answer"], "Lisbon is in Portugal.")
             orbit.hermes.reply.assert_not_called()
+            then = {**question, "first": ["Show me Lisbon on the map."], "say": "How far is it from Madrid?"}
+            self.assertIn("Lisbon is about 500 kilometres from Madrid", orbit.ask(then, "fast")["answer"])
+            orbit.hermes.reply.assert_not_called()
             self.assertEqual(orbit.ask({**question, "say": "Where is Lisbon?"}, "fast")["found"], ["Map"])
             orbit.hermes.reply.assert_called_once()
 
