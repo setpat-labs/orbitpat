@@ -133,6 +133,7 @@ All of them can be wrong. Check anything that matters.
 - **The voice stays loaded.** Before, Orbit loaded it again for every reply, which took about two seconds.
 - **The model stays loaded.** Before, Orbit loaded it again for every question.
 - **The model loads when Orbit opens.** While you read the screen or speak, Orbit gets the Everyday model ready. It leaves memory again if you ask nothing for five minutes, and it does not load ahead when a game or another program needs the memory.
+- **Deep starts to load as soon as Orbit has understood a hard question.** If that takes a moment, Orbit says so: “This one needs my bigger model.”
 - **The models run on the Deck's graphics chip.** Before, they ran on the processor. If the chip cannot be used, Orbit still uses the processor.
 - **Auto gives better short answers.** On the graphics chip it uses Everyday for them instead of Quick, which is wrong more often.
 
