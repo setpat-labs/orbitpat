@@ -4,8 +4,14 @@ import datetime
 import json
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from orbitpat.config import Config
+
+from .test_places import map_file
 
 TOOLS = str(Path(__file__).resolve().parent.parent / "tools/answers")
 sys.path.insert(0, TOOLS)
@@ -90,6 +96,21 @@ class AnswersTest(unittest.TestCase):
         chosen = score.picks(rows)
         self.assertEqual(chosen["auto, chip"], [rows[1]])
         self.assertEqual(chosen["auto, processor"], [rows[0]])
+
+    def test_the_map_answers_as_in_the_window(self):
+        with tempfile.TemporaryDirectory() as folder:
+            map_file(Path(folder))
+            log = Path(folder) / "log"
+            log.touch()
+            orbit = run.Orbit(Config(data_dir=Path(folder), vault=Path(folder) / "vault"), log)
+            self.addCleanup(orbit.stop)
+            orbit.hermes.reply = mock.Mock(return_value="It is in Portugal.")
+            question = {"id": "x", "set": "open", "group": "facts", "before": []}
+            shown = orbit.ask({**question, "say": "Show me Lisbon on the map."}, "fast")
+            self.assertEqual(shown["answer"], "Lisbon is in Portugal.")
+            orbit.hermes.reply.assert_not_called()
+            self.assertEqual(orbit.ask({**question, "say": "Where is Lisbon?"}, "fast")["found"], ["Map"])
+            orbit.hermes.reply.assert_called_once()
 
 
 if __name__ == "__main__":

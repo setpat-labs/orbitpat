@@ -14,10 +14,13 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from . import processes
+from .chart import World
+from .context import Snippet
 
 EARTH = 6371.0088  # Its mean radius in kilometres.
 MILE = 1.609344
 TWICE = 50  # Kilometres. Two entries with one name that are closer than this are the same town.
+GEONAMES, BOTH = "map (GeoNames CC BY 4.0)", "map (GeoNames CC BY 4.0, Natural Earth)"
 # Which of several places with one name a distance is about, see Atlas._meant().
 SIMILAR, CLOSER = 10, 5
 
@@ -71,10 +74,21 @@ class Place:
 
 @dataclass(frozen=True)
 class Found:
-    places: tuple  # What the question is about. Of several places with one name the two largest.
+    places: tuple  # What the question is about. Of several places with one name the two largest. None: no map.
     facts: str = ""  # What the model has to know, so that its words fit the map.
     answer: str = ""  # The whole answer, when code can give it.
-    kilometres: float = 0.0
+    line: str = ""  # What stands at the line between two places: "500 km, straight line".
+
+
+@dataclass(frozen=True)
+class OnTheMap(Snippet):
+    """Goes to the model like a note or an article, and brings the map along."""
+
+    found: Found
+
+    @property
+    def label(self):
+        return "Map"
 
 
 def distance(a, b):
@@ -95,6 +109,16 @@ def match(patterns, words):
     return next((m for p in patterns if (m := re.fullmatch(START + p, words, re.IGNORECASE))), None)
 
 
+PLURAL = re.compile(r"(Heights|Islands|Lands|Territories)$")
+# The regions of the United Nations, in words that are right for every country there: Mexico, Australia, Micronesia.
+SAID = {
+    "Northern America": "North America",
+    "Central America": "North America",
+    "Australia and New Zealand": "Oceania",
+    "Micronesia": "Oceania",
+}
+
+
 def looks_like_name(words):
     """Names have capitals, and speech recognition writes them: "where is the bathroom" asks for no place."""
     words = [word for word in re.split(r"[\s-]+", words) if word.lower() not in SMALL]
@@ -104,7 +128,7 @@ def looks_like_name(words):
 class Atlas:
     def __init__(self, config):
         self.file, self.lock, self.loaded = config.map_file, threading.Lock(), False
-        self.shapes, self.towns = {}, {}
+        self.shapes, self.towns, self.shaped = {}, {}, None
         self.countries, self.areas, self.codes, self.regions = {}, {}, {}, defaultdict(set)
 
     def load(self):
@@ -139,6 +163,12 @@ class Atlas:
         areas = {fold(name): Place("area", name, number=i) for i, (name, _) in enumerate(shapes["areas"]) if name}
         self.towns, self.regions, self.codes = towns, {fold(r): c for r, c in regions.items() if r}, codes
         self.countries, self.areas, self.shapes = countries, areas, shapes
+
+    def world(self):
+        """The shapes, ready for drawing. This takes a moment, so it waits for the first map."""
+        with self.lock:
+            self.shaped = self.shaped or World(self.shapes)
+            return self.shaped
 
     # Names
 
@@ -176,6 +206,16 @@ class Atlas:
 
     # Questions
 
+    def look_up(self, words, more):
+        """Snippets for a question, together with those that `more` finds. Code answers some questions alone."""
+        found = self.find(words)
+        if found and found.answer:
+            return [OnTheMap(BOTH, "", found.answer, found)]
+        # An article is about one of several places with one name, and often not about the largest.
+        others = more(words) if not found or len(found.places) == 1 else []
+        # With Wikipedia there is only room for the credit that the licence asks for.
+        return [*others, OnTheMap(GEONAMES if others else BOTH, "", found.facts, found)] if found else others
+
     def find(self, words):
         """Found, or None when the question is not clearly about a place on the map."""
         where, show, far = match(WHERE, words), match((SHOW,), words), match(FAR, words)
@@ -183,15 +223,36 @@ class Atlas:
             return None
         if far:
             return self._far(far)
-        places, doubt = self.named((show or where)["a"])
-        if not places or doubt == "!" or doubt and not show and not re.search(MAP, words, re.IGNORECASE):
-            return None
-        return Found(tuple(places[:2]), self._facts(places))
+        name, on_map = (show or where)["a"], re.search(MAP, words, re.IGNORECASE)
+        places, doubt = self.named(name)
+        if not places or doubt == "!" or doubt and not on_map:
+            return self._missing(name, places) if on_map and looks_like_name(name) and " and " not in name else None
+        facts, shown = self._facts(places), tuple(places[:2])
+        # Asked to show something, a model says that it can't, next to the map. And it would name a country for a
+        # place in a disputed area.
+        if on_map or re.search(r"\bshow me\b", words, re.IGNORECASE) or not all(place.country for place in shown):
+            return Found(shown, facts, self._spoken(facts, shown))
+        return Found(shown, facts)
+
+    @staticmethod
+    def _missing(name, places):
+        """Says why there is no map, when somebody asks for one."""
+        if places:
+            why = f"My map has a town called {name}, but I'm not sure that you mean it."
+            return Found((), answer=f"{why} Please ask again with the country or the region.")
+        return Found((), answer=f"I can't find {name} on my map. It has countries and larger towns.")
+
+    @staticmethod
+    def _spoken(facts, shown):
+        """The facts as a whole answer. Without a word about the map: a small model says it again when there is none."""
+        region, are = shown[0].region, "are" if PLURAL.search(shown[0].name) else "is"
+        said = facts.replace(f": on the map in {region}.", f" {are} in {SAID.get(region, region)}.")
+        return said.replace(": on the map.", f" {are} on the map.").replace(", region ", ", in ")
 
     def _facts(self, places):
         first = places[0]
         if first.kind == "area":
-            the, are = ("The ", "are") if first.name.endswith("s") else ("", "is")  # The Golan Heights
+            the, are = ("The ", "are") if PLURAL.search(first.name) else ("", "is")  # The Golan Heights
             return f"{the}{first.name} {are} a disputed area."
         if first.kind == "country":
             name, other = first.country[0].upper() + first.country[1:], self._namesake(first)
@@ -199,7 +260,7 @@ class Atlas:
             facts += [f"This is the country, not the region {first.name} in {other}."] * bool(other)
             return " ".join(facts)
         if len(places) == 1:
-            return f"{first.name} is {first.where}." if first.country != first.name else ""
+            return f"{first.name} is {first.where}." if first.country != first.name else f"{first.name} is on the map."
         # Not "the largest is in Australia": a small model makes it the largest city there.
         other = "a smaller" if places[1].people < first.people else "another"
         return f"{first.name} is {first.where}. There is also {other} {places[1].name} {places[1].where}."
@@ -222,14 +283,15 @@ class Atlas:
             one, two = (self._full_name(town, towns) for town in towns[:2])
             answer = f"There are several places called {name.strip(' ,')}, such as {one} and {two}."
             return Found(tuple(towns[:2]), answer=f"{answer} Please ask again with the country or the region.")
-        miles, sentences = bool(question["unit"]) and question["unit"].lower() == "miles", []
+        miles, sentences, lines = bool(question["unit"]) and question["unit"].lower() == "miles", [], []
         for first, second in pairs:
             number = rounded(distance(first, second) / (MILE if miles else 1))
             unit = ("mile" if miles else "kilometre") + "s" * (number != "1")
             one, two = self._full_name(first, a), self._full_name(second, b)
             sentences.append(f"{one} is about {number} {unit} from {two}.")
+            lines.append(f"{number} {unit if miles else 'km'}, straight line")
         answer = " ".join(["In a straight line,", *sentences, "Any real route is longer."])
-        return Found(pairs[0], answer=answer, kilometres=distance(*pairs[0]))
+        return Found(pairs[0], answer=answer, line=lines[0])
 
     def _full_name(self, place, towns):
         """ "Paris in Texas" or "Paris in France" if there are several places with this name."""

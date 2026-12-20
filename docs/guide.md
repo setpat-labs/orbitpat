@@ -231,6 +231,20 @@ Small models get facts wrong, so Orbit looks them up in a Wikipedia stored on th
 
 **Looked at** names the article the model was given, sometimes two. If no article fits your question, the line is missing and the model answers on its own. It can still get the answer wrong, so check anything that matters. To switch this off, set `wikipedia = false` in the config file.
 
+## Places
+
+Ask where a country or a town is, and a small map appears next to Orbit. It goes away with the next question that is not about a place.
+
+- "Where is Lisbon?" and "Where is Mongolia?"
+- "Show me Paris on the map." If several places have this name, you see two of them, with their country or region.
+- "How far is Madrid from Lisbon?" Orbit works out the straight line, in kilometres, or in miles if you ask for them. Any real route is longer. If it is not clear which of several places you mean, you get two distances, or Orbit asks for the country or region. The map shows the first one. On a long way the line on the map is bent, because the Earth is round and the map is flat.
+
+![A map with Lisbon, Madrid and the straight line between them](guide/map.png)
+
+The map knows all countries, and towns with more than 15,000 people. If Orbit is not sure that you mean one of them, there is no map, and the answer comes from the model as usual. If you asked for the map, Orbit tells you that it can't find the place. Next to a map, the position, the country and the distance come from the map file, not from a model. A question such as "And how far is it from Madrid?" names only one of the places, so a model answers it, without a map and often wrongly. Everything else in an answer can still be wrong.
+
+Borders are drawn as [Natural Earth](https://www.naturalearthdata.com) had them in 2022. A dashed line is a disputed border. Places in a disputed area get no country.
+
 ## Skins
 
 Open **Settings** and choose **Skin**. There are six, and High contrast also has larger text. The change is immediate, and Orbit remembers it.

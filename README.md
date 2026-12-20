@@ -12,6 +12,7 @@ Everything runs on your own device. Once installed, it works without internet, a
 - **Takes notes.** Say "Remember that my locker is number 42", and ask for it later.
 - **Remembers you.** It keeps facts you mention, such as your name. You can undo that or switch it off.
 - **Looks things up** in a copy of Wikipedia stored on the device.
+- **Shows places on a map** when you ask where something is, or how far apart two towns are.
 - **Changes its look.** There are six skins.
 
 ## Install

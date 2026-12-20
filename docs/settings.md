@@ -9,6 +9,7 @@ Requirements, installer options, settings and troubleshooting. The [user guide](
 - [The graphics chip](#the-graphics-chip)
 - [Hearing](#hearing)
 - [Notes](#notes)
+- [Map](#map)
 - [Wikipedia](#wikipedia)
 - [A separate test copy](#a-separate-test-copy)
 - [When something fails](#when-something-fails)
@@ -101,6 +102,10 @@ The guide shows how to [save notes](guide.md#notes) and what Orbit [remembers ab
 - Each question in a conversation is first looked up in the notes. At most three short pieces that match go along with it. One question, one answer does not use notes.
 - `notes = false` keeps notes off. The switch in **Settings** under **Advanced** lasts until you close the window.
 - `remember = false` stops Orbit from keeping facts about you without being asked. So does **Remember facts about me** in **Settings**.
+
+## Map
+
+The map of the world is one file of 2.5 MB, installed by default. The guide shows [how to ask](guide.md#places). Use `--skip map-data` to leave it out, or delete `~/.local/share/orbitpat/map` later. Then Orbit answers without a map.
 
 ## Wikipedia
 

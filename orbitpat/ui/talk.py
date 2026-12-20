@@ -8,6 +8,7 @@ import subprocess as sp
 import time
 
 from .. import audio, context, processes
+from ..places import OnTheMap
 from ..router import TIERS, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
 from ..transcript import Turn
@@ -171,15 +172,20 @@ class Talk:
         recent = self.transcript.messages(words)
         processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
         self.show("thinking", "", words)
-        self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part))
+        self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part), recent)
 
-    def look_up(self, sources, words, ask):
+    def look_up(self, sources, words, ask, history=()):
         """Asks with whatever the sources found. The chat history keeps only the words themselves."""
         turn = self.turn
 
         def answer():
-            snippets = context.gather(sources, words)
+            snippets = context.gather(sources, words, history)
             self.events.put((turn, "found", credits(snippets)))
+            place = next((snippet.found for snippet in snippets if isinstance(snippet, OnTheMap)), None)
+            if place and place.places:
+                self.events.put((turn, "place", place))
+            if place and place.answer:
+                return place.answer
             question = context.prompt(for_model(words) if snippets else words, snippets)
             return ask(question, lambda text: self.events.put((turn, "part", text)))
 

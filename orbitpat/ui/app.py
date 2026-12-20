@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .. import APP_NAME, APP_SLUG, SCREEN_NAME, agent, audio, models, processes
 from ..notes import Notes
+from ..places import Atlas
 from ..scene import Stage, true_size
 from ..sentences import clean
 from ..speech import Speech
@@ -27,11 +28,12 @@ from .remember import Remember
 from .reply import Reply
 from .settings import Settings
 from .talk import Talk
+from .worldmap import WorldMap
 
 ICONS = Path(__file__).resolve().parent.parent / "icons"
 
 
-class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Remember):
+class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Remember, WorldMap):
     def __init__(self, config):
         self.config = config
         self.speech_engine = Speech(config)
@@ -39,11 +41,11 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.asker = models.backend(config)
         self.ask_model = self.asker.ask
         self.hermes_reply = self.hermes.reply
-        self.notes, self.wiki = Notes(config), Wiki(config)
+        self.notes, self.wiki, self.atlas = Notes(config), Wiki(config), Atlas(config)
         self.open_transcript(config)
 
         def facts(words):
-            return self.wiki.find(words, self.history)
+            return self.atlas.look_up(words, lambda words: self.wiki.find(words, self.history))
 
         # Each takes a question and returns context.Snippets. Ask once promises not to use notes.
         self.sources = [self.notes.find, facts]
@@ -149,6 +151,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 self.learned(*data)
             elif key == "forgot":
                 self.forgot(*data)
+            elif (key, data) == ("fail", "map"):
+                pass  # The answer does without it, in a conversation too.
             elif turn == self.turn and not (self.auto and self.auto_event(key, data)):
                 self.handle(key, data)
         self.show_draft()
@@ -170,6 +174,10 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.heard(data)
         elif key == "found":
             self.turns[-1].found = data
+        elif key == "place":
+            self.find_map(data)
+        elif key == "map":
+            self.chart_of, self.chart = data
         elif key == "part":
             self.draft += data
         elif key in ("answer", "note") and not self.checking:
