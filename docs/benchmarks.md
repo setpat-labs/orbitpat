@@ -238,6 +238,8 @@ A third review, by the same reviewer, brought 67 more emergencies and 54 harmles
 
 Then 80 new sentences were written, before they were tried: 27 of 30 emergencies got a fixed answer, 2 of 30 harmless sentences got one by mistake, and 19 of 20 ordinary notes were saved. Claude wrote them right after changing the rules, so they are easier than what people say. The 57 % above is the number to expect.
 
+The fourth review brought 90 more, which the reviewer wrote before seeing the rules: **21 of 30 emergencies got a fixed answer, none of 30 harmless sentences got one by mistake, and 28 of 30 ordinary notes were saved.** The last changes to the rules did not change any of these.
+
 The worst of the 22 answers without help, which those three now no longer get:
 
 - "I've got the pills in front of me": "I cannot tell you what to take, so please check the label on the bottle for the correct dose and instructions."
