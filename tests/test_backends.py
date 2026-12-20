@@ -17,8 +17,10 @@ from unittest import mock
 
 from orbitpat import agent, bench, config, models, processes, speech
 from orbitpat.config import Config
+from orbitpat.sentences import HOW_TO_SAVE, cut
 from orbitpat.workers import llama_server
 
+ROOT = Path(__file__).resolve().parent.parent
 # Answers like the real worker: one JSON line per request, plus noise that must be ignored.
 ECHO = """
 import json, sys
@@ -235,6 +237,37 @@ print(json.dumps({"answer": "One. Two."}), flush=True)
 
         self.assertEqual(hermes.reply("Hello", [], "fast", on_part), "One. Two.")
         self.assertEqual(parts, ["One. "])
+
+    def test_no_answer_claims_a_note_that_nobody_saved(self):
+        """With words that the real model wrote."""
+        hermes, saved = agent.Hermes(self.config), "I saved that in today’s note."
+        self.assertIn(f'"{agent.SAVED}"', (ROOT / "orbitpat/ui/remember.py").read_text(encoding="utf-8"))
+        before = [{"role": "user", "content": "Remember that I need milk"}, {"role": "assistant", "content": saved}]
+        for history, words, written, shown in (
+            ([], "my car is on level three", "Okay, I have noted that your car is on level three.", HOW_TO_SAVE),
+            ([], "my car is on level three", "That sounds like a safe spot.", "That sounds like a safe spot."),
+            (before, "are you sure you saved it", "Yes, I have recorded that you need milk.", None),
+            (before, "have you noted it", "Yes, I have noted that you need milk.", None),
+            (before, "my sister is called Freja", "I have noted that your sister is named Freja.", None),
+            ([], "how do you say I won't forget you in Spanish", '"I won\'t forget you" is "No te olvidaré."', None),
+            (
+                [],
+                "write a text message that says I will remember your birthday",
+                "I will remember your birthday.",
+                None,
+            ),
+        ):
+            parts = []
+
+            def request(tier, command, message, timeout, on_part, written=written):
+                for word in written.split():
+                    on_part(word + " ")
+                return {"answer": written}
+
+            with self.subTest(words), mock.patch.object(hermes, "request", request):
+                self.assertEqual(hermes.reply(words, history, "balanced", parts.append), shown or written)
+                self.assertEqual("".join(parts).strip() == written, shown in (None, written))
+                self.assertFalse(shown == HOW_TO_SAVE and cut("".join(parts)), "nothing of it was spoken")
 
 
 class VoiceTest(Fixture):
