@@ -13,9 +13,9 @@ SAVED = "I saved that in today’s note."  # What ui/remember.py says after it s
 UNLOAD_AFTER = 300  # Seconds until a model that was loaded ahead leaves memory again, if nobody asks anything.
 # Memory that stays free for everything else when a model is loaded before anybody has asked, in GB.
 SPARE_GB = 3
-# What Hermes and a model take in addition to the model's file. Measured on the processor: 1.5 GB with Everyday, 0.9 GB
-# with Deep.
-BESIDES_GB = 1.6
+# What Hermes, the voice and a model take in addition to the model's file. Measured on a Steam Deck: 2.2 GB with
+# Everyday, 1.7 GB with Deep.
+BESIDES_GB = 2.3
 
 
 class Hermes(WarmModel):

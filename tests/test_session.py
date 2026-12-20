@@ -363,12 +363,12 @@ class SessionTest(Fixture):
 
     def test_nothing_is_loaded_ahead_when_memory_is_short(self):
         os.truncate(self.data / "models/everyday.gguf", 2_740_000_000)  # Takes no room on the disk.
-        self.memory.return_value = 7.3  # Everyday took 4.3 GB on the processor, and 3 GB have to stay free.
+        self.memory.return_value = 8.0  # Everyday took 5 GB on a Steam Deck, and 3 GB have to stay free.
         self.hermes.load([], "balanced")
         self.assertIsNone(self.hermes.process)
         self.assertEqual(self.hermes.reply("Hi", [], "balanced"), "An answer.", "a question still loads it")
         self.hermes.stop()
-        self.memory.return_value = 7.4
+        self.memory.return_value = 8.1
         self.hermes.load([], "balanced")
         self.assertEqual(self.hermes.model, "balanced")
 
