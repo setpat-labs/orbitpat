@@ -68,7 +68,7 @@ class Talk:
         if not self.checking:
             self.get_ready()
         self.show("recording", "Push to talk", "")
-        self.work("pcm", lambda: self._collect(recorder, deadline))
+        self.listener = self.work("pcm", lambda: self._collect(recorder, deadline))
 
     def _collect(self, recorder, deadline):
         limit = MIC_SECONDS * audio.RATE * 2
@@ -78,7 +78,7 @@ class Talk:
                 if not select.select([recorder.stdout], [], [], 0.08)[0]:
                     continue
                 chunk = os.read(recorder.stdout.fileno(), min(3200, limit - len(raw)))
-                if not chunk:
+                if not chunk or recorder is not self.mic:
                     break
                 raw.extend(chunk)
                 self.mic_open = recorder
@@ -96,7 +96,8 @@ class Talk:
                 recorder.kill()
                 recorder.wait()
             recorder.stdout.close()
-            self.mic_level = 0.0
+            if recorder is self.mic:
+                self.mic_level = 0.0
             processes.children.discard(recorder)
 
     def release(self):

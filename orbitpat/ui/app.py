@@ -147,6 +147,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
 
     def work(self, key, function):
         turn, request = self.turn, self.request
+        if key == "note":
+            self.note_jobs += 1
 
         def job():
             try:
@@ -163,8 +165,13 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
     def pump(self):
         while not self.events.empty():
             turn, key, data = self.events.get()
+            if key == "note" or (turn is not None and (key, data) == ("fail", "note")):
+                self.note_jobs -= 1
+                self.mind_memory()
             if key == "learned":
                 self.learned(*data)
+            elif key == "undo_changed":
+                self.undo_changed()
             elif key == "undone" or (turn, key, data) == (None, "fail", "note"):
                 self.finish_undo(key == "fail")
             elif key == "armed" and turn != self.turn:

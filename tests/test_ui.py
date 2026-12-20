@@ -887,6 +887,26 @@ for line in sys.stdin.buffer:
             self.assertEqual((app.state, app.view, self.pill()), ("idle", ("", ""), "Mic off"), state)
         self.assertIsNone(recogniser.poll(), "it stays loaded")
 
+    def test_stop_reaps_a_recorder_that_ignores_release_before_recording_again(self):
+        app = self.app
+        app.speech_engine.get_ready = app.get_ready = lambda: None
+        program = """
+import os, signal
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+os.write(1, bytes([0, 40]) * 512)
+signal.pause()
+"""
+        with mock.patch.object(audio, "CAPTURE", [sys.executable, "-c", program]):
+            for _ in range(2):
+                app.record()
+                self.wait_for(lambda: self.pill() == "Mic live", "samples from the recorder")
+                recorder = app.mic
+                app.release()
+                self.press("Escape")
+                self.assertIsNotNone(recorder.returncode)
+                self.assertNotIn(recorder, processes.children)
+                self.assertEqual((app.state, self.pill()), ("idle", "Mic off"))
+
     def test_a_conversation_goes_on_after_silence_and_after_turns_that_come_to_nothing(self):
         app, checks = self.app, []
         self.converse("", "[BLANK_AUDIO]", "word " * 120, "What is the capital of China?")
@@ -1547,6 +1567,63 @@ for line in sys.stdin.buffer:
         self.assertIs(app.added[0], replacement[0])
         self.assertEqual(app.said_in["I like tea"], [later])
 
+    def test_a_failed_undo_never_makes_an_unseen_offer_the_target_of_forget_that(self):
+        app, notes = self.app, self.notes_worker()
+        tea = notes.learn(["I like tea"])
+        app._offer(tea)
+        with mock.patch.object(notes, "unlearn", side_effect=OSError):
+            app.undo()
+            self.wait_for(lambda: app.retry_undo, "the failed Undo")
+        self.ask("What is Mars?")
+        coffee = notes.learn(["I like coffee"])
+        app.learned(None, [], coffee)
+        self.assertIn("I like tea", self.seen())
+        self.assertNotIn("I like coffee", self.seen())
+        self.ask("Forget that.")
+        self.assertIn("exactly what", app.response)
+        self.assertEqual(notes.facts(), tea + coffee)
+
+    def test_retry_undo_refuses_an_external_duplicate_or_replacement(self):
+        app, notes = self.app, self.notes_worker()
+        unlearn = notes.unlearn
+        for removed in (False, True):
+            with self.subTest(removed=removed):
+                lines = notes.learn(["I like tea" if removed else "I like coffee"])
+                app._offer(lines)
+                path = next((notes.vault / "Orbitpat").glob("*.md"))
+                original = path.read_bytes()
+
+                def fail(*args, removed=removed, **kwargs):
+                    if removed:
+                        # The worker committed the change but its response never arrived.
+                        with mock.patch.object(notes, "_exchange", lost):
+                            unlearn(*args, **kwargs)
+                    raise OSError
+
+                exchange = notes._exchange
+
+                def lost(*args, exchange=exchange):
+                    exchange(*args)
+                    raise OSError
+
+                with mock.patch.object(notes, "unlearn", fail):
+                    app.undo()
+                    self.wait_for(lambda: app.retry_undo, "Retry Undo")
+                if removed:
+                    self.assertNotIn(lines[0].encode(), path.read_bytes())
+                    replacement = path.with_suffix(".new")
+                    replacement.write_bytes(original)  # Even a byte-identical replacement is a different file.
+                    replacement.replace(path)
+                else:
+                    with path.open("a") as out:
+                        out.write(f"## Added elsewhere\n- {lines[0]}\n")
+                edited = path.read_bytes()
+                app.undo()
+                self.wait_for(lambda: app.undoing is None, "revision check")
+                self.assertIn("The note changed", self.seen())
+                self.assertFalse(app.undo_button.visible)
+                self.assertEqual(path.read_bytes(), edited)
+
     def test_a_remembered_fact_is_what_stands_out(self):
         app = self.app
         app._offer(["2026-12-17: I have a dog"])
@@ -1809,6 +1886,47 @@ for line in sys.stdin.buffer:
                 self.ask("Forget that.")
                 self.assertEqual(path.read_text().count("locker is 42."), 1)
 
+    def test_a_committed_forget_survives_stop_and_spares_new_owners_and_offers(self):
+        app, notes = self.app, self.notes_worker()
+        tea = "I like tea"
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda words, stop: (words, len(words))
+        old = notes.learn([tea])
+        app.added.extend(old)
+        app._offer(old)
+        self.ask(tea + ".")
+        self.assertIn(tea, app.waiting)
+        self.review("Forget that.")
+        app.auto = True
+        work, jobs = app.work, []
+
+        def track(key, job):
+            worker = work(key, job)
+            if key == "note":
+                jobs.append(worker)
+            return worker
+
+        app.work = track
+        app.ask()
+        jobs[0].join(5)
+        self.assertFalse(jobs[0].is_alive())
+        self.assertFalse(notes.facts())
+        app.stop_auto()  # The committed deletion is still in the Tk queue.
+        self.assertNotIn("learn", app.timers)
+        self.wait_for(app.events.empty, "the completed deletion")
+        self.assertFalse(app.waiting or app.remembered or app.added or app.said_in or "learn" in app.timers)
+        self.assertFalse(notes.facts())
+
+        first, later = object(), object()
+        new = notes.learn([tea])
+        app.added.extend(new)
+        app._offer(new)
+        app.waiting, app.said_in[tea] = [tea], [first, later]
+        app.forgot(old, [tea], {tea: (first,)}, old)
+        self.assertEqual((app.waiting, app.said_in[tea]), ([tea], [later]))
+        self.assertIs(app.added[0], new[0])
+        self.assertIs(app.remembered[0], new[0])
+
     def test_a_late_save_cannot_retarget_forget_that(self):
         app, release, saving = self.app, threading.Event(), threading.Event()
         self.addCleanup(release.set)
@@ -1836,6 +1954,7 @@ for line in sys.stdin.buffer:
         self.assertEqual(list(map(facts.bare, lines)), ["my locker is 42."])
 
     def test_interrupted_save_only_targets_a_duplicate_that_reached_the_file(self):
+        """Without an acknowledgement, even one more matching line is not a receipt."""
         app, notes = self.app, self.notes_worker()
         question = "Remember that my locker is 42."
         self.ask(question)
@@ -1843,6 +1962,7 @@ for line in sys.stdin.buffer:
         exchange = notes._exchange
         for committed in (False, True):
             with self.subTest(committed=committed):
+                initial = path.read_bytes().count(b"locker is 42.")
                 paused, release = threading.Event(), threading.Event()
                 self.addCleanup(release.set)
 
@@ -1861,10 +1981,16 @@ for line in sys.stdin.buffer:
                     self.wait_for(paused.is_set, "the missing acknowledgement")
                     self.press("Escape")
                     release.set()
-                    self.assertEqual(path.read_text().count("locker is 42."), 1 + committed)
+                    if not committed:
+                        # A different writer adds the planned entry, in the same minute.
+                        bullet = next(line for line in path.read_text().splitlines() if "42." in line)
+                        with path.open("a") as out:
+                            out.write(f"## Edited elsewhere\n{bullet}\n")
+                    before = path.read_bytes()
+                    self.assertEqual(before.count(b"locker is 42."), initial + 1)
                     self.ask("Forget that.")
-                self.assertEqual(path.read_text().count("locker is 42."), 1)
-                self.assertEqual("I forgot" in app.response, committed)
+                self.assertEqual(path.read_bytes(), before)
+                self.assertIn("couldn’t confirm", app.response)
 
     def test_notes_are_in_the_advanced_settings(self):
         app = self.app

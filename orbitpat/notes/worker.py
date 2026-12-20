@@ -3,7 +3,6 @@
 Reads one JSON object per line and answers each with one line:
   {"find": "a question"}                                   {"found": [{"title": ..., "text": ...}]}
   {"save": "a text", "day": "2026-12-17", "time": "14:32"}  {"saved": "2026-12-17"}
-  {"count": "14:32 a text", "day": "2026-12-17"}             {"count": 1}
   {"lines": "About me"}        {"lines": ["2026-12-17: My name is Ana", "2026-12-17 14:32 a text"]}
   {"add": ["2026-12-17: ..."], "to": "About me", "day": "2026-12-17"}   {"lines": [...]}
   {"drop": ["2026-12-17: ..."], "from": "About me"}                     {"lines": [...]}
@@ -83,6 +82,14 @@ def split_note(text):
 def question_terms(words):
     found = dict.fromkeys(re.findall(r"\w+", words.lower()))
     return [w for w in found if w not in COMMON and (len(w) > 1 or w.isdigit())][:MOST_TERMS]
+
+
+class Changed(Exception):
+    """The note no longer matches the revision that Undo was offered for."""
+
+
+def revision(info):
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
 
 
 class Index:
@@ -193,6 +200,7 @@ class Index:
         path = os.path.join(self.folder, title + ".md")
         flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW
         with open(os.open(os.path.join(self.vault, path), flags, 0o600), "r+b", buffering=0) as note:
+            before = revision(os.fstat(note.fileno()))
             size = note.seek(0, os.SEEK_END)
             start = f"---\ncreated: {day}\ntags: [orbitpat]\n---\n\n" if not size else ""
             if size:
@@ -200,8 +208,13 @@ class Index:
                 start = "" if note.read(1) == b"\n" else "\n"
             note.write((start + lines).encode())
             os.fsync(note.fileno())
+            info = os.fstat(note.fileno())
+            after = revision(info)
+            if info.st_size != size + len((start + lines).encode()):
+                after = None  # Another writer was active. Do not claim this revision for Undo.
         self.update(path, {})
         self.db.commit()
+        return before, after
 
     def read(self, title):
         """The lines of one of our own notes as bytes, and which of them are list entries: {number: text}."""
@@ -219,27 +232,27 @@ class Index:
                 entries[number] = entry[1].strip()
         return lines, entries
 
-    def drop(self, title, texts):
+    def drop(self, title, texts, expected=None):
         """Removes list entries. The rest of the note stays exactly as the user left it."""
         path = os.path.join(self.folder, title + ".md")
         full = os.path.join(self.vault, path)
         if not os.path.exists(full):
+            if expected is not None:
+                raise Changed
             return
         for _ in range(5):
-            if self._drop(full, title, texts):
+            if revisions := self._drop(full, title, texts, expected):
                 self.update(path, {})
                 self.db.commit()
-                return
+                return revisions
         raise OSError("the note keeps changing")
 
-    def _drop(self, full, title, texts):
+    def _drop(self, full, title, texts, expected=None):
         """False when somebody else, such as Obsidian, saved the note in the meantime."""
 
-        def stamp():
-            info = os.stat(full)
-            return info.st_mtime_ns, info.st_size, info.st_ino
-
-        before = stamp()
+        before = revision(os.stat(full))
+        if expected is not None and before != expected:
+            raise Changed
         lines, entries = self.read(title)
         for text in texts:
             number = next((n for n in reversed(entries) if entries[n] == text), None)
@@ -254,11 +267,14 @@ class Index:
             note.flush()
             os.fsync(note.fileno())
         os.chmod(copy, stat.S_IMODE(os.stat(full).st_mode))
-        if stamp() != before:
+        written = revision(os.stat(copy))
+        if revision(os.stat(full)) != before:
             os.remove(copy)
             return False
         os.replace(copy, full)
-        return True
+        after = revision(os.stat(full))
+        # Rename can change ctime. A different inode, size or mtime is not our copy.
+        return before, after if written[:-1] == after[:-1] else None
 
     def entries(self, title):
         """The list entries of the note, and what was saved in the daily notes, as {line: (note, entry)}."""
@@ -284,21 +300,24 @@ def serve(index, requests=0, answers=1):
 
     def answer(request):
         nonlocal scan
-        if "count" in request:
-            entries = index.read(request["day"])[1]
-            return {"count": sum(text == request["count"] for text in entries.values())}
         if "save" in request:
             return {"saved": index.save(request["save"], request["day"], request["time"])}
+        revisions = None
         if "add" in request:
-            index.append(request["to"], request["day"], "".join(f"- {line}\n" for line in request["add"]))
+            revisions = index.append(request["to"], request["day"], "".join(f"- {line}\n" for line in request["add"]))
         title = request.get("lines") or request.get("to") or request.get("from")
         if title:
             if "drop" in request:
-                known = index.entries(title)
-                places = [known[line] for line in request["drop"] if line in known]
-                for note in {note for note, _ in places}:
-                    index.drop(note, [text for place, text in places if place == note])
-            return {"lines": list(index.entries(title))}
+                if "revision" in request:  # Undo only ever concerns the note about the user.
+                    revisions = index.drop(title, request["drop"], request["revision"])
+                else:
+                    known = index.entries(title)
+                    places = [known[line] for line in request["drop"] if line in known]
+                    for note in {note for note, _ in places}:
+                        changed = index.drop(note, [text for place, text in places if place == note])
+                        if note == title:
+                            revisions = changed
+            return {"lines": list(index.entries(title)), "revisions": revisions}
         scan = scan or index.scan()
         deadline = time.monotonic() + CATCH_UP
         while scan and time.monotonic() < deadline:
@@ -316,6 +335,8 @@ def serve(index, requests=0, answers=1):
         for line in lines:
             try:
                 result = answer(json.loads(line))
+            except Changed:
+                result = {"changed": True}
             except (OSError, sqlite3.OperationalError) as error:
                 result = {"error": str(error)}
             os.write(answers, json.dumps(result).encode() + b"\n")

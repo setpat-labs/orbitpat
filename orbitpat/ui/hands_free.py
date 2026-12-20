@@ -138,7 +138,12 @@ class HandsFree:
 
     def stop_answer(self):
         """The same for push to talk and for one question. An answer that is only being read out stays."""
-        self.release()
+        if self.mic and self.mic.poll() is None:
+            # Unlike letting go at the end of a question, Stop discards the recording.
+            self.mic.kill()
+            self.mic.wait()
+            if self.listener:
+                self.listener.join(0.4)
         if self.state in ("talking", "playing") and not self.writing:
             self.hush()
             self.retry_voice = not self.wav

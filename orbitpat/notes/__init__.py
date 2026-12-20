@@ -28,6 +28,10 @@ def note_in(words):
     return "" if safety.urgent(words) else for_a_note(words)  # "Remember that I took thirty pills" needs help.
 
 
+class NoteChanged(RuntimeError):
+    """The original entry can no longer be identified safely."""
+
+
 class Notes:
     def __init__(self, config):
         self.vault = config.vault
@@ -38,8 +42,9 @@ class Notes:
         self.process = None
         self.can_save = False
         self.saved = ""  # the last line that save() wrote, as facts() gives it
-        self.interrupted = None  # An append may have reached disk just before the worker was stopped.
+        self.interrupted = None  # The exchange whose write could not be confirmed.
         self.learned = {}  # The original lines, so Undo cannot remove a later, equal fact.
+        self.revision = None  # Last confirmed revision of the note about the user.
 
     def command(self):
         self.index.mkdir(parents=True, exist_ok=True)
@@ -81,8 +86,15 @@ class Notes:
         with processes.using(process):
             answer = self._exchange(process, request, seconds)
         answer = json.loads(answer)
+        if answer.get("changed"):
+            raise NoteChanged
         if "error" in answer:
             raise RuntimeError(answer["error"])
+        if revisions := answer.get("revisions"):
+            before, after = revisions
+            if before != self.revision:
+                self.learned.clear()  # An intervening edit was not ours.
+            self.revision = after
         return answer
 
     def _exchange(self, process, request, seconds):
@@ -126,13 +138,10 @@ class Notes:
             day, clock = time.strftime("%Y-%m-%d %H:%M").split()
             entry = f"{clock} {' '.join(text.split())}"
             self.interrupted = None
-            if receipt is not None:
-                before = self._request({"count": entry, "day": day}, 5, wanted)["count"]
             try:
                 title = self._request({"save": text, "day": day, "time": clock}, 10, wanted)["saved"]
             except (OSError, RuntimeError):
-                if receipt is not None and not wanted():
-                    self.interrupted = (receipt, day, entry, before)
+                self.interrupted = receipt
                 raise
             self.saved = f"{day} {entry}"
             if receipt is not None:
@@ -151,13 +160,6 @@ class Notes:
     def facts(self):
         """The lines of the note about the user and of the daily notes, oldest first."""
         with self.lock:
-            if self.interrupted:
-                # Only fill the original exchange's receipt. An identical older entry is not
-                # evidence of a write, and the normal list of facts hides duplicates.
-                receipt, day, entry, before = self.interrupted
-                if self._request({"count": entry, "day": day}, 5)["count"] == before + 1:
-                    receipt.append(f"{day} {entry}")
-                self.interrupted = None
             return self._facts()
 
     def unknown(self, statements):
@@ -186,12 +188,16 @@ class Notes:
     def unlearn(self, lines, *, wanted=lambda: True, owned=False):
         with self.lock:
             processes.check_request()
+            message = {"from": facts.NOTE}
             if owned:
+                if self.revision is None or any(line not in self.learned for line in lines):
+                    raise NoteChanged
                 lines = [line for line in lines if self.learned.get(line) is line]
                 if not lines:
                     return
+                message["revision"] = self.revision
             self._open_folder()
-            self._request({"drop": lines, "from": facts.NOTE}, 10, wanted)
+            self._request({"drop": lines, **message}, 10, wanted)
             for line in lines:
                 self.learned.pop(line, None)
 

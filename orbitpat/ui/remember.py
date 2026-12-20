@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .. import processes
-from ..notes import facts, note_in
+from ..notes import NoteChanged, facts, note_in
 
 IDLE_MS = 1500
 MOST_WAITING = 12  # Statements kept for later while the user goes on talking.
@@ -30,6 +30,7 @@ class Remember:
         self.learns = self.config.remember
         self.picker = facts.Picker(self.config)
         self.waiting = []  # what the user said and nobody has looked at yet
+        self.note_jobs = 0  # Let completed deletions reach the window before learning resumes.
         self.offering = []  # the new lines in the note that Undo removes
         self.undoing = None  # Only one Undo can be pending. New offers wait behind it.
         self.retry_undo = []
@@ -60,8 +61,13 @@ class Remember:
         if kind == "tell":
             return Wish("Tell me", "Looking in your notes", lambda: facts.told(self.notes.facts()))
         if kind == "forget":
+            if not thing and self.retry_undo:
+                return Wish("Forget it", "Looking in your notes", lambda: "Please say exactly what I should forget.")
             that, waiting, learner = self.that, tuple(self.waiting), self.learner
-            return Wish("Forget it", "Looking in your notes", lambda: self._forget(thing, that, waiting, learner, turn))
+            owners = {key: tuple(turns) for key, turns in self.said_in.items()}
+            return Wish(
+                "Forget it", "Looking in your notes", lambda: self._forget(thing, that, waiting, learner, turn, owners)
+            )
         return None
 
     def new_exchange(self):
@@ -76,12 +82,14 @@ class Remember:
         self.notes.save(note, wanted=lambda: turn == self.turn, receipt=receipt)
         return "I saved that in today’s note."
 
-    def _forget(self, thing, that, waiting, learner, turn):
+    def _forget(self, thing, that, waiting, learner, turn, owners):
         if learner:
             learner.join(10)  # It was stopped. What it had found is in the note then.
         if turn != self.turn:
             raise RuntimeError("the note request was stopped")
         lines = self.notes.facts()
+        if not thing and self.notes.interrupted is that:
+            return "I couldn’t confirm that save. Please check the note. I left it unchanged."
         if thing:
             gone, maybe = facts.choose(lines, thing)
             never = facts.choose(waiting, thing)[0]
@@ -89,11 +97,18 @@ class Remember:
             gone, maybe = [line for line in lines if line in that or facts.bare(line) in that], []
             never = [words for words in waiting if words in that]
         if gone or never:
+            previous = (*self.added, *self.offering, *self.retry_undo, *(self.undoing or ()))
             if turn != self.turn:
                 raise RuntimeError("the note request was stopped")
             if gone:
-                self.notes.unlearn(gone, wanted=lambda: turn == self.turn)
-            self.events.put((turn, "forgot", (gone, never)))
+                try:
+                    self.notes.unlearn(gone, wanted=lambda: turn == self.turn)
+                except (RuntimeError, OSError):
+                    # The worker may have replaced the file just before it stopped. Do not
+                    # let idle learning write those pending statements back on its own.
+                    self.events.put((None, "forgot", ([], never, owners, previous)))
+                    raise
+            self.events.put((None, "forgot", (gone, never, owners, previous)))
             return facts.forgotten([*gone, *never])
         if maybe:
             return facts.which(maybe)
@@ -134,15 +149,28 @@ class Remember:
         if mistaken:
             threading.Thread(target=job, daemon=True).start()
 
-    def forgot(self, gone, never):
-        self.added = [line for line in self.added if line not in gone]
+    def forgot(self, gone, never, owners=None, previous=None):
+        """A committed change survives Stop. Later statements and offers keep their own owners."""
+
+        def remaining(lines):
+            return [
+                line
+                for line in lines
+                if line not in gone or (previous is not None and all(line is not old for old in previous))
+            ]
+
+        self.added = remaining(self.added)
         for statement in (*map(facts.bare, gone), *never):
-            self.said_in.pop(statement, None)  # Whoever says it again starts anew.
-        self.waiting = [words for words in self.waiting if words not in never]
-        self.retry_undo = [line for line in self.retry_undo if line not in gone]
+            turns = self.said_in.get(statement, [])
+            if owners is not None:
+                turns[:] = [turn for turn in turns if all(turn is not old for old in owners.get(statement, ()))]
+            if owners is None or not turns:
+                self.said_in.pop(statement, None)
+        self.waiting = [words for words in self.waiting if words not in never or words in self.said_in]
+        self.retry_undo = remaining(self.retry_undo)
         if self.undoing:
-            self.undoing = [line for line in self.undoing if line not in gone]
-        self._offer([line for line in self.offering if line not in gone])
+            self.undoing = remaining(self.undoing)
+        self._offer(remaining(self.offering))
 
     # Without being asked
 
@@ -162,7 +190,7 @@ class Remember:
         if "learn" in self.timers:
             self.root.after_cancel(self.timers.pop("learn"))
         if self.state in QUIET and not self.auto and not self.checking:
-            if self.waiting and not self.stop_learning:
+            if self.waiting and not self.stop_learning and not self.note_jobs:
                 self.timers["learn"] = self.root.after(IDLE_MS, self._learn)
             return
         if self.stop_learning:
@@ -205,7 +233,7 @@ class Remember:
         self.fold_later()  # It waited, so that only one of them uses the processor.
         if lines:  # Also when the user has gone on already. Then it shows after the next answer.
             self._offer([*([] if self.offered else self.offering), *lines])
-            if self.state in QUIET:  # They are on screen, so "that" can mean them.
+            if self.state in QUIET and not (self.retry_undo or self.auto or self.reading or self.checking or self.page):
                 self.just_saved.extend(lines)
 
     @property
@@ -235,15 +263,21 @@ class Remember:
         if self.undoing is not None or not self.remembered:
             return
         lines = self.undoing = self.remembered
+        self.undo_turn = self.turn
         if self.retry_undo:
             self.retry_undo = []
         else:
             self.offering = []
             self.undo_owners = {key: list(self.said_in.get(key, [])) for key in map(facts.bare, lines)}
+            # A second "Forget that" must not target a replacement after an uncertain Undo.
+            self.just_saved[:] = [entry for entry in self.just_saved if all(entry is not line for line in lines)]
+            self.just_said = tuple(words for words in self.just_said if words not in self.undo_owners)
 
         def job():
             try:
                 self.notes.unlearn(lines, owned=True)
+            except NoteChanged:
+                self.events.put((None, "undo_changed", None))
             except Exception as error:
                 processes.note(f"undo failed: {type(error).__name__}")
                 self.events.put((None, "fail", "note"))
@@ -269,3 +303,12 @@ class Remember:
                     self.said_in.pop(statement, None)
             self.undo_owners = {}
         self.refresh()
+
+    def undo_changed(self):
+        self.added = [entry for entry in self.added if all(entry is not line for line in self.undoing)]
+        self.undoing, self.undo_owners = None, {}
+        if self.turn == self.undo_turn and self.state in QUIET and not (self.auto or self.checking):
+            self.show("error", "The note changed", "I couldn’t verify the original entry. Please check your notes.")
+        else:
+            self.refresh()
+            self.advise("The note changed. Please check it before removing anything.")
