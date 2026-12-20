@@ -1,6 +1,6 @@
 import unittest
 
-from orbitpat.sentences import HOW_TO_SAVE, LONGEST, clean, cut
+from orbitpat.sentences import HOW_TO_SAVE, LONGEST, STATEMENT, clean, cut, honest
 
 ANSWERS = {
     "Mars has two moons. They are Phobos and Deimos.": ["Mars has two moons.", "They are Phobos and Deimos."],
@@ -77,7 +77,7 @@ class SentencesTest(unittest.TestCase):
             "Noted!": hint,
             'I have noted that Tom is allergic, so please start with "Remember that" to keep it.': hint,
         }.items():
-            self.assertEqual(clean(answer), shown)
+            self.assertEqual(honest(answer), shown)
         for answer in (
             'If you start with "Remember that", I will save it.',
             "I can't save that for you.",
@@ -88,4 +88,28 @@ class SentencesTest(unittest.TestCase):
             "That's a lovely name.",
             hint,
         ):
-            self.assertEqual(clean(answer), answer)
+            self.assertEqual(honest(answer), answer)
+
+    def test_what_only_tells_something(self):
+        for words in (
+            "my sister is called Freja and she is a nurse",
+            "My car is parked on level three.",
+            "my name is Tom and I live in Leeds",
+            "Tom is allergic to nuts",
+            "Okay, I need milk",
+        ):
+            self.assertTrue(STATEMENT.fullmatch(words), words)
+        for words in (
+            "Are you sure you saved it",
+            "Have you noted it",
+            "So it is in my notes now",
+            "How do you say I won't forget you in Spanish",
+            "what is a polite way to say I will keep that in mind",
+            "Write a text message that says I will remember your birthday",
+            "Write a sentence with the words I have noted",
+            "I need a thank you letter for my teacher",
+            "Who is the chemist Marie Curie",
+            "I'd like a promise from a knight",
+            "My sister is called Freja, isn't that nice?",
+        ):
+            self.assertFalse(STATEMENT.fullmatch(words), words)

@@ -19,6 +19,15 @@ CLAIM = re.compile(
     re.IGNORECASE,
 )
 OFFER = re.compile(r"\b(?:if|when|once|start\w*|begin\w*|say)\b", re.IGNORECASE)
+# "My car is on level three" only tells something. It asks for nothing, and is not about a text or the notes.
+STATEMENT = re.compile(
+    r"(?:(?:and|but|so|well|oh|okay|ok|hey|hi|by the way|orbit)\b[, ]*)*"
+    r"(?!(?:what|who|whose|how|when|where|why|which)\b)"
+    r"(?:(?:i|we|my|our|he|she|his|her|they|the|there|today|tomorrow)\b|[\w'’]+ (?:is|are|has|lives|likes)\b)"
+    r"(?!.*(?:\?|\b(?:you|your|write|says?|said|tell|words?|sentence|message|text|letter|poem|translat\w*|means?|"
+    r"not(?:e|es|ed)|saved?|please|want|wonder|would like)\b|['’]d like\b)).*",
+    re.IGNORECASE | re.DOTALL,
+)
 HOW_TO_SAVE = 'If I should save that, start with "Remember that".'
 BEFORE_NUMBERS = MONTHS | {"no", "nos", "fig", "approx", "vol", "ca"}  # "No." alone is a whole answer.
 
@@ -26,7 +35,7 @@ BEFORE_NUMBERS = MONTHS | {"no", "nos", "fig", "approx", "vol", "ca"}  # "No." a
 def clean(text):
     """An answer as it is shown: on one line, without marks for bold or italics, and not too long."""
     text = re.sub(r"(?<![\w*])\*(?=\w)|(?<=[\w.!?])\*(?![\w*])", "", text.replace("**", "")).replace("`", "")
-    text = honest(" ".join(text.split()))
+    text = " ".join(text.split())
     if len(text) > LONGEST:
         kept = 0
         for sentence in cut(text):
@@ -39,7 +48,10 @@ def clean(text):
 
 
 def honest(text):
-    """The answer without a claim that something was noted. One sentence says how to do that instead."""
+    """The answer without a claim that something was noted. One sentence says how to do that instead.
+
+    Only for an answer to a STATEMENT, and only while nothing was saved: see agent.py.
+    """
     said = cut(text, finished=True)
     for i, sentence in enumerate(said):
         claim = CLAIM.search(sentence)
