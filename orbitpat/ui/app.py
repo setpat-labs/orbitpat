@@ -10,7 +10,7 @@ import threading
 import tkinter as tk
 from pathlib import Path
 
-from .. import APP_NAME, APP_SLUG, SCREEN_NAME, agent, audio, models, processes
+from .. import APP_NAME, APP_SLUG, SCREEN_NAME, agent, audio, follow, models, processes
 from ..notes import Notes
 from ..places import Atlas
 from ..scene import Stage, true_size
@@ -45,7 +45,9 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.open_transcript(config)
 
         def facts(words):
-            return self.atlas.look_up(words, lambda words: self.wiki.find(words, self.history))
+            # A question that was stopped, or that failed, came between as well. It is on the screen only.
+            right_after = self.turns[-2:-1] == self.transcript.turns[-1:]
+            return follow.look_up(words, self.history, right_after, self.atlas, self.notes.find, self.wiki.find)
 
         # Each takes a question and returns context.Snippets. Ask once promises not to use notes.
         self.sources = [self.notes.find, facts]

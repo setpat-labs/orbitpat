@@ -31,7 +31,12 @@ WHERE = (
     rf"where(?:abouts)?(?: exactly| in the world| {MAP})?(?: is| are|'s) (?P<a>.+?){END}",
     rf"(?:show me|tell me|do you know) (?:exactly )?where (?P<a>.+?) (?:is|are|lies){END}",
 )
-SHOW = rf"(?:show|find|mark)(?: me)? (?P<a>.+?)(?:'s (?:place|position))? {MAP}(?:,? please)?"
+SEE = r"(?:show|find|mark)(?: me)?|(?:(?:can|could|may) i|let me|i want to|(?:i'd|i would) (?:like|love) to) see"
+HAVE = r"(?:give|get)(?: me)?|open|pull up|bring up|do you have|i want|(?:i'd|i would) like"
+SHOW = (
+    rf"(?:{SEE}) (?P<a>.+?)(?: to me)?(?:'s (?:place|position))? {MAP}(?:,? please)?",
+    rf"(?:(?:{SEE}|{HAVE}) )?(?:(?:a|the|your) )?map of (?P<a>.+?)(?:,? please)?",
+)
 UNIT = r"(?P<unit>miles|kilomet(?:re|er)s|km)"
 LINE = rf"(?:,? (?:in {UNIT}|in a straight line|as the crow flies|please))*"
 FAR = (
@@ -107,6 +112,12 @@ def match(patterns, words):
     """What a question asks about. A pattern has to fit all of it."""
     words = " ".join(words.replace("’", "'").split()).rstrip(" ?!.")
     return next((m for p in patterns if (m := re.fullmatch(START + p, words, re.IGNORECASE))), None)
+
+
+def question(words):
+    """The kind of question about places and its parts, or (None, None)."""
+    kinds = ("far", FAR), ("show", SHOW), ("where", WHERE)
+    return next(((kind, parts) for kind, patterns in kinds if (parts := match(patterns, words))), (None, None))
 
 
 PLURAL = re.compile(r"(Heights|Islands|Lands|Territories)$")
@@ -218,15 +229,17 @@ class Atlas:
 
     def find(self, words):
         """Found, or None when the question is not clearly about a place on the map."""
-        where, show, far = match(WHERE, words), match((SHOW,), words), match(FAR, words)
-        if not (where or show or far) or not self.load():
+        kind, parts = question(words)
+        if not kind or not self.load():
             return None
-        if far:
-            return self._far(far)
-        name, on_map = (show or where)["a"], re.search(MAP, words, re.IGNORECASE)
+        if kind == "far":
+            return self._far(parts)
+        name, on_map = parts["a"], kind == "show" or re.search(MAP, words, re.IGNORECASE)
         places, doubt = self.named(name)
+        if on_map and not places and " and " in name:
+            return self._both(name)
         if not places or doubt == "!" or doubt and not on_map:
-            return self._missing(name, places) if on_map and looks_like_name(name) and " and " not in name else None
+            return self._missing(name, places) if on_map and looks_like_name(name) else None
         facts, shown = self._facts(places), tuple(places[:2])
         # Asked to show something, a model says that it can't, next to the map. And it would name a country for a
         # place in a disputed area.
@@ -269,6 +282,15 @@ class Atlas:
         """The country that has a region with this country's name, such as Georgia in the United States."""
         codes = self.regions.get(fold(country.name), ())
         return next((self.codes[c] for c in sorted(codes) if c and self.codes.get(c, "") != country.country), "")
+
+    def _both(self, name):
+        """Two towns on one map: "Lisbon and Madrid"."""
+        one, _, two = name.partition(" and ")
+        found = self._far({"a": one, "b": two, "unit": None})
+        if not found or found.answer.count(" is about ") != 1:
+            return found  # With two distances, or a question back, the answer says which places may be meant.
+        facts = " ".join(self._facts((place,)) for place in found.places)
+        return Found(found.places, answer=facts.replace(", region ", ", in "))
 
     def _far(self, question):
         (a, doubt), (b, other) = (self.named(question[key], countries=False) for key in "ab")

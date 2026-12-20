@@ -1,0 +1,248 @@
+"""Follow-up questions about the place on the map, and more ways to ask for a map.
+
+The sentences were written before the rules. FOLLOW has to be understood, ORDINARY has to be left alone.
+"""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from orbitpat import context, follow, safety
+from orbitpat.config import Config
+from orbitpat.places import Atlas
+from orbitpat.transcript import pair
+
+from .test_places import SHAPES, map_file
+
+TOWNS = """
+barcelona|Barcelona|ES|Catalonia|41.3888|2.1590|1686208|
+berlin|Berlin|DE||52.5244|13.4105|3426354|c
+bergen|Bergen|NO|Vestland|60.3930|5.3242|291940|
+florence|Florence|IT|Tuscany|43.7793|11.2463|349296|
+florida|Florida|US|Elsewhere|21.5246|-78.2258|63007|!
+jupiter|Jupiter|US|Florida|26.9342|-80.0942|62707|?
+lisbon|Lisbon|PT|Lisbon|38.7251|-9.1498|517802|c
+madrid|Madrid|ES|Madrid|40.4165|-3.7026|3255944|c
+oslo|Oslo|NO|Oslo|59.9127|10.7461|709037|c
+paris|Paris|FR|Île-de-France|48.8534|2.3488|2138551|c
+paris|Paris|US|Texas|33.6609|-95.5555|24782|
+porto|Porto|PT|Porto|41.1496|-8.6110|249633|
+simferopol|Simferopol|||44.9572|34.1108|336460|
+springfield|Springfield|US|Missouri|37.2153|-93.2982|170188|
+springfield|Springfield|US|Massachusetts|42.1015|-72.5898|155929|
+springfield|Springfield|US|Illinois|39.8017|-89.6437|114394|
+"""
+OTHERS = SHAPES["others"] | {"NO": "Norway"}
+COUNTRIES = [*SHAPES["countries"], ["RU", ["", "Russia"], "", [[0]]], ["SY", ["", "Syria"], "", [[0]]]]
+FILE = "\n".join(
+    [
+        json.dumps(SHAPES | {"others": OTHERS, "countries": COUNTRIES}),
+        *TOWNS.strip().replace("|", "\t").split("\n"),
+        "end",
+        "",
+    ]
+)
+NOTES = ["My brother lives in Lisbon.", "My sister lives in Porto, in the north.", "My car is in garage B."]
+
+# What was asked before > what is said now = the question that it stands for.
+FOLLOW = """
+Show me Lisbon on the map. > And how far is it from Madrid? = How far is Lisbon from Madrid?
+Show me Lisbon on the map. > How far is it to Madrid? = How far is Lisbon from Madrid?
+Show me Lisbon on the map. > How far is that from Porto? = How far is Lisbon from Porto?
+Show me Lisbon on the map. > How far is Madrid from there? = How far is Madrid from Lisbon?
+Show me Lisbon on the map. > And how far is it from there to Madrid? = How far is it from Lisbon to Madrid?
+Show me Lisbon on the map. > How many miles is it from there to Madrid? = How many miles is it from Lisbon to Madrid?
+Where is Lisbon? > And how far away is it from Madrid in miles? = How far is Lisbon from Madrid in miles?
+Where is Lisbon? > Can you show it on the map? = Show me Lisbon on the map.
+Where is Lisbon? > Show me that on the map, please. = Show me Lisbon on the map.
+Where is Lisbon? > Can you show it to me on a map? = Show me Lisbon on the map.
+Where is Lisbon? > Show me where it is. = Show me where Lisbon is.
+Where is Lisbon? > Where is that on the map? = Where is Lisbon on the map?
+Where is Lisbon? > And Porto? = Where is Porto?
+Where is Paris, Texas? > Show it on the map. = Show me Paris, Texas on the map.
+Where is Portugal? > Can I see it on a map? = Show me Portugal on the map.
+Show me Oslo on the map. > And Bergen? = Show me Bergen on the map.
+Show me Oslo on the map. > What about Bergen? = Show me Bergen on the map.
+Show me Oslo on the map. > How about Bergen? = Show me Bergen on the map.
+Show me Oslo on the map. > Now Bergen. = Show me Bergen on the map.
+Show me Oslo on the map. > Now show me Bergen. = Show me Bergen on the map.
+Show me Oslo on the map. > Can you show me Bergen? = Show me Bergen on the map.
+Show me Oslo on the map. > And now Bergen, please. = Show me Bergen on the map.
+Show me Oslo on the map. > Thanks. And Bergen? = Show me Bergen on the map.
+Show me Oslo on the map. > And Portugal? = Show me Portugal on the map.
+Show me a map of Oslo. > And Paris, Texas? = Show me Paris, Texas on the map.
+Show me Crimea on the map. > Which country does it belong to? = Show me Crimea on the map.
+Show me Crimea on the map. > What country is that in? = Show me Crimea on the map.
+Where is Simferopol? > Who does it belong to? = Where is Simferopol?
+Where is Simferopol? > Is it part of Russia? = Where is Simferopol?
+Where is Simferopol? > Is it in Georgia or Russia? = Where is Simferopol?
+Show me Crimea on the map. > What country is it? = Show me Crimea on the map.
+Show me Lisbon and Madrid on the map. > How far apart are they? = How far is Lisbon from Madrid?
+Where are the Golan Heights? > Do they belong to Syria? = Where are the Golan Heights?
+Where does my brother live? > How far is that from Porto? = How far is Lisbon from Porto?
+Where does my brother live? > And how far is it from Madrid? = How far is Lisbon from Madrid?
+Where does my brother live? > Show me that on the map. = Show me Lisbon on the map.
+Where does my brother live? > Where is that? = Where is Lisbon?
+Where does my sister live? > How far is it from Lisbon? = How far is Porto from Lisbon?
+How far is Porto from Lisbon? > And from Madrid? = How far is Porto from Madrid?
+How far is Porto from Lisbon? > And how far is it from Madrid? = How far is Porto from Madrid?
+How far is Porto from Lisbon? > Can you show it on the map? = How far is Porto from Lisbon?
+How far is it from Porto to Lisbon? > And to Madrid? = How far is it from Porto to Madrid?
+Show me Lisbon on the map. > And Porto? > How far is it from Madrid? = How far is Porto from Madrid?
+Show me Lisbon on the map. > How far is it from Madrid? > And from Porto? = How far is Lisbon from Porto?
+Where does my brother live? > Show me that on the map. > And Oslo? = Show me Oslo on the map.
+"""
+# What was asked before > what is said now. Today's way stays: notes, Wikipedia, and then a model.
+ORDINARY = """
+Show me Lisbon on the map. > And how tall is it?|How many people live there?|What can I eat there?|Is it big?|And you?
+Show me Lisbon on the map. > And then?|And why?|Thanks.|And the weather?|What about dinner?|What about my sister?
+Show me Lisbon on the map. > And Marta?|How far is it?|How far is it from here?|How far is it from my house?|And now?
+Show me Lisbon on the map. > How far is it from Madrid by car?|How long does it take to get there?|Show me a recipe.
+Show me Lisbon on the map. > Show me the way.|Now show me a joke.|Now tell me a joke.|Can you show me how it works?
+Show me Lisbon on the map. > Where is it from?|What about Jupiter?|And Florida?|What about Paris Hilton?|What is that?
+Show me Lisbon on the map. > When was it founded?|Is it part of Spain?|Which country does it belong to?|Who lives there?
+Show me Lisbon on the map. > And in Portugal?|What about Lisbon's airport?|Where is it raining?|Tell me about it.|Porto?
+Show me Lisbon on the map. > How far is it from there?|How far is it from Lisbon?|And from Madrid?|And Porto and Oslo?
+Show me Lisbon on the map. > What is the weather like there?|I was there.|Is there a train to Madrid?|And how was it?
+Show me Crimea on the map. > Who lives there?|Is it warm there?|Is it nice?|Which country is the largest?|Is it big?
+How far is Porto from Lisbon? > And Madrid?|How far is Madrid from there?|How far is that?|Show me Berlin.|And by car?
+How far is it from Porto to Lisbon? > How far is it from Madrid?|How far is Madrid from it?
+How tall is the Eiffel Tower? > How far is it from Madrid?|Show me that on the map.|And Porto?|Now show me Lisbon.
+Show me Lisbon on the map. > How tall is the Eiffel Tower? > How far is it from Madrid?|And Porto?|Show it on the map.
+Show me Hogwarts on the map. > How far is it from Madrid?|And Porto?|Show it on the map.
+Where is my car? > How far is it from Madrid?|Show me that on the map.|And Porto?
+Where does Ana live? > How far is it from Madrid?|Show me that on the map.
+Where does my brother live? > And Porto?|And my sister?|Who lives there?|Which country is it in?|Is it cold?
+Where do they live? > How far is it from Madrid?|Show me that on the map.|And Oslo?
+My daughter Florence is ill. > Show me Paris on the map. > And Florence?
+"""
+ALONE = """
+And Bergen?|Show me Berlin.|Now show me Lisbon.|How far is it from Madrid?|Show me that on the map.|Show it on the map.
+Which country does it belong to?|Where is that?|And from Madrid?|Show me a recipe.|Show me a map.|Do you have a map?
+Can I see Paris?|Can I see you?|Let me see.|Show me a picture of Paris.|Show me a map of my house.
+Show me a map of the stars.|Show me salt and pepper on the map.
+Show me bread and butter on the map.|Show me the way to Lisbon on the map.|Show me a photo of the map.
+What is a map of Paris?
+Who drew the first map of Portugal?|Show me Lisbon and the bathroom on the map.|Can I see the menu?
+Put Lisbon on my list.
+"""
+# More ways to ask for a map.
+ASKED = {
+    "Show me a map of Lisbon.": "Show me Lisbon on the map.",
+    "Can you show me a map of Paris, please?": "Show me Paris on the map.",
+    "Can I see Paris on a map?": "Show me Paris on the map.",
+    "Can I see a map of Portugal?": "Show me Portugal on the map.",
+    "Could I see Oslo on the map, please?": "Show me Oslo on the map.",
+    "I want to see Lisbon on the map.": "Show me Lisbon on the map.",
+    "I'd like to see a map of Lisbon.": "Show me Lisbon on the map.",
+    "Let me see Lisbon on the map.": "Show me Lisbon on the map.",
+    "Open a map of Lisbon.": "Show me Lisbon on the map.",
+    "Give me a map of Crimea.": "Show me Crimea on the map.",
+    "Do you have a map of Oslo?": "Show me Oslo on the map.",
+    "Show me the map of Georgia.": "Show me Georgia on the map.",
+    "Show me a map of Hogwarts.": "Show me Hogwarts on the map.",
+}
+# What a model answers when code does not. The last one is not in the notes.
+ANSWERS = {
+    "Where does my brother live?": "Your brother lives in Lisbon, Portugal.",
+    "Where does my sister live?": "Your sister lives in Porto, in the north.",
+    "Where do they live?": "Your brother lives in Lisbon and your sister lives in Porto.",
+    "Where does Ana live?": "Ana lives in Berlin.",
+}
+
+
+def notes(words):
+    return [context.Snippet("Note", "Family", text) for text in NOTES]
+
+
+def sentences(table):
+    """(what was asked before, what is said now)"""
+    for line in table.strip().split("\n"):
+        *before, said = line.split(" > ")
+        yield from ((before, words) for words in said.split("|"))
+
+
+class FollowTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        map_file(Path(folder.name), FILE)
+        self.atlas = Atlas(Config(data_dir=Path(folder.name)))
+
+    def look_up(self, words, history=(), right_after=True, more=lambda *_: []):
+        found = follow.look_up(words, history, right_after, self.atlas, notes, more)
+        return found[0].found if found else None
+
+    def chat(self, before):
+        history = ()
+        for words in before:
+            found = self.look_up(words, history)
+            answer = safety.answer(words, history) or found and found.answer or ANSWERS.get(words, "It is there.")
+            history += tuple(pair(words, answer))
+        return history
+
+    def test_follow_ups_are_understood(self):
+        for line in FOLLOW.strip().split("\n"):
+            with self.subTest(line):
+                said, full = line.split(" = ")
+                *before, words = said.split(" > ")
+                found = self.atlas.find(full)
+                self.assertTrue(found.places)
+                self.assertEqual(self.look_up(words, self.chat(before)), found)
+
+    def test_everything_else_goes_its_way(self):
+        asked = [*sentences(ORDINARY), *(([], words) for _, words in sentences(ALONE))]
+        self.assertGreater(len(asked), 100)
+        for before, words in asked:
+            with self.subTest(words, before=before):
+                more = mock.Mock(return_value=[])
+                history = self.chat(before)
+                self.assertIsNone(self.look_up(words, history, more=more))
+                more.assert_called_once_with(words, history)
+
+    def test_only_right_after(self):
+        history = self.chat(["Show me Lisbon on the map."])
+        for words in ("And how far is it from Madrid?", "And Porto?", "Show me that on the map."):
+            with self.subTest(words):
+                self.assertTrue(self.look_up(words, history))
+                self.assertIsNone(self.look_up(words, history, right_after=False))
+                self.assertIsNone(self.look_up(words, ()))
+
+    def test_an_emergency_stands_alone(self):
+        def gathered(words, history):
+            source = mock.Mock(side_effect=lambda words: follow.look_up(words, history, True, self.atlas, notes, notes))
+            return context.gather([source], words, history)
+
+        history = self.chat(["Show me Lisbon on the map."])
+        self.assertEqual(gathered("We are there and my wife has chest pain, how far is it from Madrid?", history), [])
+        pain = "We are there and my wife has chest pain."
+        # The rules take Barcelona for a misheard "medicine" here. So there was no map of it.
+        for emergency in (
+            ["I'm in Lisbon and my wife has chest pain."],
+            [pain],
+            [pain, "Show me Barcelona on the map."],
+        ):
+            after = self.chat(["Show me Lisbon on the map.", *emergency])
+            self.assertTrue(safety.given(after[-1]["content"]))
+            for words in ("How far is it from Madrid?", "And Porto?", "Show me that on the map."):
+                with self.subTest(words, after=emergency):
+                    self.assertIsNone(self.look_up(words, after))
+
+    def test_more_ways_to_ask_for_a_map(self):
+        for words, full in ASKED.items():
+            with self.subTest(words):
+                self.assertEqual(self.look_up(words), self.atlas.find(full))
+
+    def test_two_towns_on_one_map(self):
+        for words in ("Show me Lisbon and Madrid on the map.", "Can I see a map of Lisbon and Madrid?"):
+            found = self.look_up(words)
+            self.assertEqual([place.name for place in found.places], ["Lisbon", "Madrid"])
+            self.assertEqual((found.answer, found.line), ("Lisbon is in Portugal. Madrid is in Spain.", ""))
+        # Which Springfield? As with a distance, Orbit asks back.
+        self.assertIn("Please ask again", self.look_up("Show me Oslo and Springfield on the map.").answer)
+
+
+if __name__ == "__main__":
+    unittest.main()

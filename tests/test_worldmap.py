@@ -270,6 +270,23 @@ class MapWindowTest(unittest.TestCase):
         self.assertEqual(answer, "I can't find Atlantis on my map. It has countries and larger towns.")
         self.assertEqual((self.app.picture, self.asked), (None, []))
 
+    def test_follow_up_questions_are_about_the_place_on_the_map(self):
+        app = self.app
+        self.ask("Show me Westport on the map.")
+        self.assertEqual(self.ask("And Barcelona?"), "Barcelona is in Eastland, in North.")
+        self.assertIn("Barcelona is about", self.ask("And how far is it from Oversea?"))
+        self.assertEqual(self.asked, [])
+        app.reset_chat()
+        self.assertEqual(self.ask("And how far is it from Oversea?", shown=False), "It is there.")
+        # A question that fails stays on the screen, but not in the saved chat. It came between as well.
+        self.ask("Show me Westport on the map.")
+        with mock.patch.object(app, "hermes_reply", side_effect=OSError):
+            app.words = "How tall is the tower?"
+            app.show("review", "You asked", app.words)
+            app.ask()
+            self.wait_for(lambda: app.state == "error", "the failure")
+        self.assertEqual(self.ask("And how far is it from Oversea?", shown=False), "It is there.")
+
     def test_an_emergency_stands_alone(self):
         app = self.app
         app.hermes_reply = lambda words, recent, *_: safety.answer(words, recent) or "It is there."
