@@ -260,7 +260,7 @@ print(json.dumps({"answer": "One. Two."}), flush=True)
         ):
             parts = []
 
-            def request(tier, command, message, timeout, on_part, written=written, saved=bool(history)):
+            def request(tier, command, message, timeout, on_part, written=written, saved=bool(history), **_):
                 self.assertEqual(message["saved"], saved)
                 for word in written.split():
                     on_part(word + " ")

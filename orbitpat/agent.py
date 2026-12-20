@@ -53,7 +53,8 @@ class Hermes(WarmModel):
         worker += [str(python), "-u", str(WORKERS / "conversation.py"), str(home / "hermes-agent")]
         return processes.low_priority(cmd + worker)
 
-    def reply(self, words, history, tier, on_part=None):
+    def reply(self, words, history, tier, on_part=None, wanted=lambda: True):
+        """The answer: from code when that knows it, or from a model, if it is still wanted() when that is free."""
         if known := self.known(words, history):
             if on_part:
                 on_part(known)
@@ -61,7 +62,7 @@ class Hermes(WarmModel):
         process, message = self._process(tier), self._message(words, history, tier)
         told = STATEMENT.fullmatch(words.rpartition("\n\nQuestion: ")[2])
         if not told:
-            return self.request(*process, message, 175, on_part)["answer"]
+            return self.request(*process, message, 175, on_part, wanted=wanted)["answer"]
         draft = ""
 
         def careful(text):
@@ -71,7 +72,7 @@ class Hermes(WarmModel):
             if not CLAIM.search(draft):
                 on_part(text)
 
-        return honest(self.request(*process, message, 175, on_part and careful)["answer"])
+        return honest(self.request(*process, message, 175, on_part and careful, wanted=wanted)["answer"])
 
     @staticmethod
     def known(words, history):

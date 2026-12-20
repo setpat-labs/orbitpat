@@ -59,7 +59,7 @@ class WindowTest(unittest.TestCase):
         app.speech = False
         self.asked = []
 
-        def reply(words, history, tier, on_part=None):
+        def reply(words, history, tier, on_part=None, wanted=None):
             self.asked.append((words, history, tier))
             return f"Synthetic turn {len(self.asked)}"
 
@@ -618,7 +618,7 @@ class WindowTest(unittest.TestCase):
         app, answers = self.app, [RuntimeError("no model"), "Beijing.", *[RuntimeError("no model")] * 3]
         self.converse(*["What is the capital of China?"] * 5)
 
-        def reply(words, history, tier, on_part=None):
+        def reply(words, history, tier, on_part=None, wanted=None):
             answer = answers.pop(0)
             if isinstance(answer, Exception):
                 raise answer
@@ -704,7 +704,7 @@ class WindowTest(unittest.TestCase):
     def test_done_answers_a_question_from_hermes_and_ends_it_otherwise(self):
         app, answers = self.app, iter(("The eggs are in. Are you done?", "Then stir it.", "Never reached."))
         self.converse("How do I make a cake?", "Done.", "Done.")
-        app.hermes_reply = lambda words, history, tier, on_part=None: self.asked.append(words) or next(answers)
+        app.hermes_reply = lambda words, history, tier, *_: self.asked.append(words) or next(answers)
         self.press()
         self.wait_for(lambda: not app.auto, "the end")
         self.assertEqual(self.asked, ["How do I make a cake?", "Done."], "the first one was an answer")
@@ -898,7 +898,7 @@ class WindowTest(unittest.TestCase):
         self.converse("How do I make copy?", "No, I said coffee.")
         answers = iter(("Use a copier.", gate))
 
-        def reply(words, history, tier, on_part):
+        def reply(words, history, tier, on_part, wanted):
             answer = next(answers)
             if answer is gate:
                 on_part("Gri")
@@ -929,7 +929,7 @@ class WindowTest(unittest.TestCase):
     def test_a_voice_that_fails_while_orbit_speaks_counts_once(self):
         app, heard = self.app, []
         self.converse("Tell me about numbers.", "Go on.")
-        app.hermes_reply = lambda words, history, tier, on_part=None: "One. Two. Three."
+        app.hermes_reply = lambda words, history, tier, *_: "One. Two. Three."
 
         def voice(text, name):
             if text.startswith("Two"):
@@ -949,7 +949,7 @@ class WindowTest(unittest.TestCase):
         self.ask("My dog is called Biscuit.")
         self.converse("What is the capital of China?")
 
-        def reply(words, history, tier, on_part):
+        def reply(words, history, tier, on_part, wanted):
             on_part("Bei")
             gate.wait(20)
             return "Beijing."
@@ -968,7 +968,7 @@ class WindowTest(unittest.TestCase):
         app.hermes.process = model = processes.start(["sleep", "60"], stdin=sp.PIPE, stdout=sp.PIPE)
         self.addCleanup(model.kill)
 
-        def reply(words, history, tier, on_part=None):
+        def reply(words, history, tier, on_part=None, wanted=None):
             app.muted = lambda: True  # While Hermes writes.
             return "Beijing. It is in the north."
 
@@ -1042,7 +1042,7 @@ class WindowTest(unittest.TestCase):
         self.addCleanup(processes.log_file.close)
         self.ask("What is the capital of China?")
 
-        def broken(words, history, tier, on_part):
+        def broken(words, history, tier, on_part, wanted):
             raise RuntimeError("exit 127")
 
         app.hermes_reply = broken
@@ -1321,7 +1321,7 @@ class WindowTest(unittest.TestCase):
         self.addCleanup(more.release, 99)
         self.sounds = fake_paplay(self, self.data)
 
-        def reply(words, history, tier, on_part):
+        def reply(words, history, tier, on_part, wanted):
             for i, piece in enumerate(pieces):
                 if i:
                     more.acquire()
@@ -1732,7 +1732,7 @@ class WindowTest(unittest.TestCase):
     def test_a_slow_first_answer_is_explained(self):
         app, gate = self.app, threading.Event()
         self.addCleanup(gate.set)
-        app.hermes_reply = lambda words, history, tier, on_part=None: gate.wait(20) and "Red."
+        app.hermes_reply = lambda words, history, tier, *_: gate.wait(20) and "Red."
         self.review("What is Mars?")
         app.ask()
         self.assertIn("Let me think…", self.seen())
@@ -1875,6 +1875,49 @@ class WindowTest(unittest.TestCase):
         self.run_for(0.2)
         self.assertEqual(self.asked, [])
 
+    def test_a_question_that_is_stopped_while_it_waits_for_the_model_never_reaches_one(self):
+        """Its sources have been searched, and something else still holds the model."""
+        log = self.real_hermes(0)
+        app, hermes = self.app, self.app.hermes
+        app.hermes_reply, app.sources[:] = hermes.reply, []
+        hermes.lock.acquire()
+        self.converse("My dog is called Biscuit.")
+        self.press()
+        self.wait_for(lambda: hermes.waiting == 1, "the question")
+        self.press("Escape")
+        hermes.lock.release()
+        self.clear_chat()
+        self.wait_for(lambda: "reads" in log.read_text(), "the model of the new chat")
+        self.run_for(0.5)
+        self.assertNotIn("Biscuit", log.read_text())
+
+    def test_clear_chat_waits_until_a_question_that_just_begins_has_ended(self):
+        """Its process does not exist yet when Clear chat comes, and would start afterwards."""
+        start, turn, begun = agent.Hermes._start, threading.Event(), []
+        self.real_hermes(0)
+
+        def slow(hermes, key, command, message):
+            if message["words"] != "My dog is called Biscuit.":
+                return start(hermes, key, command, message)
+            turn.set()
+            deadline = time.monotonic() + 5
+            while not hermes.waiting and time.monotonic() < deadline:
+                time.sleep(0.001)
+            begun.append(start(hermes, key, lambda: ["sleep", "60"], message))
+            return begun[0]
+
+        app = self.app
+        app.hermes_reply, app.sources[:], app.get_ready = app.hermes.reply, [], lambda: None
+        patch = mock.patch.object(agent.Hermes, "_start", slow)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.converse("My dog is called Biscuit.")
+        self.press()
+        self.wait_for(turn.is_set, "the question")
+        self.press("Escape")
+        self.clear_chat()
+        self.assertEqual([process.poll() is None for process in begun], [False])
+
     def test_the_first_start_loads_no_model_while_it_tests_the_sound(self):
         loads, _ = self.loads()
         with mock.patch.object(audio, "muted", return_value=True):
@@ -1895,7 +1938,7 @@ class WindowTest(unittest.TestCase):
         app, gate = self.app, threading.Event()
         self.addCleanup(gate.set)
         self.converse("What is Mars?")
-        app.hermes_reply = lambda words, history, tier, on_part: gate.wait(20) and "Red."
+        app.hermes_reply = lambda words, history, tier, *_: gate.wait(20) and "Red."
         self.press()
         self.wait_for(lambda: app.state == "thinking", "the question")
         loads, _ = self.loads()
