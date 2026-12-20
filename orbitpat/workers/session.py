@@ -71,7 +71,7 @@ class Model:
         try:
             with urllib.request.urlopen(urllib.request.Request(url, json.dumps(request).encode(), kind)) as reply:
                 reply.read()
-        except OSError as error:  # Then the question takes a little longer. Or this model has ended.
+        except Exception as error:  # Then the question takes a little longer. Or this model has ended.
             print("prompt not read ahead:", error, file=sys.stderr)
 
     def end(self):
