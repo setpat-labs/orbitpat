@@ -20,7 +20,12 @@ ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "orbitpat"
 INSTALLER = "install.py"
 # These talk to llama.cpp over the private loopback of a sandbox that has no other network.
-LOOPBACK = {"workers/ask_once.py": {"urllib"}, "workers/llama_server.py": {"urllib"}}
+LOOPBACK = {
+    "workers/ask_once.py": {"urllib"},
+    "workers/llama_server.py": {"urllib"},
+    "workers/session.py": {"urllib"},
+    "workers/conversation.py": {"http", "socketserver"},  # It only answers there, see rehearse().
+}
 NETWORK_MODULES = set(
     "aiohttp asyncio ftplib grpc http httpx huggingface_hub imaplib nntplib paramiko poplib pycurl requests "
     "smtplib socket socketserver ssl telnetlib urllib urllib3 webbrowser websocket websockets xmlrpc".split()
@@ -94,6 +99,7 @@ class Handler(BaseHTTPRequestHandler):
         reply = json.dumps({"choices": [{kind: {"content": "A stand-in answer."}, "logprobs": chances}]})
         self.wfile.write((f"data: {reply}\\n\\ndata: [DONE]\\n\\n" if body.get("stream") else reply).encode())
     do_POST = do_GET
+TCPServer.allow_reuse_address = True  # Like llama.cpp, so that another model can follow at once.
 TCPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])), Handler).serve_forever()
 """
 NUMPY = """

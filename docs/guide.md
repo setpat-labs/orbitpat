@@ -140,6 +140,7 @@ All of them can be wrong. Check anything that matters.
 - **Orbit starts to speak before the answer is complete.** It says the first sentence while the model writes the next one, and the text appears as it is written. **Hear it again**, with push to talk, has all of it.
 - **The voice stays loaded.** Before, Orbit loaded it again for every reply, which took about two seconds.
 - **The model stays loaded.** Before, Orbit loaded it again for every question.
+- **The model loads when Orbit opens.** While you read the screen or speak, Orbit gets a model ready: Everyday on the graphics chip, Quick without one. It leaves memory again if you ask nothing for five minutes. If less than 3 GB would stay free for games and other programs, Orbit loads it only when you ask.
 - **The models run on the Deck's graphics chip.** Before, they ran on the processor. If the chip cannot be used, Orbit still uses the processor.
 - **Auto gives better short answers.** On the graphics chip it uses Everyday for them instead of Quick, which is wrong more often.
 
@@ -161,7 +162,7 @@ These are typical times on a Steam Deck, from sending the question to having the
 | One question, Everyday | 8.4 | 4.5 | 5.3 | 2.0 |
 | One question, Deep | 13.8 | 7.6 | 6.9 | 3.1 |
 
-This is the middle of five questions each, also from sending the question. A conversation gains less, because it often answers in a single sentence. Recognising your words takes about half a second before that, and looking something up in Wikipedia can add up to one more. The first question is slower, because the model must load: in a conversation it still takes 15 to 23 seconds, and Orbit tells you so.
+This is the middle of five questions each, also from sending the question. A conversation gains less, because it often answers in a single sentence. Recognising your words takes about half a second before that, and looking something up in Wikipedia can add up to one more. The first question is slower if you ask it before the model is loaded, and Orbit tells you so. On the graphics chip, the first answer used to begin after about 18 seconds. Now it begins after 1.4 seconds if Orbit has been open for 15 seconds, and after 14 if you ask at once.
 
 If you installed Orbitpat on or before 17 December 2026, get the graphics chip build. In a terminal, go to the folder you cloned and run:
 

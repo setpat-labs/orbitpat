@@ -1,15 +1,18 @@
-"""Runs in the sandbox with Hermes' own Python. Keeps one model loaded between turns.
+"""Runs in the sandbox with Hermes' own Python, started by session.py, which also runs the model server.
 
 Reads one JSON object per line, {"words": ..., "history": [...]}. While the model writes, it prints
 {"part": ...} lines, and then {"answer": ...} with all of it. Hermes gets no tools, no memory store
-and no files: only these words.
+and no files: only these words. With "rehearse" it prints {"prompt": ...} instead, see rehearse().
 """
 
+import http.server
 import json
 import os
+import socketserver
 import sys
+import threading
 
-folder, model, threads, gpu_layers, hermes_source = sys.argv[1:6]
+hermes_source = sys.argv[1]
 sys.path[:0] = [hermes_source, os.path.dirname(os.path.abspath(__file__))]
 
 # This comes first: importing Hermes can restart this script in another Python, with the same
@@ -21,11 +24,6 @@ import llama_server  # noqa: E402
 # Keep the answer channel clean: anything Hermes prints goes to stderr instead.
 answers = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
 os.dup2(2, 1)
-# Hermes needs a 64K context window. Storing it in 8 bits saves up to a gigabyte of memory.
-COMPACT = ("--cache-type-k", "q8_0", "--cache-type-v", "q8_0")
-# Hermes names no temperature, and the server's own default of 0.8 is meant for creative text.
-FACTUAL = ("--temp", "0.2", "--top-p", "0.8", "--top-k", "20", "--min-p", "0")
-server = llama_server.start(folder, model, threads, 65536, gpu_layers, COMPACT + FACTUAL)
 
 PROMPT = """You are Orbit, a friendly voice assistant on this device. You work without the internet.
 
@@ -83,8 +81,60 @@ class Orbit(AIAgent):
         return self.prompt
 
 
+class StandIn(http.server.BaseHTTPRequestHandler):
+    """Answers like a model server that only ever says "Hello.", and keeps what it was asked."""
+
+    asked = None
+
+    def do_GET(self):
+        self.send_error(404)
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        if not self.path.endswith("/chat/completions"):
+            self.send_error(404)
+            return
+        StandIn.asked = json.loads(body)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for delta, reason in (({"role": "assistant", "content": "Hello."}, None), ({}, "stop")):
+            choice = {"index": 0, "delta": delta, "finish_reason": reason}
+            chunk = {"id": "0", "object": "chat.completion.chunk", "created": 0, "model": "", "choices": [choice]}
+            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+
+    def log_message(self, *arguments):
+        pass
+
+
+def rehearse(request):
+    """What Hermes sends to the model for this request, without needing a model.
+
+    Hermes loads much of itself only when it is first asked. This does that while the model still loads, and the
+    model can then read the fixed part of the prompt ahead.
+    """
+    global aloud
+    real = llama_server.URL
+    StandIn.asked = None
+    with socketserver.ThreadingTCPServer(("127.0.0.1", 0), StandIn) as server:  # HTTPServer looks up its own name.
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, args=[0.05], daemon=True).start()
+        llama_server.URL, aloud = f"http://127.0.0.1:{server.server_address[1]}", False
+        try:
+            reply(**request)
+        finally:
+            llama_server.URL, aloud = real, True
+            server.shutdown()
+    return StandIn.asked
+
+
+aloud = True  # False while it rehearses.
+
+
 def say(**message):
-    print(json.dumps(message), file=answers)
+    if aloud:
+        print(json.dumps(message), file=answers)
 
 
 def part(text):
@@ -114,15 +164,19 @@ def reply(words, history, today, small=False, saved=False):
     return agent.run_conversation(words, conversation_history=history)["final_response"]
 
 
-try:
-    for line in sys.stdin:
-        answer = reply(**json.loads(line))
-        if server.poll() is not None:
-            raise RuntimeError("the model server stopped")  # Hermes explains that in words, like an answer.
-        if not answer or not answer.strip():
-            raise RuntimeError("empty answer")
-        if answer.startswith(NOTICE):
-            answer = "Sorry, I lost my thread. Please ask me again."
-        say(answer=" ".join(answer.replace("**", "").split()))
-finally:
-    server.kill()
+for line in sys.stdin:
+    request = json.loads(line)
+    if request.pop("rehearse", False):
+        try:
+            prompt = rehearse(request)
+        except Exception as error:  # Only time is lost.
+            print("rehearsal failed:", error, file=sys.stderr)
+            prompt = None
+        say(prompt=prompt)
+        continue
+    answer = reply(**request)
+    if not answer or not answer.strip():
+        raise RuntimeError("empty answer")
+    if answer.startswith(NOTICE):
+        answer = "Sorry, I lost my thread. Please ask me again."
+    say(answer=" ".join(answer.replace("**", "").split()))
