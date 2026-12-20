@@ -54,8 +54,12 @@ class Hermes(WarmModel):
         return processes.low_priority(cmd + worker)
 
     def reply(self, words, history, tier, on_part=None):
-        message = {"words": words, "history": history, "tier": tier}
-        return self.request(*self._process(tier), message, 175, on_part)["answer"]
+        return self.request(*self._process(tier), self._message(words, history, tier), 175, on_part)["answer"]
+
+    @staticmethod
+    def _message(words, history, tier):
+        """For a question, and for loading ahead: the model can only read ahead what will be the same."""
+        return {"words": words, "history": history, "tier": tier}
 
     def _process(self, tier):
         if tier == "deep" and self.reader:
@@ -84,7 +88,7 @@ class Hermes(WarmModel):
                 processes.note(f"{tier} not loaded ahead: {free:.1f} GB free")
                 return
         # Only the words differ from a real question, and they come last.
-        message = {"words": "Hello", "history": history, "tier": tier, "only_load": True}
+        message = self._message("Hello", history, tier) | {"only_load": True}
         self.get_ready(models, command, message, UNLOAD_AFTER)
 
     def read_ahead(self):
