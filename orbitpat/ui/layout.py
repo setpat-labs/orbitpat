@@ -49,14 +49,16 @@ class Layout:
         cv.skin = skin
         cv.scale_to(*self.size)
         self.root.config(bg=skin.bg)
-        cv.config(bg=skin.bg, cursor="")
+        cv.config(bg=skin.bg)
+        cv.pointer.over(False)
         cv.delete("all")
         for child in cv.winfo_children():
             child.destroy()
         cv.rooms, cv.buttons, self.focus = {}, [], None
         self.mic_shown = self.hints_shown = self.beside_text = None
-        for i in range(4):  # What the hints do. The last one is that of B.
-            cv.tag_bind(f"hint{i}", "<ButtonPress-1>", lambda event, i=i: self.hint_actions[i]())
+        for i in range(3):
+            cv.tag_bind(f"hint{i}", "<ButtonPress-1>", lambda event, i=i: self.hint_actions[self.hint_names[i]]())
+        cv.tag_bind("hint3", "<ButtonPress-1>", lambda event: self.step_back())  # That of B.
         self.picture = None
         self.place_orbit()
         name = label(cv, 40, 46, SCREEN_NAME.lower() + ".", 38, skin.accent, True)
@@ -281,15 +283,19 @@ class Layout:
             return ("Skip" if self.step == 2 else "Skip the test") if self.first else "Back", self.leave_check
         if self.state == "review":
             return "Discard", self.clear
+        if self.state not in RESTING:
+            return "Stop", self.stop_answer
         return "Close", self.close
 
     def step_back(self):
         """One step, for B and Escape. Closing has to have been on offer for a moment, or a second press,
-        or one that comes just after a conversation has ended by itself, would close the window by surprise."""
-        action = self.way_back()[1]
-        if action == self.close and time.monotonic() < self.close_from:
-            return
-        action()
+        or one that comes just after a conversation has ended by itself, would close the window by surprise.
+        Whoever goes on tapping has not seen the offer yet, so every press starts that moment again."""
+        action, early = self.way_back()[1], time.monotonic() < self.close_from
+        if action != self.close:
+            action()
+        elif not early:
+            self.root.after_idle(self.close)  # Tk crashes when a click destroys the window it is in.
         self.close_from = time.monotonic() + CLOSE_AFTER
 
     def hints(self):
@@ -319,6 +325,7 @@ class Layout:
         text, action = self.way_back()
         if action != self.close:
             self.close_from = time.monotonic() + CLOSE_AFTER
+        self.hint_actions = {name: action for _, name, action in found}  # They can change while the names stay.
         shown = [hint[:2] for hint in found] + [text, self.advice]
         if shown == self.hints_shown:
             return
@@ -329,7 +336,7 @@ class Layout:
         end = W - 40 - measure(cv, text, 24)
         start = end - badge_width(cv, key) - 12
         found = self.bottom_line(found, start - 24)
-        self.hint_actions = [action for _, _, action in found] + [None] * (3 - len(found)) + [self.step_back]
+        self.hint_names = [name for _, name, _ in found]
         x = 40
         for i, (arms, name, _) in enumerate(found):
             tags = ("hints", f"hint{i}")

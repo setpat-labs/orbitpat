@@ -213,8 +213,12 @@ class Talk:
             return
         wav = self.wav
         self.levels, self.voice_start = audio.envelope(wav), time.monotonic()
+        self.words_view.moved = False  # It is read from the start again, also after somebody has scrolled.
         self.show("playing", self.speaker_name(), self.response)
-        self.work("played", lambda: audio.play(wav))
+        self.player = audio.Player()  # One that hush() can stop.
+        self.player.add(wav)
+        self.player.finish()
+        self.work("played", self.player.run)
 
     def reply_ready(self):
         self.show("done", self.speaker_name(), self.response)

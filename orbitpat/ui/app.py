@@ -23,6 +23,7 @@ from .common import MAX_QUESTION
 from .hands_free import HandsFree
 from .keys import Keys, names
 from .layout import Layout
+from .pointer import Pointer
 from .recap import Recap
 from .remember import Remember
 from .reply import Reply
@@ -119,6 +120,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.root.attributes("-fullscreen", self.fullscreen)
         self.cv = Stage(self.root, width=1184, height=680)
         self.cv.true = true_size(self.root)
+        self.cv.pointer = Pointer(self.root, self.cv)
         self.cv.pack(fill="both", expand=True)
         self.close_from = 0.0  # Until then "Close" does nothing, see step_back().
         self.keys, self.advice, self.scene, self.focus = names(), "", None, None
@@ -160,6 +162,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 self.handle(key, data)
         self.show_draft()
         self.update_view()
+        self.cv.pointer.rest()
         self.timers["pump"] = self.root.after(70, self.pump)
 
     def handle(self, key, data):

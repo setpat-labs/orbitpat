@@ -88,9 +88,9 @@ In a noisy room, Orbit cannot tell where your sentence ends. Open **Settings** a
 
 ### With the buttons
 
-This works in Desktop Mode. The button with the ring and the letter **A** is the one that A presses: once to start or stop a conversation, or hold it to talk with push to talk. The D-pad moves the ring. Up leads to **Earlier chat**, and right from there to **Settings**. The line at the bottom says what the D-pad and **B** do at the moment. B goes back, ends the conversation, or closes the window when there is nothing else to leave.
+This works in Desktop Mode. The button with the ring and the letter **A** is the one that A presses: once to start or stop a conversation, or hold it to talk with push to talk. The D-pad moves the ring. Up leads to **Earlier chat**, and right from there to **Settings**. The line at the bottom says what the D-pad and **B** do at the moment. B goes back, ends the conversation, or stops a recording or an answer. It closes the window only when Orbit rests. An answer that Orbit was still writing is dropped. One that it was only reading out stays on the screen.
 
-On a keyboard these are the arrow keys, Enter or Space, and Escape. The screen shows their names when Orbitpat finds no gamepad. A finger or a mouse can press everything too.
+On a keyboard these are the arrow keys, Enter or Space, and Escape. The screen shows their names when Orbitpat finds no gamepad. A finger or a mouse can press everything too. The mouse pointer hides after two seconds without movement, and as soon as you press a key.
 
 In **Settings**, up and down choose a line, and left and right change it. The right side says what it does.
 

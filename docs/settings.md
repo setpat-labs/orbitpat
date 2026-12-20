@@ -55,7 +55,7 @@ Copy [config.example.toml](../config.example.toml) to `~/.config/orbitpat/config
 ORBITPAT_VOICE=alba ORBITPAT_THREADS=6 ~/.local/bin/orbitpat
 ```
 
-The skin, **Push to talk**, **Remember facts about me** and **Full screen** in **Settings** are saved in this file too. The other choices there last until you close the window.
+The skin, **Push to talk**, **Remember facts about me** and **Full screen** in **Settings** are saved in this file too. The other choices there last until you close the window. If there is no such file, Orbitpat makes one with a single comment line when you finish or skip the first start, so that the first start does not come back.
 
 ## Models
 

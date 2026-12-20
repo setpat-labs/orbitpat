@@ -5,6 +5,7 @@ import gc
 import os
 import signal
 import subprocess as sp
+import sys
 import tempfile
 import threading
 import time
@@ -580,6 +581,101 @@ class WindowTest(unittest.TestCase):
         self.run_for(1.1)
         self.press("Escape")
         self.assertEqual(closed, ["idle"])
+
+    def test_who_goes_on_tapping_b_does_not_close_the_window(self):
+        app, closed = self.app, []
+        app.close, close = lambda: closed.append(True), app.close
+        self.addCleanup(setattr, app, "close", close)
+        app.auto = True
+        app.show("recording", "", "")
+        for _ in range(10):
+            self.press("Escape")
+            self.run_for(0.1)
+        self.assertEqual((app.auto, closed), (False, []))
+        self.run_for(1.1)
+        self.press("Escape")
+        self.assertEqual(closed, [True])
+
+    def test_a_click_closes_the_window_without_a_crash(self):
+        code = """
+import sys
+from pathlib import Path
+from orbitpat.config import Config
+from tests.fakes import open_window
+app = open_window(Config(data_dir=Path(sys.argv[1]), vault=Path(sys.argv[1])))
+def click():
+    left, top, right, bottom = app.cv.bbox("hint3")
+    for event in ("<Motion>", "<ButtonPress-1>"):
+        app.cv.event_generate(event, x=(left + right) // 2, y=(top + bottom) // 2)
+app.root.after(500, click)
+app.run()
+"""
+        command = [sys.executable, "-B", "-c", code, str(self.data / "second")]
+        root = Path(__file__).resolve().parent.parent
+        self.assertEqual(sp.run(command, cwd=root, capture_output=True, timeout=60).returncode, 0)
+
+    def test_b_ends_an_answer_before_it_closes_the_window(self):
+        app, gate = self.app, threading.Event()
+        self.addCleanup(gate.set)
+        self.ask("My dog is called Biscuit.")
+
+        def reply(*question, on_part=None):
+            (on_part or question[-1])("Bei")
+            gate.wait(20)
+            return "Beijing."
+
+        app.hermes_reply = app.ask_model = reply
+        for mode, kept in (("hermes", ["My dog is called Biscuit."]), ("quick", [])):
+            app.set_mode(mode)
+            self.review("What is the capital of China?")
+            app.ask()
+            self.wait_for(lambda: app.turns[-1].answer == "Bei", "the first letters")
+            self.assertIn("Stop Esc", self.seen())
+            self.press("Escape")
+            self.assertEqual((app.state, [turn.words for turn in app.turns]), ("idle", kept), mode)
+            self.assertIn("Close Esc", self.seen())
+
+    def test_b_ends_the_voice_and_keeps_the_answer(self):
+        app = self.app
+        self.converse()
+        app.push_to_talk = True
+        (self.data / "paplay").write_text("#!/bin/sh\ncat >/dev/null\nexec sleep 60\n")
+        playing = lambda: [child for child in processes.children if child.args[0] == "paplay"]  # noqa: E731
+        self.review("What is Mars?")
+        for start in (app.ask, app.right.action):  # The answer, and "Hear it again".
+            start()
+            self.wait_for(lambda: app.state == "playing" and app.wav and playing(), "the voice")
+            (sound,) = playing()
+            self.press("Escape")
+            self.assertIsNotNone(sound.wait(1))
+            self.run_for(0.1)
+            self.assertEqual((app.state, app.right.text), ("done", "Hear it again"))
+            self.assertIn("Synthetic turn 1", self.seen())
+
+    def test_b_ends_a_recording_before_it_closes_the_window(self):
+        app, gate = self.app, threading.Event()
+        self.addCleanup(gate.set)
+        self.converse()
+        app.push_to_talk = True
+        app.speech_engine.get_ready = lambda: None
+        app.speech_engine.hear = lambda pcm: gate.wait(20) and "What is Mars?"
+        recogniser = processes.start(["sleep", "60"])
+        self.addCleanup(recogniser.wait)
+        self.addCleanup(recogniser.kill)
+        for state in ("recording", "hearing"):
+            gate.clear()
+            app.left.action()
+            self.wait_for(lambda: self.pill() == "Mic live", "the microphone")
+            if state == "hearing":
+                self.run_for(0.5)
+                app.release()
+                self.wait_for(lambda: app.state == "hearing", "the recogniser")
+            self.assertIn("Stop Esc", self.seen())
+            self.press("Escape")
+            gate.set()
+            self.run_for(0.3)
+            self.assertEqual((app.state, app.view, self.pill()), ("idle", ("", ""), "Mic off"), state)
+        self.assertIsNone(recogniser.poll(), "it stays loaded")
 
     def test_a_conversation_goes_on_after_silence_and_after_turns_that_come_to_nothing(self):
         app, checks = self.app, []
@@ -1697,6 +1793,54 @@ class WindowTest(unittest.TestCase):
             app.cv.event_generate("<ButtonPress-1>", x=(left + right) // 2, y=(top + bottom) // 2)
             self.assertEqual(app.reading, reading, tag)
 
+    def test_a_hint_does_what_fits_now(self):
+        app, focus = self.app, []
+        app.audio_check()
+        app.check_heard("What is the capital of China?")
+        for _ in range(4):
+            app.root.update()
+            left, top, right, bottom = app.cv.bbox("hint0")
+            app.cv.event_generate("<Motion>", x=(left + right) // 2, y=(top + bottom) // 2)
+            app.cv.event_generate("<ButtonPress-1>", x=(left + right) // 2, y=(top + bottom) // 2)
+            focus.append("left" if app.focus is app.left else "right")
+        self.assertEqual(focus, ["right", "left", "right", "left"])
+
+    def test_the_pointer_hides_when_nobody_moves_it(self):
+        app = self.app
+
+        def move(x, y):
+            app.cv.event_generate("<Motion>", x=x, y=y, rootx=x, rooty=y)
+            app.root.update()
+
+        def cursors():
+            return app.root.cget("cursor"), app.cv.cget("cursor")
+
+        def move_to_button():
+            left, top, right, bottom = app.cv.bbox(app.left.tag)
+            move((left + right) // 2, (top + bottom) // 2)
+
+        move_to_button()
+        self.assertEqual(cursors(), ("", "hand2"))
+        app.left.action = lambda: None
+        for y, key in enumerate(("Right", "Return", "Escape", "a")):
+            move(5, y)
+            self.assertEqual(cursors(), ("", ""))
+            app.close_from = time.monotonic() + 1
+            self.press(key)
+            self.assertEqual(cursors(), ("none", ""), key)
+        move_to_button()
+        self.assertEqual(cursors(), ("", "hand2"))
+        with mock.patch.object(ui.pointer, "REST", 0.2):
+            self.run_for(0.1)
+            self.assertEqual(cursors(), ("", "hand2"))
+            self.wait_for(lambda: cursors() == ("none", ""), "the pointer to hide")
+        move_to_button()
+        app.repaint()
+        self.run_for(0.1)
+        self.assertEqual(cursors(), ("none", ""), "it has not moved")
+        for view in (app.words_view.view, app.chat.view):
+            self.assertEqual(view.cget("cursor"), "", "that of the window")
+
     def test_the_sign_for_the_microphone_follows_the_recorder(self):
         app = self.app
         self.converse()
@@ -1796,6 +1940,14 @@ class WindowTest(unittest.TestCase):
         app.voice_start -= 290
         self.run_for(0.2)
         self.assertGreater(view.canvasy(0), 0, "and is followed again")
+        app.wheel(-ui.common.STEP)
+        self.assertTrue(app.words_view.moved)
+        app.wav = clip(bytes(88200))
+        with mock.patch.object(audio.Player, "run", lambda player: time.sleep(1)):
+            app.playback()
+            app.voice_start -= 290
+            self.run_for(0.2)
+            self.assertFalse(app.words_view.more(), "also when it is heard again")
 
     def test_a_warning_stays_readable(self):
         app = self.app
@@ -2063,3 +2215,13 @@ class WindowTest(unittest.TestCase):
         for button in app.cv.buttons:
             left, top, right, bottom = button.frame
             self.assertGreaterEqual(min(right - left, bottom - top) * app.cv.k, 44, button.text)
+
+    def test_a_long_fact_stays_in_its_box(self):
+        app = self.app
+        self.ask("What is Mars?")
+        app._offer(["2026-12-17: My sister " + "and her dog " * 20])
+        app.update_view()
+        boxes = [app.cv.box(item) for item in app.cv.find_withtag("words")]
+        self.assertIn("…", app.cv.itemcget("help", "text"))
+        self.assertGreater(min(left for left, *_ in boxes), 40)
+        self.assertLess(max(right for _, _, right, _ in boxes), 1240)

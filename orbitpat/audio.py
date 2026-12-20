@@ -63,10 +63,6 @@ def _open(wav):
         return cmd, w.readframes(w.getnframes())
 
 
-def play(wav):
-    run(*_open(wav), LONGEST_CLIP)
-
-
 def join(wavs):
     """One clip of several from the same voice."""
     out = io.BytesIO()
