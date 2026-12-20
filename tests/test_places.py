@@ -27,8 +27,10 @@ SHAPES = {
         ["FR", ["", "France"], "Western Europe", [[0]]],
         ["SG", ["", "Singapore"], "South-Eastern Asia", [[0]]],
         ["AQ", ["", "Antarctica"], "", [[0]]],
+        ["FO", ["the ", "Faroe Islands"], "Northern Europe", [[0]]],
+        ["NZ", ["", "New Zealand"], "Australia and New Zealand", [[0]]],
     ],
-    "areas": [["Crimea", [[0]]], ["Golan Heights", [[0]]], ["", [[0]]]],
+    "areas": [["Crimea", [[0]]], ["Golan Heights", [[0]]], ["Northern Cyprus", [[0]]], ["", [[0]]]],
     "lakes": [],
     "others": {"GB": "the United Kingdom", "ES": "Spain", "FJ": "Fiji", "WS": "Samoa", "AU": "Australia",
                "GI": "Gibraltar", "BR": "Brazil", "IT": "Italy", "DE": "Germany"},
@@ -112,6 +114,32 @@ FOUND = {
     "Where is Paris?": "Paris is in France, region Île-de-France. "
     "There is also a smaller Paris in the United States, region Texas.",
 }
+# What Orbit says next to the map, or instead of one, when it is asked for a map.
+SHOWN = {
+    "Show me Lisbon on the map.": "Lisbon is in Portugal.",
+    "Can you show me where Lisbon is?": "Lisbon is in Portugal.",
+    "Where is Lisbon on the map?": "Lisbon is in Portugal.",
+    "Find Saint Louis on the map": "St. Louis is in the United States, in Missouri.",
+    "Show me Paris on the map.": "Paris is in France, in Île-de-France. There is also a smaller Paris in the United "
+    "States, in Texas.",
+    "Show me Portugal on the map.": "Portugal is in Southern Europe.",
+    "Show me the US on the map.": "The United States is in North America.",
+    "Show me the Faroe Islands on the map.": "The Faroe Islands are in Northern Europe.",
+    "Show me New Zealand on the map.": "New Zealand is in Oceania.",
+    "Show me Georgia on the map.": "Georgia is in Western Asia. This is the country, not the region Georgia in the "
+    "United States.",
+    "Show me Antarctica on the map.": "Antarctica is on the map.",
+    "Show me Gibraltar on the map.": "Gibraltar is on the map.",
+    "Show me the Golan Heights on the map.": "The Golan Heights are a disputed area.",
+    "Show me Northern Cyprus on the map.": "Northern Cyprus is a disputed area.",
+    "Show me Simferopol on the map.": "Simferopol is in a disputed area.",
+}
+MISSING = {
+    "Show me Hogwarts on the map.": "I can't find Hogwarts on my map. It has countries and larger towns.",
+    "Where is Paris, Canada on the map?": "I can't find Paris, Canada on my map. It has countries and larger towns.",
+    "Show me Florida on the map.": "My map has a town called Florida, but I'm not sure that you mean it. "
+    "Please ask again with the country or the region.",
+}
 
 
 def map_file(folder, text=None):
@@ -137,10 +165,16 @@ class PlacesTest(unittest.TestCase):
             with self.subTest(words):
                 found = self.atlas.find(words)
                 self.assertIsNotNone(found)
-                disputed = "disputed" in facts  # Then code answers, because a model would name a country.
-                they = "they are" if " are " in facts else "it is"
-                answer = f"{facts} The map shows where {they}." if disputed else ""
-                self.assertEqual((found.facts, found.answer), (facts, answer))
+                self.assertEqual(found.facts, facts)
+                # Code answers about a disputed area, because a model would name a country, and when asked for a map.
+                self.assertEqual(bool(found.answer), "disputed" in facts or " map" in words)
+
+    def test_code_answers_who_asks_for_a_map(self):
+        for words, answer in (SHOWN | MISSING).items():
+            with self.subTest(words):
+                found = self.atlas.find(words)
+                self.assertEqual((found.answer, bool(found.places)), (answer, words in SHOWN))
+                self.assertEqual([s.text for s in self.atlas.look_up(words, self.fail)], [answer])
 
     def test_everything_else_is_left_alone(self):
         questions = [words for line in NOTHING.strip().split("\n") for words in line.split("|")]

@@ -11,7 +11,7 @@ from itertools import combinations
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import chart, context
+from orbitpat import chart, context, safety
 from orbitpat.chart import HEIGHT, WIDTH, Chart, World
 from orbitpat.config import Config
 from orbitpat.places import Atlas, Found, Place
@@ -56,6 +56,7 @@ SHAPES = {
     "others": {"IS": "Island"},
 }
 TOWNS = """
+barcelona|Barcelona|EA|North|9|12|80000|
 edgeville|Edgeville|||4.5|11.5|50000|
 farpoint|Farpoint|TW||-17|178.5|60000|c
 oversea|Oversea|IS||-14|-171|40000|c
@@ -252,7 +253,7 @@ class MapWindowTest(unittest.TestCase):
     def test_a_disputed_area_gets_no_country_from_anyone(self):
         app = self.app
         app.wiki.find = lambda *_: [context.Snippet("Wikipedia", "Edgeville", "Edgeville is in Westland.")]
-        self.assertEqual(self.ask("Where is Edgeville?"), "Edgeville is in a disputed area. The map shows where it is.")
+        self.assertEqual(self.ask("Where is Edgeville?"), "Edgeville is in a disputed area.")
         self.assertEqual((self.asked, self.texts("sign")), ([], ["Edgeville, disputed area"]))
         self.assertTrue(app.picture.cv.itemcget("disputed", "dash"))
         for words in ("Where is Eastland?", "Where is Westland?"):
@@ -261,6 +262,32 @@ class MapWindowTest(unittest.TestCase):
             x, y = cv.at(*app.chart.to(11.5, 4.5))
             fills = [cv.itemcget(i, "fill") for i in cv.find_overlapping(x, y, x, y) if cv.type(i) == "polygon"]
             self.assertEqual([f for f in fills if f], [app.picture.look["land"]], "not filled as part of the country")
+
+    def test_the_words_fit_the_screen_when_somebody_asks_for_a_map(self):
+        self.assertEqual(self.ask("Show me Westport on the map."), "Westport is in Westland, in West.")
+        self.assertEqual(self.texts("sign"), ["Westport, Westland"])
+        answer = self.ask("Show me Atlantis on the map.", shown=False)
+        self.assertEqual(answer, "I can't find Atlantis on my map. It has countries and larger towns.")
+        self.assertEqual((self.app.picture, self.asked), (None, []))
+
+    def test_an_emergency_stands_alone(self):
+        app = self.app
+        app.hermes_reply = lambda words, recent, *_: safety.answer(words, recent) or "It is there."
+        emergency = self.ask("I'm in Westport and my wife has chest pain.", shown=False)
+        self.assertNotEqual(emergency, "It is there.")
+        # Right after it the rules take some names for a misheard word, this one for "medicine".
+        self.assertEqual(self.ask("Show me Barcelona on the map.", shown=False), emergency)
+        self.assertEqual((app.picture, app.turns[-1].found), (None, ""))
+        self.assertIn("Barcelona is in Eastland", self.ask("Show me where Barcelona is."))
+
+    def test_a_note_about_somebody_leaves_the_map_and_the_distance(self):
+        note = context.Snippet("Note", "Family", "My brother lives in Westport.")
+        self.app.sources[0] = lambda words: [note]
+        self.assertEqual(self.ask("Where does my brother live?", shown=False), "It is there.")
+        self.assertIn(note.text, self.asked[-1])
+        self.ask("Where is Westport?")
+        self.assertIn("[Map]\nWestport is in Westland", self.asked[-1])
+        self.assertIn("kilometres from Westport", self.ask("How far is Oversea from Westport?"))
 
     def test_the_credit_stays_complete_next_to_wikipedia(self):
         self.app.wiki.find = lambda *_: [context.Snippet("Wikipedia (CC BY-SA 4.0)", "Westport " * 9, "A town.")]

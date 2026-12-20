@@ -74,7 +74,7 @@ class Place:
 
 @dataclass(frozen=True)
 class Found:
-    places: tuple  # What the question is about. Of several places with one name the two largest.
+    places: tuple  # What the question is about. Of several places with one name the two largest. None: no map.
     facts: str = ""  # What the model has to know, so that its words fit the map.
     answer: str = ""  # The whole answer, when code can give it.
     line: str = ""  # What stands at the line between two places: "500 km, straight line".
@@ -107,6 +107,16 @@ def match(patterns, words):
     """What a question asks about. A pattern has to fit all of it."""
     words = " ".join(words.replace("’", "'").split()).rstrip(" ?!.")
     return next((m for p in patterns if (m := re.fullmatch(START + p, words, re.IGNORECASE))), None)
+
+
+PLURAL = re.compile(r"(Heights|Islands|Lands|Territories)$")
+# The regions of the United Nations, in words that are right for every country there: Mexico, Australia, Micronesia.
+SAID = {
+    "Northern America": "North America",
+    "Central America": "North America",
+    "Australia and New Zealand": "Oceania",
+    "Micronesia": "Oceania",
+}
 
 
 def looks_like_name(words):
@@ -213,23 +223,36 @@ class Atlas:
             return None
         if far:
             return self._far(far)
-        places, doubt = self.named((show or where)["a"])
-        if not places or doubt == "!" or doubt and not show and not re.search(MAP, words, re.IGNORECASE):
-            return None
+        name, on_map = (show or where)["a"], re.search(MAP, words, re.IGNORECASE)
+        places, doubt = self.named(name)
+        if not places or doubt == "!" or doubt and not on_map:
+            return self._missing(name, places) if on_map and looks_like_name(name) and " and " not in name else None
         facts, shown = self._facts(places), tuple(places[:2])
-        if all(place.country for place in shown):
-            return Found(shown, facts)
-        # A model, or an article, would name a country for it.
-        return Found(
-            shown,
-            facts,
-            f"{facts} The map shows where {'they are' if len(shown) > 1 or ' are ' in facts else 'it is'}.",
-        )
+        # Asked to show something, a model says that it can't, next to the map. And it would name a country for a
+        # place in a disputed area.
+        if on_map or re.search(r"\bshow me\b", words, re.IGNORECASE) or not all(place.country for place in shown):
+            return Found(shown, facts, self._spoken(facts, shown))
+        return Found(shown, facts)
+
+    @staticmethod
+    def _missing(name, places):
+        """Says why there is no map, when somebody asks for one."""
+        if places:
+            why = f"My map has a town called {name}, but I'm not sure that you mean it."
+            return Found((), answer=f"{why} Please ask again with the country or the region.")
+        return Found((), answer=f"I can't find {name} on my map. It has countries and larger towns.")
+
+    @staticmethod
+    def _spoken(facts, shown):
+        """The facts as a whole answer. Without a word about the map: a small model says it again when there is none."""
+        region, are = shown[0].region, "are" if PLURAL.search(shown[0].name) else "is"
+        said = facts.replace(f": on the map in {region}.", f" {are} in {SAID.get(region, region)}.")
+        return said.replace(": on the map.", f" {are} on the map.").replace(", region ", ", in ")
 
     def _facts(self, places):
         first = places[0]
         if first.kind == "area":
-            the, are = ("The ", "are") if first.name.endswith("s") else ("", "is")  # The Golan Heights
+            the, are = ("The ", "are") if PLURAL.search(first.name) else ("", "is")  # The Golan Heights
             return f"{the}{first.name} {are} a disputed area."
         if first.kind == "country":
             name, other = first.country[0].upper() + first.country[1:], self._namesake(first)

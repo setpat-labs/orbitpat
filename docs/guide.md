@@ -241,7 +241,7 @@ Ask where a country or a town is, and a small map appears next to Orbit. It goes
 
 ![A map with Lisbon, Madrid and the straight line between them](guide/map.png)
 
-The map knows all countries, and towns with more than 15,000 people. If Orbit is not sure that you mean one of them, there is no map, and the answer comes from the model as usual. The position, the country and the distance come from the map file, not from a model. Everything else in an answer can still be wrong.
+The map knows all countries, and towns with more than 15,000 people. If Orbit is not sure that you mean one of them, there is no map, and the answer comes from the model as usual. If you asked for the map, Orbit tells you that it can't find the place. Next to a map, the position, the country and the distance come from the map file, not from a model. A question such as "And how far is it from Madrid?" names only one of the places, so a model answers it, without a map and often wrongly. Everything else in an answer can still be wrong.
 
 Borders are drawn as [Natural Earth](https://www.naturalearthdata.com) had them in 2022. A dashed line is a disputed border. Places in a disputed area get no country.
 

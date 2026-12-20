@@ -320,6 +320,8 @@ class PathsTest(unittest.TestCase):
         source = mock.Mock(return_value=[])
         self.assertEqual(context.gather([source], self.WORDS), [])
         source.assert_not_called()
+        self.assertEqual(context.gather([source], "Show me Barcelona on the map.", conversation(self.WORDS)), [])
+        source.assert_not_called()  # It is still about the emergency.
         context.gather([source], "How do painkillers work?")
         source.assert_called_once()
         with mock.patch.object(wiki.Wiki, "file", return_value=Path("wiki.zim")):

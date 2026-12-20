@@ -10,6 +10,7 @@ from unittest import mock
 
 from orbitpat import context, processes
 from orbitpat.config import Config
+from orbitpat.places import BOTH, Found, OnTheMap
 from orbitpat.wiki import SOURCE, Wiki, worker
 from orbitpat.wiki.rules import for_model, search_words
 
@@ -115,6 +116,8 @@ class RulesTest(unittest.TestCase):
         sources = [lambda words: [note], lambda words: [article]]
         self.assertEqual(context.gather(sources, "How old is Noah?"), [note])
         self.assertEqual(context.gather(sources, "How old is the ark?"), [note, article])
+        place = OnTheMap(BOTH, "", "Noah is in the United States.", Found(()))
+        self.assertEqual(context.gather([*sources, lambda words: [place]], "Where is Noah?"), [note, place])
 
     def test_a_model_may_tell_what_a_note_says(self):
         note = context.Snippet("Note", "Pancakes", "Two eggs.")

@@ -52,9 +52,12 @@ class Snippet:
         return f"{self.source} “{self.title}”"
 
 
-def gather(sources, words):
-    """Snippets from every source. One that fails is skipped: the question can do without it."""
-    if safety.answer(words) or reckon.answer(words):
+def gather(sources, words, history=()):
+    """Snippets from every source. One that fails is skipped: the question can do without it.
+
+    `history` is the chat that goes to the model, because an emergency can go on from there.
+    """
+    if safety.answer(words, history) or reckon.answer(words):
         return []  # Hermes.reply() answers these by itself, and nothing may delay it.
     found = []
     for source in sources:
@@ -64,7 +67,7 @@ def gather(sources, words):
             processes.note(f"search failed: {type(error).__name__}: {error}")
     own = own_people("\n".join(snippet.text for snippet in found if snippet.source == "Note"))
     if own & set(re.findall(r"[A-Z]\w+", words)):
-        found = [snippet for snippet in found if snippet.source == "Note"]
+        found = [snippet for snippet in found if not snippet.source.startswith("Wikipedia")]  # The map stays.
     return found
 
 
