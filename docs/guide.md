@@ -221,6 +221,8 @@ Orbit remembers lasting facts that you tell it about yourself, without being ask
 
 If the facts do not fit on screen, **Undo** and "Forget that" ask you to say the whole sentence. Nothing is removed until you name the fact.
 
+If Orbit finishes learning another fact while you ask it to forget something, repeating "Forget that" after the answer leaves the new fact alone. To remove it, choose **Undo** while it is shown or say the whole sentence.
+
 Only your own words are kept, never an answer or anything from Wikipedia. Questions are skipped, text that Orbit should translate, correct or act out too, and so is whatever a small model takes for small talk. It can be wrong both ways: if a fact is missing, say "Remember that", and if one should not be there, choose **Undo**. Orbit does this only while it has nothing else to do, so answers do not get slower. During a conversation it waits until the conversation has ended.
 
 The facts are in `Orbitpat/About me.md` in your notes folder, one line each with the date. You can edit them there. To switch this off, open **Settings** and choose **Remember facts about me**. Facts you already have stay until you remove them.

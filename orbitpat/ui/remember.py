@@ -15,6 +15,7 @@ IDLE_MS = 1500
 MOST_WAITING = 12  # Statements kept for later while the user goes on talking.
 QUIET = ("idle", "done", "error")
 RECOVERY = "Check your Orbitpat folder for hidden .orbitpat-copy-* files."
+UNDO_PROMPT = ("What should I forget?", "Please say the whole sentence.")
 
 
 @dataclass(eq=False)
@@ -55,11 +56,11 @@ class UnconfirmedWrite:
 class PendingOffer:
     """Wait for any Forget commands overlapping one learner before offering its facts."""
 
-    learner: threading.Event
+    learner: threading.Event | None
+    lines: list[str]
     pending: int = 0
     fresh: bool = True
     uncertain: bool = False
-    lines: list[str] | None = None
 
 
 class Remember:
@@ -183,9 +184,14 @@ class Remember:
     def track_forget(self, job):
         """Only a cancellation before dispatch leaves a fresh voice target."""
         if self.pending_offer is None:
-            if not self.stop_learning:
+            if not self.stop_learning and not self.deferred:
                 return job
-            self.pending_offer = PendingOffer(self.stop_learning)
+            # The learner can finish while the microphone is open. Hold its unseen
+            # offer just as if it were still running, even if Stop repaints first.
+            unseen = set(map(id, self.deferred))
+            self.pending_offer = PendingOffer(self.stop_learning, self.deferred)
+            self.offering = [line for line in self.offering if id(line) not in unseen]
+            self.deferred = []
         offer, memory = self.pending_offer, self.memory
         offer.pending += 1
 
@@ -205,7 +211,7 @@ class Remember:
         return run
 
     def release_offer(self, offer):
-        if offer.pending or offer.lines is None:
+        if offer.pending or offer.learner is not None:
             return
         self.pending_offer = None
         if offer.uncertain:
@@ -218,13 +224,6 @@ class Remember:
         def wanted():
             return turn == self.turn and memory is self.memory
 
-        def read_facts():
-            try:
-                return self.notes.facts()
-            finally:
-                # Stop can kill the worker during a lookup, before any deletion.
-                processes.check_request()
-
         if learner:
             learner.join(10)  # It was stopped. What it had found is in the note then.
         if not wanted():
@@ -234,25 +233,32 @@ class Remember:
         except Unconfirmed:
             return "I couldn’t confirm that save. Please check the note. I left it unchanged."
         processes.check_request()
-        if thing:
-            lines = read_facts()
-            gone, maybe = facts.choose(lines, thing)
-            never = facts.choose(waiting, thing)[0]
-        elif saved and that.fact_shown:
+        if saved and that.fact_shown:
             return "Which should I forget, the fact I showed you or the saved note? Please say the whole sentence."
         elif saved:
             gone, maybe, never = [saved], [], []
-        elif retry or that.offered is None:
+        elif not thing and (retry or that.offered is None):
             return "What should I forget? Please say exactly what I should forget."
-        elif that.offered:
+        elif not thing and that.offered:
             # Use the actual objects from the offer, never equal text from a new read.
             gone, maybe = list(that.offered), []
             never = [words for words in waiting if words in map(facts.bare, gone)]
         else:
-            lines = read_facts()
-            gone = [line for line in lines if not facts.CLOCK.match(line) and facts.bare(line) in that.said]
-            maybe = []
-            never = [words for words in waiting if words in that.said]
+            try:
+                lines = self.notes.facts()
+            except (OSError, RuntimeError, ValueError):
+                # Losing a read reply cannot have removed anything.
+                return "I couldn’t read your notes. Nothing was removed. Please try again."
+            finally:
+                # Stop can kill the worker during a lookup, before any deletion.
+                processes.check_request()
+            if thing:
+                gone, maybe = facts.choose(lines, thing)
+                never = facts.choose(waiting, thing)[0]
+            else:
+                gone = [line for line in lines if not facts.CLOCK.match(line) and facts.bare(line) in that.said]
+                maybe = []
+                never = [words for words in waiting if words in that.said]
         if gone or never:
             previous = (*self.added, *self.offering, *self.retry_undo, *(self.undoing or ()))
             if not wanted():
@@ -421,7 +427,8 @@ class Remember:
         self.mind_memory()
         self.fold_later()  # It waited, so that only one of them uses the processor.
         if self.pending_offer and stop is self.pending_offer.learner:
-            self.pending_offer.lines = lines
+            self.pending_offer.learner = None
+            self.pending_offer.lines.extend(lines)
             self.release_offer(self.pending_offer)
         else:
             self.offer_learned(lines, fresh=True)
@@ -504,9 +511,9 @@ class Remember:
             return
         if not self.offer_visible():
             if self.unconfirmed or RECOVERY in self.note_problem:
-                self.show("error", "What should I forget?", "Please say the whole sentence.")
+                self.show("error", *UNDO_PROMPT)
             else:
-                self.note_problem = "What should I forget? Please say the whole sentence."
+                self.note_problem = " ".join(UNDO_PROMPT)
                 self.refresh()
             return
         lines = self.undoing = self.remembered
