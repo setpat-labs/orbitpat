@@ -901,7 +901,11 @@ def _intent(words, prior, atlas=None, *, tracing=False):
         # qualifier. A sentence mentioning a region remains ordinary.
         qualifier = re.sub(r"^the one in ", "", words, flags=re.I)
         key = fold(qualifier)
-        if words.lower() in ORDINAL or key in atlas.regions or key.removeprefix("the ") in atlas.country_names:
+        if (
+            words.lower() in ORDINAL
+            or atlas.load()
+            and (key in atlas.regions or key.removeprefix("the ") in atlas.country_names)
+        ):
             return "choice", qualifier
     return None, None
 

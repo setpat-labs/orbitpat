@@ -459,6 +459,9 @@ class FollowTest(unittest.TestCase):
             with self.subTest(reply=reply):
                 result = follow.look_up(reply, history, True, self.atlas, notes, lambda *_: [], turns=[turn])
                 self.assertEqual([p.region for s in result for p in s.found.places], regions)
+        cold = Atlas(Config(data_dir=self.atlas.file.parent.parent))
+        cold_choice = follow.look_up("Texas.", history, True, cold, notes, lambda *_: [], turns=[turn])
+        self.assertEqual([p.region for s in cold_choice for p in s.found.places], ["Texas"])
         self.atlas.file.write_text(
             "\n".join(line for line in FILE.split("\n") if not line.startswith("paris\tParis\tFR"))
         )
