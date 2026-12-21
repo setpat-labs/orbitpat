@@ -229,6 +229,12 @@ def question(words):
     return next(((kind, parts) for kind, patterns in kinds if (parts := match(patterns, words))), (None, None))
 
 
+def joined_names(name, *, allow_to):
+    """Offer every possible split. An 'and' may be part of a town or country."""
+    for split in re.finditer(" (and|to) " if allow_to else " (and) ", name, re.I):
+        yield name[: split.start()], name[split.end() :], split[1].lower()
+
+
 def ways(parts):
     """Which endpoint follows 'from' or 'to'? Symmetric distances have no subject."""
 
@@ -621,10 +627,8 @@ class Atlas:
     def _joined(self, name, unit=None, ways=("", "")):
         """An 'and' inside a country or town is not necessarily the separator."""
         result = None
-        separator = " (and|to) " if ways[0] == "from" else " (and) "
-        for split in re.finditer(separator, name, re.I):
-            direction = ways[0], split[1].lower()
-            found = self.between(name[: split.start()], name[split.end() :], unit, direction)
+        for one, two, separator in joined_names(name, allow_to=ways[0] == "from"):
+            found = self.between(one, two, unit, (ways[0], separator))
             if found:
                 if result and result != found:
                     return None

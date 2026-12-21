@@ -234,6 +234,38 @@ class FollowTest(unittest.TestCase):
                 if not regions:
                     self.assertIn("Which town", found.answer)
 
+    def test_a_broader_repeat_preserves_the_country_until_a_state_is_known(self):
+        row = "springfield|Springfield|GB|England|51|0|12000|".replace("|", "\t")
+        self.atlas.file.write_text(FILE.replace("\nend\n", f"\n{row}\nend\n"))
+        for words in (
+            ["Is Springfield, England north of Paris?", "Springfield, United States.", "France."],
+            [
+                "How far is it from Springfield to",
+                "Is it from Springfield, United States to Madrid?",
+                "Springfield to Madrid.",
+            ],
+        ):
+            with self.subTest(words=words):
+                history = self.chat(words)
+                self.assertIn("Which town", history[-1]["content"])
+                self.assertFalse(self.look_up("England.", history).places)
+                found = self.look_up("Illinois.", history)
+                self.assertEqual(found.places[0].region, "Illinois")
+
+    def test_only_a_qualified_correction_can_change_a_selected_namesake(self):
+        for first in (
+            ["Is Singapore, United States north of Paris?"],
+            ["How far is it from Singapore, United States to", "Paris?"],
+        ):
+            for reply, country in (("Singapore.", "the United States"), ("Singapore, Singapore.", "Singapore")):
+                with self.subTest(first=first, reply=reply):
+                    history = self.chat([*first, reply])
+                    self.assertIn("Which town", history[-1]["content"])
+                    found = self.look_up("France.", history)
+                    self.assertEqual(
+                        [(p.name, p.country) for p in found.places], [("Singapore", country), ("Paris", "France")]
+                    )
+
     def test_clarifying_nearby_namesakes_keeps_both_distance_slots(self):
         start = ["How far is it from Kansas City to", "Paris in miles?"]
         for clues, final, regions in (
@@ -242,7 +274,7 @@ class FollowTest(unittest.TestCase):
             (["United States."], "Kansas.", ["Kansas", "Texas"]),
             (["Kansas City, United States.", "France."], "Missouri.", ["Missouri", "Île-de-France"]),
             (["Kansas City, Texas.", "Texas."], "Kansas.", ["Kansas", "Texas"]),
-            (["Kansas.", "Kansas City, Missouri."], "Texas.", ["Kansas", "Texas"]),
+            (["Kansas.", "Kansas City, Missouri."], "Texas.", ["Missouri", "Texas"]),
         ):
             with self.subTest(clues=clues, final=final):
                 history = self.chat(start)
@@ -383,7 +415,7 @@ class FollowTest(unittest.TestCase):
                     self.assertFalse(follow.explain(words, recent, self.atlas, once=False))
                     self.assertIsNone(self.look_up(words, history))
 
-    def test_namesake_can_fill_a_missing_slot_but_cannot_replace_the_other_town(self):
+    def test_namesake_fills_a_missing_slot_or_corrects_the_named_town(self):
         for prefix, expected in (
             (["How far is it from Paris, France to", "Pariss in miles?"], ["Île-de-France", "Texas"]),
             (["How far is it from Paris, France to", "Cambridge in miles?"], []),
@@ -399,7 +431,7 @@ class FollowTest(unittest.TestCase):
                     self.assertIn("Which town", found.answer)
                     history += tuple(pair("Paris, Texas.", found.answer))
                     found = self.look_up("England.", history)
-                    self.assertCountEqual([p.region for p in found.places], ["England", "Île-de-France"])
+                    self.assertCountEqual([p.region for p in found.places], ["England", "Texas"])
                 self.assertEqual(found.miles, len(prefix) == 2)
 
     def test_short_replies_use_the_same_exclusions_as_complete_pairs(self):
