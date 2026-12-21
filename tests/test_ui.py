@@ -4228,6 +4228,204 @@ nice|Nice|FR|Provence|43.70|7.26|342000|
         self.asked.clear()
         return app
 
+    def test_confirmations_and_clues_survive_status_and_reopen(self):
+        self.conversation_map()
+        start = "How far is it from Hamburg to"
+        proposed = "Or is it from London, Kentucky to Paris, Texas?"
+        cases = (
+            ((start, proposed), "London to Paris.", "1,100 kilometres", ("Kentucky", "Texas")),
+            ((start, proposed), "London and Paris.", "1,100 kilometres", ("Kentucky", "Texas")),
+            ((start, proposed), "London, England to Paris, France.", "340 kilometres", ("England", "Île-de-France")),
+            (
+                (start, "Paris in miles?", "Or is it from Vigo to Stockholm?"),
+                "Vigo to Stockholm.",
+                "1,600 miles",
+                ("Galicia", "Stockholm"),
+            ),
+            (
+                ("How far is it from Paris to", "Madrid?", "Madrid?"),
+                "France.",
+                "1,100 kilometres",
+                ("Île-de-France", "Madrid"),
+            ),
+            (
+                ("How far is it from Lisbon to", "Paris?", "Lisbon, Portugal."),
+                "France.",
+                "1,500 kilometres",
+                ("Lisbon", "Île-de-France"),
+            ),
+            (
+                ("How far is it from Lisbon to", "Paris in Canada?"),
+                "France.",
+                "1,500 kilometres",
+                ("Lisbon", "Île-de-France"),
+            ),
+            ((start, "Hamburg, Germany."), "Stockholm.", "810 kilometres", ("Hamburg", "Stockholm")),
+            (
+                ("Which cities are north of Paris?", "London in Canada."),
+                "England.",
+                "Cambridge",
+                ("England", "England"),
+            ),
+            (("North of Paris?", "Lisbon?"), "France.", "Lisbon is south", ("Lisbon", "Île-de-France")),
+            (
+                ("Show me a map of Luinenburg, north of Paris.", "Lüneburg."),
+                "France.",
+                "Lüneburg is north",
+                ("Lower Saxony", "Île-de-France"),
+            ),
+            (("Is Paris north of Hamburg?", "London."), "England.", "London in England", ("England", "Hamburg")),
+        )
+        for auto in (False, True):
+            for questions, last, expected, regions in cases:
+                with self.subTest(auto=auto, questions=questions, last=last):
+                    app = self.voice_chat(auto)
+                    for words in questions:
+                        self.spoken_turn(words)
+                        self.assertFalse(app.picture)
+                    self.spoken_turn("Which model is loaded?")
+                    self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+                    app = self.voice_chat(auto, reopen=True)
+                    answer = self.spoken_turn(last)
+                    self.assertIn(expected, answer)
+                    self.assertEqual(tuple(p.region for p in app.last_map), regions)
+                    self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+                    app = self.voice_chat(auto, reopen=True)
+                    self.assertFalse(app.last_map or app.mapped_places)
+                    self.assertEqual(self.spoken_turn("Show me the map again."), answer)
+                    self.assertEqual(tuple(p.region for p in app.last_map), regions)
+
+    def test_polite_local_follow_ups_do_not_preload(self):
+        self.conversation_map()
+        for auto in (False, True):
+            for first, last, expected in (
+                ("Show me Lisbon and Madrid on the map.", "Great, how far apart are they?", "500 kilometres"),
+                ("Show me Vigo on the map.", "Nice, and Madrid?", "Madrid"),
+                ("How far is it from Lisbon to Madrid?", "Cool, and to Hamburg?", "Hamburg"),
+                ("How far is it from Hamburg to", "Great, Stockholm.", "810 kilometres"),
+                ("How far is it from Hamburg to", "Nice, Stockholm.", "810 kilometres"),
+                (None, "Great, is Kiel north of Hamburg?", "Kiel is north"),
+                (None, "Nice, which cities are north of Hamburg?", "Kiel"),
+            ):
+                with self.subTest(auto=auto, last=last):
+                    app = self.voice_chat(auto)
+                    if first:
+                        self.spoken_turn(first)
+                    app.get_ready.reset_mock()
+                    answer = self.spoken_turn(last)
+                    self.assertIn(expected, answer)
+                    self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+                    self.voice_chat(auto, reopen=True)
+                    self.assertEqual(self.spoken_turn("Show me the map again."), answer)
+
+    def test_credited_legacy_origin_requires_a_consistent_distance(self):
+        self.conversation_map()
+        for auto in (False, True):
+            for origin, target, spoken, km in (
+                ("Paris", "Madrid", "Paris in France", "1,100"),
+                ("London", "Hamburg", "London in the United Kingdom", "720"),
+            ):
+                for consistent in (True, False):
+                    with self.subTest(auto=auto, origin=origin, consistent=consistent):
+                        answer = (
+                            f"In a straight line, {spoken} is about {km} kilometres from {target}. "
+                            "Any real route is longer."
+                        )
+                        turns = [
+                            dict(
+                                words=f"How far is it from {origin} to",
+                                speaker="Hermes",
+                                answer=f"What is the destination from {origin}?",
+                            ),
+                            dict(
+                                words=target + "?",
+                                speaker="Hermes",
+                                found="map (GeoNames CC BY 4.0, Natural Earth)",
+                                answer=answer if consistent else answer.replace(km, "999"),
+                            ),
+                        ]
+                        self.app.transcript.path.write_text(json.dumps(dict(summary=[], turns=turns)))
+                        app = self.voice_chat(auto, reopen=True)
+                        self.assertFalse(app.last_map or app.mapped_places)
+                        self.spoken_turn("Which model is loaded?")
+                        replay = self.spoken_turn("Show me the map again.")
+                        if consistent:
+                            self.assertEqual(replay, answer)
+                            self.assertEqual([p.name for p in app.last_map], [origin, target])
+                        else:
+                            self.assertIn("one question", replay)
+                            self.assertFalse(app.picture or app.last_map)
+                        self.assertFalse(self.asked)
+
+    def test_stopping_a_correction_preserves_the_previous_gap(self):
+        self.conversation_map()
+        for auto in (False, True):
+            for first, correction, last, expected in (
+                ("How far is it from Hamburg to", "No, I said Homburg.", "Stockholm?", "810 kilometres"),
+                ("Show me Vigo on the map.", "No, I said Vico.", "Show me the map again.", "Vigo is in Spain"),
+            ):
+                for gap in (False, True):
+                    for reopen in (False, True):
+                        with self.subTest(auto=auto, first=first, gap=gap, reopen=reopen):
+                            app = self.voice_chat(auto)
+                            self.spoken_turn(first)
+                            with mock.patch.object(app, "work"):
+                                for words in (["Tell me a story."] if gap else []) + [correction]:
+                                    app.next_request()
+                                    app.source = "auto" if auto else "mic"
+                                    if auto:
+                                        app.auto_event("heard", words)
+                                    else:
+                                        app.handle("heard", words)
+                                        app.ask()
+                                    self.assertEqual(bool(app.taken), words == correction)
+                                    app.stop_auto() if auto else app.stop_answer()
+                                    app.auto = auto
+                            self.assertEqual(app.transcript.turns[-1].interrupted, gap)
+                            self.assertEqual(app.got_reply, not gap)
+                            self.spoken_turn("Which model is loaded?")
+                            if reopen:
+                                app = self.voice_chat(auto, reopen=True)
+                            self.assertEqual(expected in self.spoken_turn(last), not gap)
+                            self.assertEqual(bool(app.picture), not gap)
+
+    def test_split_dates_and_missing_map_in_both_flows(self):
+        for installed in (False, True):
+            if installed:
+                self.conversation_map()
+            for auto in (False, True):
+                app = self.voice_chat(auto, reopen=True)
+                for first, last in (("Christmas", "Easter"), ("1990", "2020"), ("Monday", "Friday"), ("Earth", "Mars")):
+                    with self.subTest(auto=auto, first=first, installed=installed):
+                        for words in (f"How far is it from {first} to", last + "?"):
+                            self.assertIn("Synthetic", self.spoken_turn(words))
+                            self.assertEqual(self.asked[-1][0], words)
+                for comparison in ("How far is Python from Java?", "How far is it from Christmas to Easter?"):
+                    self.assertIn("Synthetic", self.spoken_turn(comparison))
+                if not installed:
+                    for words in (
+                        "How far is it from New York to Los Angeles?",
+                        "How far is it from Lüneburg to",
+                        "Hamburg?",
+                    ):
+                        with self.subTest(auto=auto, words=words):
+                            self.assertIn("unavailable", self.spoken_turn(words))
+                app.auto = False
+            app.notes.find = app.sources[0] = mock.Mock(side_effect=AssertionError("private notes"))
+            for tier in ("quick", "everyday", "deep"):
+                app.set_mode(tier)
+                with self.subTest(tier=tier, installed=installed):
+                    words = "How far is it from Christmas to"
+                    app.ask_question = ""
+                    self.spoken_turn(words)
+                    self.assertIn(words, app.ask_question)
+                    self.assertFalse(app.history or app.picture)
+                if not installed:
+                    with self.subTest(tier=tier):
+                        self.assertIn("unavailable", self.spoken_turn("How far is it from Lüneburg to Hamburg?"))
+                app.notes.find.assert_not_called()
+            app.set_mode("hermes")
+
     def test_split_names_and_capitals_match_the_complete_distance(self):
         self.conversation_map()
         for auto in (False, True):

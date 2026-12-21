@@ -215,6 +215,25 @@ class FollowTest(unittest.TestCase):
             history += tuple(pair(words, answer))
         return history
 
+    def test_clues_resolve_the_same_pair_in_either_order(self):
+        for question, a, b, expected in (
+            ("North of Paris?", "Lisbon", "France", ("Lisbon", "Paris")),
+            ("Show me a map of Lisbn, south of Paris.", "Lisbon", "Texas", ("Lisbon", "Paris")),
+            ("Is Cambridge north of Paris?", "England", "Texas", ("Cambridge", "Paris")),
+            ("How far is it from Lisbn to", "Lisbon, Portugal", "France", ("Lisbon", "Paris")),
+            ("How far is it from Cambridge to", "England", "Texas", ("Cambridge", "Paris")),
+        ):
+            for first, second in ((a, b), (b, a)):
+                with self.subTest(question=question, first=first):
+                    prefix = [question, "Paris in miles?"] if question.startswith("How") else [question]
+                    history = self.chat([*prefix, first, "Which model is loaded?"])
+                    found = self.look_up(second, history)
+                    self.assertIsNotNone(found)
+                    self.assertEqual(tuple(p.name for p in found.places), expected)
+                    self.assertEqual(found.miles, len(prefix) == 2)
+                    history += tuple(pair(second, found.answer))
+                    self.assertEqual(self.look_up("Show me the map again.", history), found)
+
     def test_follow_ups_are_understood(self):
         for line in FOLLOW.strip().split("\n"):
             with self.subTest(line):

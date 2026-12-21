@@ -117,7 +117,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.fixed = None  # The turn that a spoken correction has put right.
         # A failed or stopped question breaks follow-ups although it is absent from the saved chat.
         self.got_reply = not self.transcript.turns or not self.transcript.turns[-1].interrupted
-        self.taken = None  # The turn it replaced, and whether that was saved, until the new one has its answer.
+        self.taken = None  # The displaced turn, its saved state and its follow-up eligibility.
         self.listener = None  # The thread that waits for the microphone.
         self.page, self.row = "", 0  # The page of settings that is open, and the row with the focus.
         self.voice_before = None  # What it was when the settings were opened.

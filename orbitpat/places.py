@@ -202,12 +202,18 @@ def normalized(words):
     return THANKS.sub("", " ".join(words.replace("’", "'").split())).rstrip(" ?!.")
 
 
+def phrasings(words):
+    """Try the full name first. Great Yarmouth and Nice, France are not acknowledgements."""
+    words = normalized(words)
+    yield words
+    shorter = ACKNOWLEDGEMENT.sub("", words)
+    if shorter != words:
+        yield shorter
+
+
 def match(patterns, words):
     """What a question asks about. A pattern has to fit all of it."""
-    words = normalized(words)
-    # Great Yarmouth and Nice, France are names. Only remove an ambiguous
-    # opening when the remaining words form a recognized request.
-    for text in dict.fromkeys((words, ACKNOWLEDGEMENT.sub("", words))):
+    for text in phrasings(words):
         for pattern in patterns:
             if found := re.fullmatch(START + pattern, text, re.IGNORECASE):
                 return found
