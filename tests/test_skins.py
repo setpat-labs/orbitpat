@@ -174,7 +174,8 @@ class SkinWindowTest(unittest.TestCase):
                 try:
                     self.check_drawing(app, skin)
                     for words, answer in (("Why?", "It is red."), (LONG, LONG)):
-                        app.words, app.remembered, app.memory_text = words, ["x"], answer[:100]
+                        app.words = words
+                        app._offer([answer[:100]])
                         app.turns = [Turn(words, "Hermes  •  Deep", True, answer, f"Note “{LONG}”")]
                         for state in ("recording", "thinking", "playing", "review", "done", "error", "idle"):
                             for app.auto in (False, True):
@@ -184,7 +185,8 @@ class SkinWindowTest(unittest.TestCase):
                                 app.scene.tick(state, [0.9] * 60, app.scene.last_tick, 0.5)
                                 self.check_drawing(app, skin)
                         app.auto = False
-                    app.turns, app.remembered = [], []
+                    app.turns = []
+                    app._offer([])
                     for title, text in (hands_free.SILENT[:2], hands_free.BROKEN[:2], audio.mic_trouble("")):
                         app.show("error", title, text)
                         self.check_drawing(app, skin)

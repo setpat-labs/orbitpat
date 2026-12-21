@@ -358,6 +358,29 @@ class SessionTest(Fixture):
         self.hermes.load([], "balanced")
         self.assertEqual(self.hermes.model, "balanced")
 
+    def test_a_cancelled_tier_change_keeps_the_actual_model_and_memory_check(self):
+        hermes = self.hermes
+        hermes.reply("Hi", [], "balanced")
+        previous, start = hermes.process, hermes._start
+        self.memory.return_value = 0.5
+
+        def cancel(*args):
+            process = start(*args)
+            job.cancel()
+            return process
+
+        for operation in (lambda: hermes.load([], "deep", sure=True), lambda: hermes.reply("Hi", [], "deep")):
+            job = processes.Request()
+            with mock.patch.object(hermes, "_start", cancel), self.assertRaises(processes.Cancelled):
+                job.run(operation)
+            self.assertIs(hermes.process, previous)
+            self.assertEqual((hermes.model, hermes.loading, hermes.used), ("balanced", False, True))
+            hermes.load([], "balanced", keep=True)
+            with mock.patch.object(hermes, "_fits", wraps=hermes._fits) as fits:
+                hermes.load([], "deep")
+                fits.assert_called_once_with("deep")
+            self.assertEqual([model for model, event in self.seen() if event == "starts"], ["everyday.gguf"])
+
     def test_without_a_question_it_leaves_memory(self):
         with mock.patch.object(agent, "UNLOAD_AFTER", 0.1):
             self.hermes.load([], "balanced")

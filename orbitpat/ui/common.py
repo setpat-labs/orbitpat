@@ -44,8 +44,8 @@ class Button:
         self.text, self.frame = "", (0, 0, 0, 0)
         cv.buttons.append(self)
         cv.tag_bind(self.tag, "<ButtonPress-1>", lambda event: self.action())
-        cv.tag_bind(self.tag, "<Enter>", lambda event: cv.config(cursor="hand2"))
-        cv.tag_bind(self.tag, "<Leave>", lambda event: cv.config(cursor=""))
+        cv.tag_bind(self.tag, "<Enter>", lambda event: cv.pointer.over(True))
+        cv.tag_bind(self.tag, "<Leave>", lambda event: cv.pointer.over(False))
 
     def width(self, text, size=BASE):
         """The room it needs, with and without the focus."""

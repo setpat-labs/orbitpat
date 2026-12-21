@@ -20,11 +20,12 @@ from ..wiki import Wiki
 from .audio_check import AudioCheck
 from .chat import MOST_TURNS
 from .common import MAX_QUESTION
-from .hands_free import HandsFree
+from .hands_free import HandsFree, end
 from .keys import Keys, names
 from .layout import Layout
+from .pointer import Pointer
 from .recap import Recap
-from .remember import Remember
+from .remember import QUIET, Memory, Remember, UnconfirmedWrite
 from .reply import Reply
 from .settings import Settings
 from .talk import Talk
@@ -83,11 +84,14 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.view = ("", "")
         self.words = self.source = self.response = ""
         self.wav = b""
+        self.retry_voice = False  # Stopped before the whole answer was turned into sound.
         self.draft = ""  # what the model has written so far
         self.writing = False
         self.sentences = self.player = None  # for the voice, while it speaks
         self.said, self.clips = [], []  # The answer as sentences, and those that are sound already.
         self.turn = 0
+        self.request = processes.Request()
+        self.detector = None
         self.chats = 0  # Counts them, so that nothing of an earlier one is loaded again.
         self.mic = self.mic_open = None  # The recorder, and the same once it has delivered something.
         self.mic_level = 0.0
@@ -130,6 +134,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.root.attributes("-fullscreen", self.fullscreen)
         self.cv = Stage(self.root, width=1184, height=680)
         self.cv.true = true_size(self.root)
+        self.cv.pointer = Pointer(self.root, self.cv)
         self.cv.pack(fill="both", expand=True)
         self.close_from = 0.0  # Until then "Close" does nothing, see step_back().
         self.keys, self.advice, self.scene, self.focus = names(), "", None, None
@@ -145,12 +150,20 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.not_new()
             self.timers["ready"] = self.root.after(300, self.get_ready)  # When the window is there.
 
+    def next_request(self):
+        self.turn += 1
+        self.request.cancel()
+        self.request = processes.Request()
+
     def work(self, key, function):
-        turn = self.turn
+        turn, request = self.turn, self.request
+        if key == "note":
+            self.note_jobs += 1
 
         def job():
             try:
-                self.events.put((turn, key, function()))
+                result = function() if key in ("map", "folded") else request.run(function)
+                self.events.put((turn, key, result))
             except Exception as error:  # Any failure becomes a message on screen.
                 processes.note(f"{key} failed: {type(error).__name__}: {error}")
                 self.events.put((turn, "fail", key))
@@ -162,16 +175,26 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
     def pump(self):
         while not self.events.empty():
             turn, key, data = self.events.get()
-            if key == "learned":
-                self.learned(*data)
-            elif key == "forgot":
-                self.forgot(*data)
+            if key == "note" or (isinstance(turn, int) and (key, data) == ("fail", "note")):
+                self.note_jobs -= 1
+                self.mind_memory()
+            if isinstance(turn, Memory):
+                self.memory_event(turn, key, data)
+            elif key == "armed" and turn != self.turn:
+                end(data[0])  # Stop between the detector becoming ready and the microphone opening.
             elif (key, data) == ("fail", "map"):
                 pass  # The answer does without it, in a conversation too.
+            elif key == "map":
+                # Stopping the voice advances the counter but keeps the answer and its map.
+                if self.turns and self.turns[-1] is data[0]:
+                    self.chart_of, self.chart = data
             elif turn == self.turn and not (self.auto and self.auto_event(key, data)):
                 self.handle(key, data)
         self.show_draft()
         self.update_view()
+        if self.state in QUIET and self.advice == self.note_warning and not (self.page or self.reading or self.auto):
+            self.shown_warning = self.note_warning
+        self.cv.pointer.rest()
         self.timers["pump"] = self.root.after(70, self.pump)
 
     def handle(self, key, data):
@@ -184,7 +207,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 )
                 return
             self.show("hearing", "Transcribing", "")
-            self.work("heard", lambda: self.speech_engine.hear(data))
+            hear = self.speech_engine.transcriber()
+            self.work("heard", lambda: hear(data))
         elif key == "heard":
             self.heard(data)
         elif key == "found":
@@ -198,6 +222,14 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 self.chart_of, self.chart = data
         elif key == "part":
             self.draft += data
+        elif key == "note" and isinstance(data, UnconfirmedWrite):
+            self.hush()
+            title = f"I couldn’t confirm the {data.action}"
+            detail = "The note may already have changed.\nCheck it before repeating the request."
+            if self.auto:
+                self.listen_next((title, detail))
+            else:
+                self.show("error", title, detail)
         elif key in ("answer", "note") and not self.checking:
             self.woken |= key == "answer"
             self.write(clean(data), finished=True)

@@ -9,11 +9,31 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .. import processes
-from ..notes import facts, note_in
+from ..notes import NoteChanged, NotSent, RemovalRefused, Unconfirmed, facts, note_in
 
 IDLE_MS = 1500
 MOST_WAITING = 12  # Statements kept for later while the user goes on talking.
 QUIET = ("idle", "done", "error")
+RECOVERY = "Check Orbitpat for .orbitpat-copy and .orbitpat-copy-*."
+UNDO_PROMPT = ("What should I forget?", "Please say the whole sentence.")
+UNDO_CHANGED = "The note changed"
+
+
+@dataclass(eq=False)
+class Memory:
+    """Offers belong to this view. Ownership of committed changes follows the chat."""
+
+    chat: object
+
+
+@dataclass(frozen=True)
+class Target:
+    """Keep the live receipt separate from what was said or subsequently shown."""
+
+    receipt: list[str]
+    offered: tuple[str, ...] | None = ()  # None when the offer was only partly visible.
+    said: tuple[str, ...] = ()
+    fact_shown: bool = False
 
 
 @dataclass
@@ -23,26 +43,97 @@ class Wish:
     button: str
     title: str
     job: Callable
+    forget: bool = False
+
+
+@dataclass(frozen=True)
+class UnconfirmedWrite:
+    """The worker received a change but did not report its outcome."""
+
+    action: str
+
+
+@dataclass
+class PendingOffer:
+    """Wait for any Forget commands overlapping one learner before offering its facts."""
+
+    learner: threading.Event | None
+    lines: list[str]
+    fresh: list[str] | None  # Only these lines can become voice targets after cancellation.
+    pending: int = 0
+    uncertain: bool = False
 
 
 class Remember:
     def set_up_memory(self):
         self.learns = self.config.remember
         self.picker = facts.Picker(self.config)
+        self.memory = Memory(object())
         self.waiting = []  # what the user said and nobody has looked at yet
-        self.remembered = []  # the new lines in the note that Undo removes
-        self.offered = False  # They have been on screen, and not only below a problem.
+        self.note_jobs = 0  # Let completed deletions reach the window before learning resumes.
+        self.offering = []  # the new lines in the note that Undo removes
+        self.deferred = []  # Fresh lines that have yet to appear on screen.
+        self.note_problem = self.unconfirmed = self.shown_warning = ""
+        self.undoing = None  # Only one Undo can be pending. New offers wait behind it.
+        self.retry_undo = []
+        self.offered = None  # Unseen. False if seen only below an error, True once shown normally.
         self.added = []  # every line that this window has written to the note
         # Which turns said each statement, also after they have left the screen. A correction takes back
         # only what its own turn caused.
         self.said_in = {}
-        self.memory_text = ""
         self.stop_learning = None
+        self.pending_offer = None
         self.learner = None
+        self.judged = set()  # Statements finished by the learner before its UI callback.
         self.saving = threading.Lock()  # Held while facts are written, and to call that off.
         self.called_off = threading.Event()
-        self.just_saved = self.just_said = ()  # What the last exchange was about, for "Forget that".
-        self.that = ()  # The same, once the next exchange has begun.
+        self.just_saved, self.just_offered, self.just_said = [], (), ()
+        self.fact_shown = False
+        self.that = Target([])
+
+    def memory_event(self, memory, key, data):
+        """A removal or warning belongs to the chat. Buttons belong only to the current view."""
+        if memory.chat is not self.memory.chat:
+            return
+        current = memory is self.memory
+        if key in ("forgot", "undone"):
+            if key == "undone" and current:
+                self.undoing, self.undo_owners = None, {}
+            self.forgot(*data, current=current)
+        elif key == "note_warning" or (not current and key in ("undo_changed", "fail")):
+            if key != "note_warning":
+                detail = RECOVERY if key == "undo_changed" and data else "Please check your notes."
+                data = "Undo failed. " + detail
+            if isinstance(data, UnconfirmedWrite):
+                self.unconfirmed, self.shown_warning = data.action, ""
+            elif RECOVERY not in self.note_problem:
+                self.note_problem, self.shown_warning = data, ""
+            self.refresh()
+        elif current:
+            if key == "learned":
+                self.learned(*data)
+            elif key == "forget_finished":
+                offer, outcome = data
+                offer.pending -= 1
+                if outcome != "cancelled":
+                    offer.fresh = None
+                offer.uncertain |= outcome == "unknown"
+                self.release_offer(offer)
+            elif key == "undo_changed":
+                self.undo_changed(data)
+            elif key == "fail":
+                self.retry_undo, self.undoing = self.undoing, None
+                self.refresh()
+
+    @property
+    def note_warning(self):
+        if not self.unconfirmed:
+            return self.note_problem
+        # A stopped daily write and an independent Undo can both need attention.
+        warning = f"I couldn’t confirm the {self.unconfirmed}. "
+        if RECOVERY in self.note_problem:
+            return warning + "Check .orbitpat-copy and .orbitpat-copy-*."
+        return warning + (self.note_problem or "Check your notes before trying again.")
 
     # Asked for
 
@@ -50,43 +141,186 @@ class Remember:
         """What the words ask of the notes, if anything. Works in every tab, because no model is needed."""
         if not self.notes.on:
             return None
+        turn = self.turn
         note = note_in(self.words)
         if note:
-            return Wish("Save note", "Saving your note", lambda: self._save(note))
+            receipt, memory = self.just_saved, self.memory
+            return Wish("Save note", "Saving your note", lambda: self._save(note, turn, receipt, memory))
         kind, thing = facts.request(self.words) or ("", "")
         if kind == "tell":
             return Wish("Tell me", "Looking in your notes", lambda: facts.told(self.notes.facts()))
         if kind == "forget":
-            return Wish("Forget it", "Looking in your notes", lambda: self._forget(thing))
+            memory, retry = self.memory, bool(self.retry_undo or self.undoing)
+            that, waiting, learner = self.that, tuple(self.waiting), self.learner
+            owners = {key: tuple(turns) for key, turns in self.said_in.items()}
+            return Wish(
+                "Forget it",
+                "Looking in your notes",
+                lambda: self._forget(thing, that, waiting, learner, turn, owners, memory, retry),
+                forget=True,
+            )
         return None
 
     def new_exchange(self):
         """Only what was said or saved just before can be "that"."""
-        self.that, self.just_saved = (*self.just_saved, *self.just_said), ()
-        self.just_said = ()
+        # Each save fills its own list under the notes lock, before the next request can
+        # read the file. Stop may discard its spoken reply, but not what was saved.
+        self.that = Target(self.just_saved, self.just_offered, self.just_said, self.fact_shown)
+        self.just_saved, self.just_offered, self.just_said = [], (), ()
+        self.fact_shown = False
+        if self.shown_warning == self.note_warning:
+            self.unconfirmed = self.shown_warning = ""
+            if RECOVERY not in self.note_problem:
+                self.note_problem = ""
 
-    def _save(self, note):
-        self.notes.save(note)
-        self.just_saved = (self.notes.saved,)
+    def unconfirmed_write(self, memory, action):
+        # Stop can discard the turn. Keep the warning with its conversation.
+        outcome = UnconfirmedWrite(action)
+        self.events.put((memory, "note_warning", outcome))
+        return outcome
+
+    def _save(self, note, turn, receipt, memory):
+        try:
+            self.notes.save(note, wanted=lambda: turn == self.turn and memory.chat is self.memory.chat, receipt=receipt)
+        except Unconfirmed:
+            return self.unconfirmed_write(memory, "save")
         return "I saved that in today’s note."
 
-    def _forget(self, thing):
-        if self.learner:
-            self.learner.join(10)  # It was stopped. What it had found is in the note then.
-        lines, waiting = self.notes.facts(), list(self.waiting)
-        if thing:
-            gone, maybe = facts.choose(lines, thing)
-            never = facts.choose(waiting, thing)[0]
+    def track_forget(self, job):
+        """Only a cancellation before dispatch leaves a fresh voice target."""
+        if self.pending_offer is None:
+            # An offer can wait through several hands-free requests. Even when
+            # it is no longer a voice target, Stop must not reveal it mid-write.
+            # Offers seen only below a microphone error also return after
+            # recording. Hide them until the deletion's outcome is known.
+            lines = []
+            if not self.offered:
+                lines, self.offering = self.offering, []
+            if not self.stop_learning and not lines:
+                return job
+            self.pending_offer = PendingOffer(self.stop_learning, lines, self.deferred)
+            self.deferred = []
+        offer, memory = self.pending_offer, self.memory
+        offer.pending += 1
+
+        def run():
+            outcome = "unknown"
+            try:
+                result = job()
+                if not isinstance(result, UnconfirmedWrite):
+                    outcome = "answered"
+                return result
+            except processes.Cancelled:
+                outcome = "cancelled"
+                raise
+            finally:
+                self.events.put((memory, "forget_finished", (offer, outcome)))
+
+        return run
+
+    def release_offer(self, offer):
+        if offer.pending or offer.learner is not None:
+            return
+        self.pending_offer = None
+        if offer.uncertain:
+            return  # The worker may have removed these facts even though it never replied.
+        # A completed deletion may already have removed some of the original lines.
+        # An intervening edit also revokes ownership, so never offer an Undo that
+        # Notes.unlearn would refuse on the click.
+        owned = set(map(id, self.added))
+        learned = self.notes.learned
+
+        def kept(line):
+            return id(line) in owned and learned.get(line) is line
+
+        lines = [line for line in offer.lines if kept(line)]
+        fresh = [line for line in offer.fresh or () if kept(line)]
+        self.offer_learned(lines, fresh)
+
+    def _forget(self, thing, that, waiting, learner, turn, owners, memory, retry):
+        def wanted():
+            return turn == self.turn and memory is self.memory
+
+        if learner:
+            learner.join(10)  # It was stopped. What it had found is in the note then.
+        if not wanted():
+            raise processes.Cancelled("the note request was stopped")
+        if learner and learner.is_alive():
+            return "I’m still checking your notes. Nothing was removed. Please try again."
+        # A learner may have saved or rejected a statement while we waited.
+        # Its event can still be queued. Never count that statement a second time.
+        judged = self.judged
+        waiting = [words for words in waiting if words not in judged and words in self.waiting]
+        try:
+            saved = None if thing else self.notes.saved_for(that.receipt)
+        except Unconfirmed:
+            return "I couldn’t confirm that save. Please check the note. I left it unchanged."
+        processes.check_request()
+        if saved and that.fact_shown:
+            return "Which should I forget, the fact I showed you or the saved note? Please say the whole sentence."
+        elif saved:
+            gone, never = [saved], []
+        elif not thing and (retry or that.offered is None):
+            return "What should I forget? Please say exactly what I should forget."
+        elif not thing and that.offered:
+            # Use the actual objects from the offer, never equal text from a new read.
+            gone = list(that.offered)
+            never = [words for words in waiting if words in map(facts.bare, gone)]
         else:
-            gone, maybe = [line for line in lines if line in self.that or facts.bare(line) in self.that], []
-            never = [words for words in waiting if words in self.that]
+            try:
+                lines = self.notes.facts()
+            except (OSError, RuntimeError, ValueError):
+                # Losing a read reply cannot have removed anything.
+                return "I couldn’t read your notes. Nothing was removed. Please try again."
+            finally:
+                # Stop can kill the worker during a lookup, before any deletion.
+                processes.check_request()
+            if thing:
+                # Ask once across both sources. A unique pending match must
+                # neither override an ambiguous note nor hide a different match.
+                stored = set(map(facts.bare, lines))
+                pending = [words for words in waiting if words not in stored]
+                chosen, maybe = facts.choose([*lines, *pending], thing)
+                if maybe:
+                    return facts.which(maybe)
+                gone = [line for line in lines if line in chosen]
+                selected = set(map(facts.bare, chosen))
+                never = [words for words in waiting if words in selected]
+            else:
+                gone = [line for line in lines if not facts.CLOCK.match(line) and facts.bare(line) in that.said]
+                never = [words for words in waiting if words in that.said]
         if gone or never:
+            previous = (*self.added, *self.offering, *self.retry_undo, *(self.undoing or ()))
+            if not wanted():
+                raise processes.Cancelled("the note request was stopped")
             if gone:
-                self.notes.unlearn(gone)
-            self.events.put((0, "forgot", (gone, never)))
+                try:
+                    if saved:
+                        self.notes.unlearn(gone, wanted=wanted, receipt=that.receipt)
+                    elif not thing and that.offered:
+                        self.notes.unlearn(gone, wanted=wanted, owned=True)
+                    else:
+                        self.notes.unlearn(gone, wanted=wanted)
+                except NotSent:
+                    processes.check_request()
+                    return "I couldn’t send the request. Nothing was deleted."
+                except RemovalRefused:
+                    return "I couldn’t remove that. Nothing was deleted."
+                except NoteChanged as error:
+                    if error.recovery:
+                        self.events.put((memory, "note_warning", "The note changed. " + RECOVERY))
+                        return "The note changed. Please check the recovery files."
+                    return "The note changed. Please check the note. I left it unchanged."
+                except Unconfirmed as error:
+                    # Only a dispatched deletion can have committed. Keep pending
+                    # statements that were never part of the write.
+                    pending = [words for words in map(facts.bare, gone) if words in never]
+                    self.events.put((memory, "forgot", ([], pending, owners, previous)))
+                    if error.recovery:
+                        self.events.put((memory, "note_warning", "The note changed. " + RECOVERY))
+                    return self.unconfirmed_write(memory, "deletion")
+            self.events.put((memory, "forgot", (gone, never, owners, previous)))
             return facts.forgotten([*gone, *never])
-        if maybe:
-            return facts.which(maybe)
         if thing:
             return "I have nothing like that in my notes."
         return "What should I forget? Say the whole sentence, for example: forget that I like tea."
@@ -107,29 +341,69 @@ class Remember:
                     del self.said_in[statement]
         self.just_said = ()  # "Forget that" must not mean it either.
         self.waiting = [words for words in self.waiting if words not in mistaken]
-        learner = self.learner
+        learner, memory = self.learner, self.memory
+
+        def wanted():
+            return memory.chat is self.memory.chat
+
+        def eligible(line):
+            return facts.bare(line) not in self.said_in
 
         def job():
             if learner:
                 learner.join(10)  # It is stopped now. What it had found is in the note then.
-            gone = [line for line in self.added if facts.bare(line) in mistaken]
+            # A completed Undo or Forget may have replaced the list during the join.
+            if not wanted():
+                return
+            originals = [line for line in self.added if facts.bare(line) in mistaken]
+            if not originals:
+                return
             try:
-                if gone:
-                    self.notes.unlearn(gone)
+                gone = self.notes.unlearn(originals, owned=True, retry=True, wanted=wanted, eligible=eligible)
+            except (NoteChanged, Unconfirmed) as error:
+                recovery = isinstance(error, Unconfirmed) or error.recovery
+                message = RECOVERY if recovery else "Please check the correction in your notes."
+                self.events.put((memory, "note_warning", "The note changed. " + message))
+                # Retire the unverifiable offers too. A replacement must never
+                # inherit their Undo buttons or the original lines' ownership.
+                gone = [line for line in originals if eligible(line)]
             except Exception as error:
                 processes.note(f"correction not unlearned: {type(error).__name__}")
                 return
-            self.events.put((0, "forgot", (gone, mistaken)))
+            if gone:
+                self.events.put((memory, "forgot", (gone, [], {}, gone)))
 
         if mistaken:
             threading.Thread(target=job, daemon=True).start()
 
-    def forgot(self, gone, never):
-        self.added = [line for line in self.added if line not in gone]
-        for statement in (*map(facts.bare, gone), *never):
-            self.said_in.pop(statement, None)  # Whoever says it again starts anew.
-        self.waiting = [words for words in self.waiting if words not in never]
-        self._offer([line for line in self.remembered if line not in gone])
+    def forgot(self, gone, never, owners=None, previous=None, *, current=True):
+        """A committed change survives Stop. Later statements and offers keep their own owners."""
+
+        def remaining(lines):
+            return [
+                line
+                for line in lines
+                if line not in gone or (previous is not None and all(line is not old for old in previous))
+            ]
+
+        self.added = remaining(self.added)
+        # A daily receipt has no ownership of an identical statement in About me.
+        removed = [facts.bare(line) for line in gone if not facts.CLOCK.match(line)]
+        for statement in (*removed, *never):
+            turns = self.said_in.get(statement, [])
+            if owners is not None:
+                turns[:] = [turn for turn in turns if all(turn is not old for old in owners.get(statement, ()))]
+            if owners is None or not turns:
+                self.said_in.pop(statement, None)
+        if not current:
+            return
+        self.waiting = [words for words in self.waiting if words not in never or words in self.said_in]
+        self.retry_undo = remaining(self.retry_undo)
+        if self.undoing:
+            self.undoing = remaining(self.undoing)
+        self.deferred = remaining(self.deferred)
+        self.offering = remaining(self.offering)
+        self.refresh()
 
     # Without being asked
 
@@ -149,21 +423,22 @@ class Remember:
         if "learn" in self.timers:
             self.root.after_cancel(self.timers.pop("learn"))
         if self.state in QUIET and not self.auto and not self.checking:
-            if self.waiting and not self.stop_learning:
+            if self.waiting and not self.stop_learning and not self.note_jobs:
                 self.timers["learn"] = self.root.after(IDLE_MS, self._learn)
             return
         if self.stop_learning:
             self.picker.stop()
         if self.state == "recording" and self.offered:
-            self.remembered, self.memory_text = [], ""
+            self.offering = []
 
     def _learn(self):
         del self.timers["learn"]
         if not self.learning():
-            self.leave_memory()
             return
         statements, stop = list(self.waiting), self.picker.start()
+        memory = self.memory
         self.stop_learning = stop
+        judged = self.judged = set()
         called_off = self.called_off = threading.Event()
 
         def job():
@@ -179,7 +454,8 @@ class Remember:
             except Exception as error:
                 processes.note(f"learning failed: {type(error).__name__}")
             done = [words for words in statements if words not in left]
-            self.events.put((0, "learned", (stop, done, lines)))
+            judged.update(done)
+            self.events.put((memory, "learned", (stop, done, lines)))
 
         self.learner = threading.Thread(target=job, daemon=True)
         self.learner.start()
@@ -188,43 +464,138 @@ class Remember:
         if stop is self.stop_learning:
             self.stop_learning = None
         self.waiting = [words for words in self.waiting if words not in statements]
+        self.judged = set()
         self.mind_memory()
         self.fold_later()  # It waited, so that only one of them uses the processor.
-        if lines:  # Also when the user has gone on already. Then it shows after the next answer.
-            self._offer([*([] if self.offered else self.remembered), *lines])
-            if self.state in QUIET:  # They are on screen, so "that" can mean them.
-                self.just_saved = (*self.just_saved, *lines)
+        offer = self.pending_offer
+        if offer and stop is not None and stop is offer.learner:
+            offer.learner = None
+            offer.lines.extend(lines)
+            if offer.fresh is not None:
+                offer.fresh.extend(lines)
+            self.release_offer(offer)
+        else:
+            self.offer_learned(lines, lines)
+
+    def offer_learned(self, lines, fresh):
+        if lines:
+            self.deferred.extend(fresh)
+            self._offer([*([] if self.offered else self.offering), *lines])
+
+    @property
+    def remembered(self):
+        return (self.retry_undo or self.offering) if self.notes.on else []
+
+    @property
+    def full_offer(self):
+        return " • ".join(map(facts.bare, self.remembered)).replace("'", "’")
+
+    @property
+    def memory_text(self):
+        return textwrap.shorten(self.full_offer, width=100, placeholder="…")
+
+    def offer_visible(self):
+        # A quote may be shortened twice, first to 100 characters and then to fit the help line.
+        shown = self.words_view.moment.quote or self.words_view.shown_help
+        return shown.endswith(f"“{self.full_offer}”")
+
+    @property
+    def saved_text(self):
+        """Only show a definite target beside an older Retry Undo."""
+        if not self.just_saved or self.fact_shown:
+            return ""
+        return textwrap.shorten(facts.bare(self.just_saved[0]), width=60, placeholder="…")
 
     def _offer(self, lines):
         """Shows what was remembered, with Undo."""
-        self.remembered, self.offered = lines, False
-        text = "  •  ".join(map(facts.bare, lines)).replace("'", "’")
-        self.memory_text = textwrap.shorten(text, width=100, placeholder="…")
+        self.offering, self.offered = lines, None
         self.refresh()
 
-    def leave_memory(self):
-        """Drops what is not in the note yet. Nothing that was said until now gets there any more."""
+    def note_displayed(self):
+        """Record what the user saw before recording can hide it, even while Undo is busy."""
+        if not self.remembered or self.retry_undo:
+            return
+        # Any displayed fact competes with a daily save, even when carried over
+        # from a microphone error. Only a fresh offer can itself be removed.
+        self.fact_shown = True
+        if self.deferred:
+            self.just_offered = tuple(self.deferred)
+            self.deferred = []
+        if not self.offer_visible() or not set(map(id, self.just_offered or ())).issubset(map(id, self.remembered)):
+            self.just_offered = None
+        self.offered = self.offered or self.state != "error"
+
+    def leave_memory(self, *, same_chat=False, keep_save=False):
+        """Invalidate background jobs and onscreen offers. Only Clear and notes off end ownership."""
+        if "learn" in self.timers:
+            self.root.after_cancel(self.timers.pop("learn"))
+        self.called_off.set()
         with self.saving:
-            self.called_off.set()
-        self.just_said = ()
-        self.waiting, self.remembered, self.memory_text = [], [], ""
+            self.memory = Memory(self.memory.chat if same_chat else object())
+            if not same_chat:
+                self.added, self.said_in = [], {}
+                self.note_problem = self.unconfirmed = self.shown_warning = ""
+        # Turning off learning hides the offer, but cannot resolve an ambiguity
+        # in favour of a daily save (whose receipt may still be on its way).
+        if not keep_save:
+            self.just_saved = []
+            self.fact_shown = False
+        self.just_offered, self.just_said, self.that = (), (), Target([])
+        self.waiting, self.offering, self.deferred, self.retry_undo = [], [], [], []
+        self.undo_owners, self.undoing = {}, None
+        self.offered = None
         if self.stop_learning:
             self.picker.stop()
+        self.stop_learning = self.learner = self.pending_offer = None
+        self.judged = set()
 
     def undo(self):
-        lines, self.remembered = self.remembered, []
-        self.memory_text = ""
-        self.added = [line for line in self.added if line not in lines]
-        for line in lines:
-            self.said_in.pop(facts.bare(line), None)
+        if self.undoing is not None or not self.remembered:
+            return
+        if not self.offer_visible():
+            if self.unconfirmed or RECOVERY in self.note_problem:
+                self.show("error", *UNDO_PROMPT)
+            else:
+                self.note_problem = " ".join(UNDO_PROMPT)
+                self.refresh()
+            return
+        lines = self.undoing = self.remembered
+        memory, retry = self.memory, bool(self.retry_undo)
+        self.undo_turn = self.turn
+        if self.retry_undo:
+            self.retry_undo = []
+        else:
+            self.offering, self.deferred = [], []
+            self.undo_owners = {key: list(self.said_in.get(key, [])) for key in map(facts.bare, lines)}
+            # A second "Forget that" must not target a replacement after an uncertain Undo.
+            if not self.just_saved:
+                self.just_offered = ()
+            self.just_said = tuple(words for words in self.just_said if words not in self.undo_owners)
+        owners = self.undo_owners
 
         def job():
             try:
-                self.notes.unlearn(lines)
+                self.notes.unlearn(lines, owned=True, retry=retry, wanted=lambda: memory.chat is self.memory.chat)
+            except NoteChanged as error:
+                self.events.put((memory, "undo_changed", error.recovery))
             except Exception as error:
                 processes.note(f"undo failed: {type(error).__name__}")
-                self.events.put((self.turn, "fail", "note"))
+                if retry and isinstance(error, Unconfirmed):
+                    self.events.put((memory, "note_warning", "Undo interrupted. " + RECOVERY))
+                self.events.put((memory, "fail", "note"))
+            else:
+                self.events.put((memory, "undone", (lines, [], owners, lines)))
 
         threading.Thread(target=job, daemon=True).start()
         self.set_focus(self.left)
         self.refresh()
+
+    def undo_changed(self, recovery):
+        self.added = [entry for entry in self.added if all(entry is not line for line in self.undoing)]
+        self.undoing, self.undo_owners = None, {}
+        detail = RECOVERY if recovery or RECOVERY in self.note_problem else "Please check your notes."
+        self.note_problem, self.shown_warning = "The note changed. " + detail, ""
+        if self.turn == self.undo_turn and self.state in QUIET and not (self.auto or self.checking):
+            self.show("error", UNDO_CHANGED, "I couldn’t verify the original entry. " + detail)
+        else:
+            self.refresh()

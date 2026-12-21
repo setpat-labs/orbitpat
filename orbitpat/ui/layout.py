@@ -19,6 +19,7 @@ from .words import Moment, Words
 MIC = {"live": "Mic live", "starting": "Mic starting", "off": "Mic off"}
 DOUBT = "I can be wrong. Check what matters."
 WRONG_WORDS = "Wrong words? Discard them and try again."
+SAVED_TARGET = "“Forget that” removes the new note"
 CAPTIONS = ("", DOUBT, WRONG_WORDS)  # Everything else in the bottom line is a warning.
 NOT_SAVED = "This chat could not be saved. Check the free storage."
 MUTED = "The speakers are muted. Unmute them to hear me."
@@ -49,14 +50,16 @@ class Layout:
         cv.skin = skin
         cv.scale_to(*self.size)
         self.root.config(bg=skin.bg)
-        cv.config(bg=skin.bg, cursor="")
+        cv.config(bg=skin.bg)
+        cv.pointer.over(False)
         cv.delete("all")
         for child in cv.winfo_children():
             child.destroy()
         cv.rooms, cv.buttons, self.focus = {}, [], None
         self.mic_shown = self.hints_shown = self.beside_text = None
-        for i in range(4):  # What the hints do. The last one is that of B.
-            cv.tag_bind(f"hint{i}", "<ButtonPress-1>", lambda event, i=i: self.hint_actions[i]())
+        for i in range(3):
+            cv.tag_bind(f"hint{i}", "<ButtonPress-1>", lambda event, i=i: self.hint_actions[self.hint_names[i]]())
+        cv.tag_bind("hint3", "<ButtonPress-1>", lambda event: self.step_back())  # That of B.
         self.picture = None
         self.place_orbit()
         name = label(cv, 40, 46, SCREEN_NAME.lower() + ".", 38, skin.accent, True)
@@ -138,7 +141,8 @@ class Layout:
         if state == "recording" and self.auto:
             if self.note:
                 return Moment(self.note[0], text=self.note[1])
-            return self.exchange("I’m listening", WRONG_WORD) if self.answered() else LISTENING
+            hint = SAVED_TARGET + "." if self.retry_undo and self.saved_text else WRONG_WORD
+            return self.exchange("I’m listening", hint) if self.answered() else LISTENING
         if state == "recording":
             ready = self.mic_state() != "starting"
             return Moment("I’m listening", text=f"Let go of {key} when you are done.", big=True) if ready else STARTING
@@ -149,6 +153,10 @@ class Layout:
         if state == "review":
             return Moment(status="Is this what you said?", answer=f"“{self.words}”")
         kept = f"I’ll remember: “{self.memory_text}”" if self.remembered else ""
+        if self.retry_undo:
+            kept = f"Undo failed. Check your notes or retry: “{self.memory_text}”"
+            if self.saved_text:
+                kept = f"{SAVED_TARGET}. Undo failed for “{self.memory_text}”"
         if state == "error":
             return Moment(title, text=body, help=kept)
         if state in ("thinking", "talking", "playing", "done") and self.turns:
@@ -156,6 +164,9 @@ class Layout:
             names |= {"playing": "Speaking", "done": "One moment" if self.auto else "Answered"}
             return self.exchange(names[state], kept if state == "done" and not self.auto else "")
         if self.remembered:
+            if self.retry_undo:
+                detail = f"{SAVED_TARGET} “{self.saved_text}”" if self.saved_text else "Check your notes or try again."
+                return Moment("Undo failed", quote=f"“{self.memory_text}”", text=detail)
             facts = "It is in your notes, on this device. To hear everything,\nask “What do you know about me?”"
             return Moment("I’ll remember this about you", quote=f"“{self.memory_text}”", text=facts)
         if title:
@@ -232,6 +243,8 @@ class Layout:
         moment = Moment() if self.reading or self.page else self.moment()
         self.show_map(moment)
         self.words_view.draw(moment)
+        if self.state in QUIET and not (self.page or self.reading or self.auto or self.checking):
+            self.note_displayed()
         self.say_beside()
         self.hints()
 
@@ -282,15 +295,19 @@ class Layout:
             return ("Skip" if self.step == 2 else "Skip the test") if self.first else "Back", self.leave_check
         if self.state == "review":
             return "Discard", self.clear
+        if self.state not in RESTING:
+            return "Stop", self.stop_answer
         return "Close", self.close
 
     def step_back(self):
         """One step, for B and Escape. Closing has to have been on offer for a moment, or a second press,
-        or one that comes just after a conversation has ended by itself, would close the window by surprise."""
-        action = self.way_back()[1]
-        if action == self.close and time.monotonic() < self.close_from:
-            return
-        action()
+        or one that comes just after a conversation has ended by itself, would close the window by surprise.
+        Whoever goes on tapping has not seen the offer yet, so every press starts that moment again."""
+        action, early = self.way_back()[1], time.monotonic() < self.close_from
+        if action != self.close:
+            action()
+        elif not early:
+            self.root.after_idle(self.close)  # Tk crashes when a click destroys the window it is in.
         self.close_from = time.monotonic() + CLOSE_AFTER
 
     def hints(self):
@@ -320,6 +337,7 @@ class Layout:
         text, action = self.way_back()
         if action != self.close:
             self.close_from = time.monotonic() + CLOSE_AFTER
+        self.hint_actions = {name: action for _, name, action in found}  # They can change while the names stay.
         shown = [hint[:2] for hint in found] + [text, self.advice]
         if shown == self.hints_shown:
             return
@@ -330,7 +348,7 @@ class Layout:
         end = W - 40 - measure(cv, text, 24)
         start = end - badge_width(cv, key) - 12
         found = self.bottom_line(found, start - 24)
-        self.hint_actions = [action for _, _, action in found] + [None] * (3 - len(found)) + [self.step_back]
+        self.hint_names = [name for _, name, _ in found]
         x = 40
         for i, (arms, name, _) in enumerate(found):
             tags = ("hints", f"hint{i}")
@@ -395,7 +413,9 @@ class Layout:
             if self.focus is self.menu_button:
                 self.focus = None
         left, right, advice = self.left, self.right, ""
-        undo = [(self.undo_button, "Undo")] * bool(self.remembered and state in QUIET and not self.checking)
+        undo = []
+        if self.remembered and self.undoing is None and state in QUIET and not self.checking:
+            undo = [(self.undo_button, "Retry Undo" if self.retry_undo else "Undo")]
         if self.auto:
             self.dock((left, "Stop"), low=True)
             advice = NOT_SAVED if self.transcript.failed else ""
@@ -416,7 +436,8 @@ class Layout:
         elif state == "done":
             sample = self.source == "sample" and self.second_sample()
             again = "Next example" if sample else "Go on talking" if self.converses() else "Hold to reply"
-            self.dock((left, again if hermes else "New question"), *[(right, "Hear it again")] * bool(self.wav), *undo)
+            replay = [(right, "Hear it again")] if self.can_replay() else []
+            self.dock((left, again if hermes else "New question"), *replay, *undo)
             advice = NOT_SAVED if hermes and self.transcript.failed else DOUBT
             if self.was_muted and self.wav:
                 advice = MUTED
@@ -430,8 +451,10 @@ class Layout:
             and self.muted()
         ):
             advice = MUTED
-        if undo and state != "error" and not self.auto and not self.reading:
-            self.offered = True
+        if self.retry_undo and (not undo or self.auto) and not self.checking:
+            advice = "Undo failed. You can retry when you finish."
+        if self.note_warning and (advice in CAPTIONS or (state in QUIET and advice == MUTED)):
+            advice = self.note_warning
         self.advise(advice)
         self.update_view()
         self.chat.draw(self.conversation())

@@ -154,6 +154,20 @@ class AskOnceTest(Fixture):
             if broken:
                 (self.data / "llama/llama-server").unlink()  # The same when it is not installed at all.
 
+    def test_stop_while_starting_a_model_drops_only_that_question(self):
+        auto, llama = self.llama(kind=models.AutoBackend)
+        command = llama.command
+        stopped = threading.Event()
+
+        def start(slot):
+            stopped.set()  # Stop before the process exists, so kill_all() cannot reach it.
+            return command(slot)
+
+        with mock.patch.object(llama, "command", start), self.assertRaises(RuntimeError):
+            auto.ask("quick", "First?", wanted=lambda: not stopped.is_set())
+        self.assertIsNone(llama.process)
+        self.assertIn("Second?", auto.ask("quick", "Second?"))
+
     def test_empty_answers_are_errors(self):
         backend, _ = self.llama('import json; input(); print(json.dumps({"answer": " ** ** "}))')
         with self.assertRaises(RuntimeError):
@@ -273,6 +287,30 @@ print(json.dumps({"answer": "One. Two."}), flush=True)
 
 
 class VoiceTest(Fixture):
+    def test_cancelled_voice_startup_stops_only_a_new_worker(self):
+        voice = speech.Speech(self.config)
+        self.addCleanup(voice.stop)
+        speaker = voice.speaker
+        start = speaker._start
+        program = 'import sys\nfor line in sys.stdin: print(\'{"answer":"YWJj"}\', flush=True)'
+        voice._voice_command = lambda name: [sys.executable, "-c", program]
+        request = processes.Request()
+
+        def stop_before_sending(*args):
+            process = start(*args)
+            request.cancel()
+            return process
+
+        for idle in (False, True):
+            previous = speaker.process
+            with mock.patch.object(speaker, "_start", stop_before_sending), self.assertRaises(RuntimeError):
+                request.run(lambda: voice.voice("Too late.", "joe"))
+            self.assertIs(speaker.process, previous)
+            self.assertEqual(voice.voice("Next.", "joe"), b"abc")
+            if idle:
+                self.assertIs(speaker.process, previous)
+            request = processes.Request()
+
     def test_the_voice_stays_loaded_next_to_the_model(self):
         program = """
 import base64, json, sys
@@ -467,11 +505,11 @@ for line in sys.stdin:
 
     def test_getting_ready_loads_it_without_waiting(self):
         ears, loaded = speech.Speech(self.config), threading.Event()
-        ears.hear = lambda pcm=b"": loaded.set()
+        ears.hear = lambda pcm=b"", *, wanted: loaded.set()
         ears.get_ready()
         self.assertTrue(loaded.wait(5))
         tried = threading.Event()
-        ears.hear = mock.Mock(side_effect=lambda: tried.set() or 1 / 0)
+        ears.hear = mock.Mock(side_effect=lambda *, wanted: tried.set() or 1 / 0)
         ears.get_ready()  # A failure here is not shown: the question itself reports it.
         self.assertTrue(tried.wait(5))
 

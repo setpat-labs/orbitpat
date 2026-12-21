@@ -1,6 +1,6 @@
 """Ask-once models: one question, one short answer, no memory.
 
-A backend is anything with ask(slot, question, temperature, on_part). The default, "auto", uses
+A backend is anything with ask(slot, question, temperature, on_part, wanted). The default, "auto", uses
 llama.cpp, which stays loaded between questions and gives on_part the text as it is written. It falls
 back to Colibri, which loads the model every time and only has the whole answer.
 """
@@ -40,13 +40,13 @@ class LlamaBackend(WarmModel):
         cmd += ["/usr/bin/python3", "-u", str(WORKERS / "ask_once.py"), str(llama), str(model)]
         return processes.low_priority([*cmd, str(config.threads), str(config.gpu_layers if config.gpu else 0)])
 
-    def details(self, slot, question, temperature=0.0, on_part=None):
+    def details(self, slot, question, temperature=0.0, on_part=None, wanted=lambda: True):
         """The whole reply: the answer, the seconds it took to load the model, and llama.cpp's timings."""
         message = {"question": question, "temperature": temperature}
-        return self.request(slot, lambda: self.command(slot), message, 100, on_part)
+        return self.request(slot, lambda: self.command(slot), message, 100, on_part, wanted=wanted)
 
-    def ask(self, slot, question, temperature=0.0, on_part=None):
-        return safety.answer(question) or tidy(self.details(slot, question, temperature, on_part)["answer"])
+    def ask(self, slot, question, temperature=0.0, on_part=None, wanted=lambda: True):
+        return safety.answer(question) or tidy(self.details(slot, question, temperature, on_part, wanted)["answer"])
 
 
 class SideModel:
@@ -104,7 +104,7 @@ class ColibriBackend:
             raise RuntimeError("unexpected Colibri output")
         return tidy(parts[-1])
 
-    def ask(self, slot, question, temperature=0.0, on_part=None):
+    def ask(self, slot, question, temperature=0.0, on_part=None, wanted=lambda: True):
         fixed = safety.answer(question)
         if fixed:
             return fixed
@@ -119,7 +119,14 @@ class ColibriBackend:
         cmd += ["/usr/bin/python3", str(WORKERS / "colibri_once.py"), str(colibri / "coli")]
         cmd += ["--model", str(bundle), "--gpu", "none", "--ctx", "2048"]
         cmd += ["--temp", str(temperature), "--no-think", "--ngen", "72"]
-        raw = processes.run(processes.low_priority(cmd), question.encode(), 100)
+
+        def started(process):
+            if not wanted():  # Stop may have come while the process was starting.
+                process.kill()
+
+        if not wanted():
+            raise RuntimeError("nobody waits for it any more")
+        raw = processes.run(processes.low_priority(cmd), question.encode(), 100, started)
         return self.parse(raw.decode(errors="replace"))
 
 
@@ -132,14 +139,16 @@ class AutoBackend:
     def loading(self):
         return self.llama.loading if self.llama.ready() else self.colibri.loading
 
-    def ask(self, slot, question, temperature=0.0, on_part=None):
+    def ask(self, slot, question, temperature=0.0, on_part=None, wanted=lambda: True):
         if self.llama.ready():
             try:
-                return self.llama.ask(slot, question, temperature, on_part)
+                return self.llama.ask(slot, question, temperature, on_part, wanted)
             except (RuntimeError, OSError):
                 if processes.closing.is_set() or not self.colibri.ready(slot):
                     raise
-        return self.colibri.ask(slot, question, temperature)
+        if not wanted():  # Killing llama.cpp to stop a question is not a reason to ask it again.
+            raise RuntimeError("nobody waits for it any more")
+        return self.colibri.ask(slot, question, temperature, wanted=wanted)
 
 
 def backend(config):

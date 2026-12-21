@@ -49,7 +49,7 @@ class Talk:
                 self.record()
 
     def record(self):
-        self.turn += 1
+        self.next_request()
         self.words, self.wav = "", b""
         self.source = "check" if self.checking else "mic"
         device, message = self.mic_status()
@@ -68,7 +68,7 @@ class Talk:
         if not self.checking:
             self.get_ready()
         self.show("recording", "Push to talk", "")
-        self.work("pcm", lambda: self._collect(recorder, deadline))
+        self.listener = self.work("pcm", lambda: self._collect(recorder, deadline))
 
     def _collect(self, recorder, deadline):
         limit = MIC_SECONDS * audio.RATE * 2
@@ -78,7 +78,7 @@ class Talk:
                 if not select.select([recorder.stdout], [], [], 0.08)[0]:
                     continue
                 chunk = os.read(recorder.stdout.fileno(), min(3200, limit - len(raw)))
-                if not chunk:
+                if not chunk or recorder is not self.mic:
                     break
                 raw.extend(chunk)
                 self.mic_open = recorder
@@ -96,7 +96,8 @@ class Talk:
                 recorder.kill()
                 recorder.wait()
             recorder.stdout.close()
-            self.mic_level = 0.0
+            if recorder is self.mic:
+                self.mic_level = 0.0
             processes.children.discard(recorder)
 
     def release(self):
@@ -118,7 +119,7 @@ class Talk:
         self.clear()
         self.source = "sample"
         self.show("hearing", "One moment", "I’m preparing an example.")
-        hear = self.speech_engine.hear
+        hear = self.speech_engine.transcriber()
         if self.mode == "hermes":
             index = 1 if self.second_sample() else 0
             self.work("heard", lambda: hear(self.hermes_sample(index)))
@@ -134,7 +135,7 @@ class Talk:
             self.sample_start()
         elif self.state == "review":
             self.clear()
-        elif self.state == "done" and self.wav:
+        elif self.state == "done" and self.can_replay():
             self.playback()
 
     def ask(self):
@@ -159,10 +160,16 @@ class Talk:
         self.new_exchange()
         wish = self.wish()
         if wish:
+            job = self.track_forget(wish.job) if wish.forget else wish.job
             self.turn_tier = None
             self.show("thinking", wish.title, words)
-            self.work("note", wish.job)
+            self.work("note", job)
             return
+        asked = self.turn
+
+        def wanted():
+            return asked == self.turn
+
         if self.mode != "hermes":
             slot = self.mode
             turn.speaker += "  •  " + slot.title()
@@ -173,7 +180,9 @@ class Talk:
             self.show("thinking", "", words)
             temperature = 0.6 if slot == "creative" else 0.0
             self.look_up(
-                self.once_sources, words, lambda q, part: self.ask_model(slot, f"{q} {style}", temperature, part)
+                self.once_sources,
+                words,
+                lambda q, part: self.ask_model(slot, f"{q} {style}", temperature, part, wanted),
             )
             return
         tier, self.route_reason = self.pick(words)
@@ -189,11 +198,6 @@ class Talk:
         if "wait" in self.timers:
             self.root.after_cancel(self.timers["wait"])
         self.timers["wait"] = self.root.after(EXPLAIN_MS, self.explain_wait, self.turn)
-        asked = self.turn
-
-        def wanted():
-            return asked == self.turn
-
         self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part, wanted), recent)
 
     def by_code(self, words, recent):
@@ -264,7 +268,10 @@ class Talk:
             except Exception as error:  # The question itself will report what is wrong.
                 processes.note(f"not loaded ahead: {type(error).__name__}: {error}")
 
-        threading.Thread(target=load, daemon=True).start()
+        if needed:
+            threading.Thread(target=self.request.run, args=(load,), daemon=True).start()
+        else:
+            threading.Thread(target=load, daemon=True).start()
 
     def loading(self):
         """Whether the model is being loaded for this question. That takes much longer than answering."""
@@ -279,7 +286,14 @@ class Talk:
         self.show("talking", title, self.response)
         self.write(self.response, finished=True)
 
+    def can_replay(self):
+        return bool(self.wav or (self.speech and self.retry_voice and self.response))
+
     def playback(self):
+        self.words_view.moved = False  # It is read from the start again, also after somebody has scrolled.
+        if not self.wav:
+            self.speak(self.speaker_name())
+            return
         self.was_muted = self.muted()
         if self.was_muted:
             self.reply_ready()
@@ -287,7 +301,10 @@ class Talk:
         wav = self.wav
         self.levels, self.voice_start = audio.envelope(wav), time.monotonic()
         self.show("playing", self.speaker_name(), self.response)
-        self.work("played", lambda: audio.play(wav))
+        self.player = audio.Player()  # One that hush() can stop.
+        self.player.add(wav)
+        self.player.finish()
+        self.work("played", self.player.run)
 
     def reply_ready(self):
         self.show("done", self.speaker_name(), self.response)

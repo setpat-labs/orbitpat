@@ -8,6 +8,7 @@ from ..router import TIERS
 from ..skins import SKINS
 from .common import RESTING
 from .page import Row
+from .remember import UNDO_CHANGED, UNDO_PROMPT
 
 FOR_NOW = "This lasts until you close me."
 ABOUT = {
@@ -28,7 +29,7 @@ class Settings:
             return
         if self.mode != mode:
             self.mode = mode
-            self.begin()
+            self.begin(same_chat=True)
         if self.state == "idle":
             self.clear()
         self.refresh()
@@ -46,19 +47,18 @@ class Settings:
             return
         self.begin()
 
-    def begin(self):
+    def begin(self, *, same_chat=False):
         """Opens a tab. Hermes goes on with its conversation, the others start with an empty panel."""
         self.last_tier = self.turn_tier = None
         self.fixed = self.taken = None
         self.chart = self.chart_of = None
         self.route_reason = self.response = ""
-        self.just_saved = ()
         if self.reading:
             self.stop_reading()
         self.turns = list(self.transcript.turns) if self.mode == "hermes" else []
         self.chats += 1
         self.hermes.forget()
-        self.leave_memory()
+        self.leave_memory(same_chat=same_chat)
         self.clear()
         self.get_ready()
 
@@ -287,7 +287,7 @@ class Settings:
             return
         self.learns = not self.learns
         if not self.learns:
-            self.leave_memory()
+            self.leave_memory(same_chat=True, keep_save=True)
         self.keep("remember", self.learns)
 
     def toggle_push(self):
@@ -329,7 +329,12 @@ class Settings:
 
     def toggle_notes(self):
         if self.can_select():
+            # Interrupt worker I/O before waiting for a learner holding the saving lock.
             self.notes.switch(not self.notes.on)
+            if not self.notes.on:
+                self.leave_memory()
+                if self.state == "error" and (self.view == UNDO_PROMPT or self.view[0] == UNDO_CHANGED):
+                    self.clear()
             self.refresh()
 
     def vault_name(self):

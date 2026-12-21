@@ -21,6 +21,7 @@ class Reply:
 
     def start_voice(self):
         """Waits for sentences, unless only text is wanted."""
+        self.retry_voice = False
         self.said, self.clips, self.player, self.wav = [], [], None, b""
         self.sentences, self.explained = None, 0.0  # When the explanation of the wait ends, if there is one.
         if not self.speech:
@@ -149,6 +150,8 @@ class Reply:
 
     def hush(self):
         """Ends the reply at once, whatever it is doing."""
-        self.turn += 1
+        if self.state in ("recording", "hearing"):
+            self.speech_engine.cancel_hearing()
+        self.next_request()
         self.silence()
         self.writing, self.draft = False, ""

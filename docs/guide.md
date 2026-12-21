@@ -88,9 +88,9 @@ In a noisy room, Orbit cannot tell where your sentence ends. Open **Settings** a
 
 ### With the buttons
 
-This works in Desktop Mode. The button with the ring and the letter **A** is the one that A presses: once to start or stop a conversation, or hold it to talk with push to talk. The D-pad moves the ring. Up leads to **Earlier chat**, and right from there to **Settings**. The line at the bottom says what the D-pad and **B** do at the moment. B goes back, ends the conversation, or closes the window when there is nothing else to leave.
+This works in Desktop Mode. The button with the ring and the letter **A** is the one that A presses: once to start or stop a conversation, or hold it to talk with push to talk. The D-pad moves the ring. Up leads to **Earlier chat**, and right from there to **Settings**. The line at the bottom says what the D-pad and **B** do at the moment. B goes back, ends the conversation, or stops a recording or an answer. It closes the window only when Orbit rests. An answer that Orbit was still writing is dropped. One that it was only reading out stays on the screen.
 
-On a keyboard these are the arrow keys, Enter or Space, and Escape. The screen shows their names when Orbitpat finds no gamepad. A finger or a mouse can press everything too.
+On a keyboard these are the arrow keys, Enter or Space, and Escape. The screen shows their names when Orbitpat finds no gamepad. A finger or a mouse can press everything too. The mouse pointer hides after two seconds without movement, and as soon as you press a key.
 
 In **Settings**, up and down choose a line, and left and right change it. The right side says what it does.
 
@@ -208,18 +208,28 @@ Later, ask: "What is the number of my locker?" **Looked at**, below the answer, 
 
 Notes are Markdown files in `~/Documents/Orbitpat Vault`. **Advanced**, in **Settings**, shows the folder and can switch notes off until you close the window.
 
+If Orbit cannot confirm a save or deletion, check the note before repeating the request. The change may already be on disk, even if you pressed **Stop**.
+
 ## Facts about you
 
 Orbit remembers lasting facts that you tell it about yourself, without being asked: your name, family, pets, home, job, diet, likes and plans. Say "My name is Ana and I'm vegetarian", and about fifteen seconds later, if you do not go on talking, you see **I'll remember this about you**.
 
 - **Undo** removes it again. It stays until you talk again.
 - "What do you know about me?" reads the facts to you, together with what you asked Orbit to remember about yourself.
-- "Forget that", right after you said it or right after Orbit remembered it, removes just that.
+- "Forget that", right after you said it or right after Orbit remembered it, removes just that. If Orbit just saved a daily note and showed a different fact, it asks which one you mean and keeps both.
 - "Forget that I'm vegetarian" removes the fact you name. Say the whole sentence. If Orbit is not sure which one you mean, it asks and removes nothing. With push to talk, check the words, then choose **Forget it**.
+
+If the facts do not fit on screen, **Undo** and "Forget that" ask you to say the whole sentence. Nothing is removed until you name the fact.
+
+If Orbit finishes learning another fact while you ask it to forget something, repeating "Forget that" after the answer leaves the new fact alone. To remove it, choose **Undo** while it is shown or say the whole sentence.
 
 Only your own words are kept, never an answer or anything from Wikipedia. Questions are skipped, text that Orbit should translate, correct or act out too, and so is whatever a small model takes for small talk. It can be wrong both ways: if a fact is missing, say "Remember that", and if one should not be there, choose **Undo**. Orbit does this only while it has nothing else to do, so answers do not get slower. During a conversation it waits until the conversation has ended.
 
 The facts are in `Orbitpat/About me.md` in your notes folder, one line each with the date. You can edit them there. To switch this off, open **Settings** and choose **Remember facts about me**. Facts you already have stay until you remove them.
+
+If **Undo** fails, check the note before choosing **Retry Undo**. Close other editors first. **Retry Undo** still applies to the original fact. If you then save a new daily note, Orbit shows that "Forget that" applies to the new note.
+
+If Orbit cannot verify the entry, it asks you to check your notes. If a removal or correction was interrupted or another editor changed the file, open the `Orbitpat` folder and show hidden files. Look for `.orbitpat-copy` and any names starting with `.orbitpat-copy-`. These files may contain an earlier version or a change from another editor. Keep all versions until you have compared them with the affected note and copied over any missing edits. The recovery reminder stays in the chat until you clear it or turn notes off.
 
 ## Wikipedia
 

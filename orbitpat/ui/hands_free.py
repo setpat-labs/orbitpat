@@ -127,26 +127,47 @@ class HandsFree:
         if not self.auto:
             return
         self.auto = False
+        if self.auto_handle is not None:
+            self.root.after_cancel(self.auto_handle)
+            self.auto_handle = None
+        for process in (self.mic, self.detector):
+            if process and process.poll() is None:
+                process.kill()
+        self.cut_off()
+        self.show(state, reason, detail or (PAUSED if self.turns else "The microphone is off."))
+
+    def stop_answer(self):
+        """The same for push to talk and for one question. An answer that is only being read out stays."""
+        if self.mic and self.mic.poll() is None:
+            # Unlike letting go at the end of a question, Stop discards the recording.
+            self.mic.kill()
+            self.mic.wait()
+            if self.listener:
+                self.listener.join(0.4)
+        if self.state in ("talking", "playing") and not self.writing:
+            self.hush()
+            self.retry_voice = not self.wav
+            self.reply_ready()
+            return
+        if self.writing:
+            self.cut_off()
+        self.clear()
+
+    def cut_off(self):
+        """Ends whatever is going on, and forgets an answer that is not complete."""
         writing = self.writing
         self.hush()
         # A cut-off answer is not remembered, so its turn does not stay on screen. A note request does: the
         # note may be saved by now.
-        if writing and self.turns and not self.turns[-1].sample and self.turn_tier:
+        if writing and self.turns and self.turn_tier:
             cut = self.turns.pop()
             if self.taken and cut is self.fixed:
                 self.bring_back()  # The corrected question goes, so the earlier one stands again.
-        if self.auto_handle is not None:
-            self.root.after_cancel(self.auto_handle)
-            self.auto_handle = None
-        # Keep the loaded model, unless it is busy with an answer nobody wants any more.
-        model = None if writing else self.hermes.process
-        processes.kill_all(keep=(model, self.speech_engine.speaker.process))
         if writing:
             self.get_ready()
         self.mic_level = 0.0
         self.source = self.words = ""
         self.wav = b""
-        self.show(state, reason, detail or (PAUSED if self.turns else "The microphone is off."))
 
     def on_blur(self):
         self.held = self.back_held = False  # The end of a held key goes to the other window, or to a menu.
@@ -177,13 +198,13 @@ class HandsFree:
         if message:
             self.stop_auto(*audio.mic_trouble(message), "error")
             return
-        self.turn += 1
+        self.next_request()
         self.source, self.words, self.wav = "auto", "", b""
         self.note = note
         self.get_ready()
         self.show("hearing", "Getting ready", "")
         try:
-            detector = self.speech_engine.start_detector()
+            detector = self.detector = self.speech_engine.start_detector()
         except OSError:
             self.stop_auto(*BROKEN)
             return
@@ -282,7 +303,8 @@ class HandsFree:
                 )
             else:
                 self.show("hearing", "Transcribing", "")
-                self.work("heard", lambda: self.speech_engine.hear(pcm))
+                hear = self.speech_engine.transcriber()
+                self.work("heard", lambda: hear(pcm))
         elif key == "heard":
             text = " ".join(data.split())
             if stops(text, bool(self.turns) and self.turns[-1].answer.rstrip().endswith("?")):
