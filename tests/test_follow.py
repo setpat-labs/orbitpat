@@ -609,6 +609,18 @@ class FollowTest(unittest.TestCase):
                 self.assertTrue(found.places)
                 self.assertEqual(self.look_up(words, self.chat(before)), found)
 
+    def test_text_replay_expands_a_distance_with_a_pronoun(self):
+        for unit in ("", " in miles"):
+            with self.subTest(unit=unit):
+                history = self.chat(["Where is Lisbon?", f"How far is it from Madrid{unit}?"])
+                request = "Show it on the map."
+                full = follow.complete(request, history, self.atlas, notes)
+                self.assertEqual(full, f"How far is Lisbon from Madrid{unit}")
+                live = self.look_up(request, history)
+                self.assertEqual([p.name for p in live.places], ["Lisbon", "Madrid"])
+                self.assertEqual(live.miles, bool(unit))
+                self.assertEqual(self.atlas.find(full), live)
+
     def test_everything_else_goes_its_way(self):
         asked = [*sentences(ORDINARY), *(([], words) for _, words in sentences(ALONE))]
         self.assertGreater(len(asked), 100)

@@ -229,7 +229,13 @@ def look_up(words, history, right_after, atlas, notes, wiki, *, depth=None, turn
 def complete(words, history, atlas, notes, *, depth=None):
     """Expand a clear reference for text-only callers. Never pick one of several possible pairs."""
     full, found = _complete(words, recent(history, depth), atlas, notes)
-    if found and found.kind == "far" and len(found.pairs) == 1 and not question(full)[0]:
+    kind, parts = question(full)
+    if (
+        found
+        and found.kind == "far"
+        and len(found.pairs) == 1
+        and (not kind or kind == "far" and any(re.fullmatch(f"{MEANT}|there", parts[key], re.I) for key in ("a", "b")))
+    ):
         one, two = map(atlas.reference, found.places)
         unit = " in miles" if found.miles else ""
         if found.ways == ("", ""):
