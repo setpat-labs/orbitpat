@@ -17,7 +17,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import APP_NAME, SCREEN_NAME, agent, audio, config, context, processes, scene, speech, ui
+from orbitpat import APP_NAME, SCREEN_NAME, agent, audio, config, context, follow, processes, scene, speech, ui
 from orbitpat.config import Config, load
 from orbitpat.notes import Unconfirmed, facts
 from orbitpat.skins import SKINS
@@ -4227,6 +4227,121 @@ nice|Nice|FR|Provence|43.70|7.26|342000|
         app.auto, app.push_to_talk = auto, not auto
         self.asked.clear()
         return app
+
+    def test_rejected_region_keeps_the_last_viable_town(self):
+        self.conversation_map()
+        paris = ("Tell me about Paris.", "Can you show me on the map?")
+        nearby = ("Which cities are north of London?",)
+        london = ("Show me a map of London.", "Show me that town on the map.")
+        for auto in (False, True):
+            for prefix, clues, final, result in (
+                (paris, ("Germany.",), "France.", "Paris is in France"),
+                (paris, ("England.",), "Texas.", "Paris is in the United States, in Texas"),
+                (paris, ("Germany.", "England."), "In France.", "Paris is in France"),
+                (paris, ("Germany.", "London.", "Spain."), "In England.", "London is in the United Kingdom"),
+                (paris, ("London in Canada.", "Germany."), "In England.", "London is in the United Kingdom"),
+                (nearby, ("Germany.",), "England.", "Cambridge is about 79 km"),
+                (nearby, ("Germany.",), "In England.", "Cambridge is about 79 km"),
+                (nearby, ("Germany.",), "Hamburg.", "Kiel is about 86 km"),
+                (london, ("In Texas.",), "In England.", "London is in the United Kingdom"),
+                (("Is Paris north of Hamburg?",), (), "In France.", "Paris in France is south"),
+                (("How far is it from Hamburg to", "Paris in miles?"), (), "In France.", "460 miles"),
+            ):
+                with self.subTest(auto=auto, prefix=prefix, clues=clues, final=final):
+                    self.voice_chat(auto)
+                    for words in prefix:
+                        self.spoken_turn(words)
+                    for clue in clues:
+                        self.assertIn("Which town", self.spoken_turn(clue))
+                    self.assertIn("matching name", self.spoken_turn("Why not?"))
+                    self.spoken_turn("What model are you using?")
+                    app = self.voice_chat(auto, reopen=True)
+                    answer = self.spoken_turn(final)
+                    self.assertIn(result, answer)
+                    self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+                    app = self.voice_chat(auto, reopen=True)
+                    self.assertFalse(app.last_map or app.mapped_places)
+                    self.assertEqual(self.spoken_turn("Show me the map again."), answer)
+
+            app = self.voice_chat(auto)
+            for words in (*paris, "Germany."):
+                self.spoken_turn(words)
+            with mock.patch.object(app, "work"):
+                app.words = "Tell me about Vigo."
+                app.show("review", "You asked", app.words)
+                app.ask()
+                app.stop_auto() if auto else app.stop_answer()
+            app = self.voice_chat(auto, reopen=True)
+            self.spoken_turn("Which model is loaded?")
+            self.assertIn("Synthetic", self.spoken_turn("France."))
+            self.assertFalse(app.last_map or app.picture)
+
+    def test_legacy_rejected_map_cannot_change_a_credited_replay(self):
+        self.conversation_map()
+        pair = "Show me Lisbon and Madrid on the map."
+        answer = "Lisbon is in Portugal. Madrid is in Spain."
+        status = "What model are you using?"
+        replay = "Show me the map again."
+        rejected = "For a different place, please request a new map by name. " + follow.CLARIFY
+        for auto in (False, True):
+            for case in ("match", "conflict", "interrupted", "expired", "uncredited", "missing source credit"):
+                with self.subTest(auto=auto, case=case):
+                    turns = [
+                        dict(words=words, speaker="Hermes", answer=said, found="map (test)" if credited else "")
+                        for words, said, credited in (
+                            (pair, answer, case != "missing source credit"),
+                            ("Show me that town on the map.", follow.CLARIFY, False),
+                            ("Vigo?", rejected, True),
+                            (status, "Status.", False),
+                            ("Map of Vigo.", rejected, True),
+                            (status, "Status.", False),
+                            (replay, answer if case != "conflict" else "London is in England.", case != "uncredited"),
+                        )
+                    ]
+                    data = dict(summary=[], turns=turns[1:] if case == "expired" else turns)
+                    if case == "interrupted":
+                        data["interruptions"] = [2]
+                    self.app.transcript.path.write_text(json.dumps(data))
+                    app = self.voice_chat(auto, reopen=True)
+                    self.assertFalse(app.last_map or app.mapped_places)
+                    self.spoken_turn(status)
+                    result = self.spoken_turn(replay)
+                    if case == "match":
+                        self.assertEqual(result, answer)
+                        self.assertEqual([p.name for p in app.last_map], ["Lisbon", "Madrid"])
+                    else:
+                        self.assertFalse(app.picture or app.last_map)
+                        if case != "uncredited":
+                            self.assertIn("one question", result)
+                    self.assertFalse(self.asked)
+            self.voice_chat(auto)
+            for words in (pair, "Show me that town on the map.", "Vigo?", status):
+                self.spoken_turn(words)
+            self.assertIn("Vigo is in Spain", self.spoken_turn("Map of Vigo."))
+            self.voice_chat(auto, reopen=True)
+            self.assertIn("Vigo is in Spain", self.spoken_turn(replay))
+
+    def test_conversation_commands_end_splits_and_route_limits(self):
+        for installed in (False, True):
+            if installed:
+                self.conversation_map()
+            for auto in (False, True):
+                self.voice_chat(auto, reopen=True)
+                for route in (False, True):
+                    for command in ("Explain, please.", "Explain.", "Again!", "Elaborate."):
+                        with self.subTest(auto=auto, installed=installed, route=route, command=command):
+                            self.voice_chat(auto)
+                            self.spoken_turn("How far is it from Hamburg to")
+                            if route:
+                                self.assertIn("straight line", self.spoken_turn("Stockholm by train?"))
+                            self.spoken_turn("Which model is loaded?")
+                            app = self.voice_chat(auto, reopen=True)
+                            self.assertIn("Synthetic", self.spoken_turn(command))
+                            self.assertTrue([c for c in app.get_ready.call_args_list if c.args])
+                            self.spoken_turn("What model are you using?")
+                            app = self.voice_chat(auto, reopen=True)
+                            self.assertIn("Synthetic", self.spoken_turn("Stockholm?"))
+                            self.assertFalse(app.picture or app.last_map)
 
     def test_conflicting_region_keeps_the_whole_town_name(self):
         self.conversation_map()

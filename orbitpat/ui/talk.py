@@ -216,7 +216,12 @@ class Talk:
         return bool(
             map_topic(words)
             or device_question(words)
-            or follow.local(words, follow.recent(self.history, depth), installed=self.config.map_file.is_file())
+            or follow.local(
+                words,
+                follow.recent(self.history, depth),
+                installed=self.config.map_file.is_file(),
+                atlas=self.atlas if self.atlas.shapes else None,
+            )
             or self.hermes.known(words, recent)
         )
 

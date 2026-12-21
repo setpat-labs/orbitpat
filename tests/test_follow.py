@@ -215,6 +215,26 @@ class FollowTest(unittest.TestCase):
             history += tuple(pair(words, answer))
         return history
 
+    def test_spoken_clues_keep_real_names_and_ordinary_commands_release_the_slot(self):
+        rows = "in salah|In Salah|ES|Example|32|3|32000|\nplan|Plan|ES|Example|42|0|21000|\n"
+        self.atlas.file.write_text(FILE.replace("\nend\n", "\n" + rows.replace("|", "\t") + "end\n"))
+        start = "How far is it from Lisbon to"
+        for name in ("In Salah", "Plan", "Paris, Texas"):
+            with self.subTest(name=name):
+                found = self.look_up(name + "?", self.chat([start]))
+                self.assertEqual(found.places[-1].name, name.partition(",")[0])
+        # A leading "In" only introduces a region, never a different town.
+        with self.subTest(name="In Barcelona"):
+            self.assertIn("Which town", self.look_up("In Barcelona?", self.chat([start])).answer)
+        for prefix in ([start], [start, "Madrid by train?"]):
+            history = self.chat(prefix)
+            for words in ("Explain.", "Again!", "Elaborate.", "Explain, please.", "Expand.", "Summarize."):
+                with self.subTest(prefix=prefix, words=words):
+                    recent = follow.recent(history)
+                    self.assertFalse(follow.local(words, recent))
+                    self.assertFalse(follow.explain(words, recent, self.atlas, once=False))
+                    self.assertIsNone(self.look_up(words, history))
+
     def test_namesake_can_fill_a_missing_slot_but_cannot_replace_the_other_town(self):
         for prefix, expected in (
             (["How far is it from Paris, France to", "Pariss in miles?"], ["Île-de-France", "Texas"]),

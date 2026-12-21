@@ -26,7 +26,7 @@ from .places import (
     question,
     ways,
 )
-from .router import GREETING, device_question
+from .router import COMMAND, GREETING, device_question
 
 MEANT = r"(?:it|that|this|they)"
 REFERENCE = r"(?:the|that|this) (?:town|city|place)"
@@ -52,6 +52,7 @@ CITIES = (
 )
 CHALLENGE = (r"(?:they )?are all in the (?:north|south)",)
 EXPLANATION = "I can show offline maps of countries and larger towns. I need a matching name and sometimes a region."
+REJECTED = f"For a different place, please request a new map by name. {CLARIFY}"
 CHANGED = "The starting town changed. Which two towns should I measure between?"
 COMPLETE = "Please ask in one question, naming each town and its country or region."
 UNAVAILABLE = "The offline map is unavailable on this device."
@@ -147,12 +148,17 @@ class _History:
             source = request.earlier().relevant().map_source()
         return source
 
-    def pending(self):
+    def pending(self, atlas=None):
         """The original request and all the short replies to its clarification prompts."""
         request, replies = self, []
         while request.previous and (request.clarifying or request.answer == CHANGED):
             earlier = request.earlier().relevant()
-            kind, reply = _intent(request.previous, earlier)
+            # A rejected clue changed no markers, even if a newer parser
+            # would treat those same words as a fresh request today.
+            if request.answer == REJECTED and earlier.clarifying:
+                request = earlier
+                continue
+            kind, reply = _intent(request.previous, earlier, atlas)
             if kind != "reply":
                 break
             replies.append(reply)
@@ -201,7 +207,7 @@ def recent(history, depth=None, turns=()):
 def look_up(words, history, right_after, atlas, notes, wiki, *, depth=None, turns=()):
     """Use the resolved places for the map. Only a text source needs an expanded question."""
     prior = recent(history, depth if right_after else 0, turns)
-    intent = _intent(words, prior)
+    intent = _intent(words, prior, atlas)
     if intent[0] == "ordinary":
         return wiki(words, history)
     full, found = words, _geography(words, prior, atlas, notes, intent)
@@ -243,21 +249,25 @@ def _before(history, atlas, notes):
     turn = history.turns[-1] if history.turns else None
     if turn and turn.lookup:
         return turn.lookup
+    if turn and (not turn.map_credit or turn.answer == REJECTED):
+        return None
     words = history.words
     earlier = history.earlier().relevant()
-    intent = _intent(words, earlier)
+    intent = _intent(words, earlier, atlas)
     if intent[0] == "ordinary":
         return None
     # A saved map credit can restore a geographic lookup, never evidence of a display.
-    found = None
-    if not turn or turn.map_credit:
-        saved = turn.answer if turn else ""
-        found = _geography(words, earlier, atlas, notes, intent, saved=saved)
-        if found and found.answer == COMPLETE:
-            return found
+    saved = turn.answer if turn else ""
+    found = _geography(words, earlier, atlas, notes, intent, saved=saved)
+    if found and found.answer == COMPLETE:
+        return found
     if not found:
         _, found = _complete(words, earlier, atlas, notes)
     found = found or atlas.find(words)
+    # A replay has no independent place name. Only the same uninterrupted
+    # lookup and the saved answer together can justify drawing its markers.
+    if saved and replay(words) and not history.clarifying and (not found or found.answer != saved):
+        return Found((), answer=COMPLETE)
     if found and found.places and not about_a_person(words, "\n".join(snippet.text for snippet in notes(words))):
         return found
     return None
@@ -310,9 +320,9 @@ def map_reference(words):
     return replay(words) not in ("", "locate")
 
 
-def local(words, prior, *, installed=True):
+def local(words, prior, *, installed=True, atlas=None):
     """Use the same precedence as the lookup, without reading the gazetteer on the UI thread."""
-    kind, parts = _intent(words, prior)
+    kind, parts = _intent(words, prior, atlas)
     if kind == "ordinary":
         return False
     if kind in ("reply", "start", "route", "explain") or kind == "far" and (installed or named_distance(kind, parts)):
@@ -408,7 +418,7 @@ def _choose_town(request, replies, atlas, notes, saved):
         if len(options) == 1 and matches:
             return atlas.describe(options)
         if not matches:
-            return Found((), answer=f"For a different place, please request a new map by name. {CLARIFY}")
+            return Found((), answer=REJECTED)
         return Found((), answer=CLARIFY)
 
     name = _corrected(topic, replies, atlas)
@@ -428,7 +438,11 @@ def _choose_town(request, replies, atlas, notes, saved):
 
 def _corrected(name, replies, atlas):
     for reply in replies:
-        name = _qualified(name, _clue(reply["b"], atlas), atlas)
+        candidate = _qualified(name, _clue(reply["b"], atlas), atlas)
+        # A failed region leaves the last viable town in play. A new
+        # town can itself be ambiguous or have a region to correct.
+        if _town_name(candidate, atlas) != candidate or atlas.named(candidate, countries=False)[0]:
+            name = candidate
     return name
 
 
@@ -540,11 +554,15 @@ def direction(words, prior, atlas, replies=()):
 
 
 def _clue(name, atlas=None):
-    """Only a pause after the opening word can shorten a name. Keep the first known spelling."""
+    """Prefer a whole town name over an acknowledgement or a spoken region prefix."""
     while pause := PAUSED.match(name):
         if atlas and atlas.named(name)[0]:
             break
         name = name[pause.end() :]
+    if atlas and name.lower().startswith("in ") and not atlas.named(name)[0]:
+        qualifier = fold(name[3:])
+        if qualifier in atlas.regions or qualifier.removeprefix("the ") in atlas.country_names:
+            return name[3:]
     return name
 
 
@@ -597,9 +615,9 @@ def confirmed_pair(words, prior):
     return None
 
 
-def route_request(words, prior):
+def route_request(words, prior, atlas=None):
     """Do not treat a travel restriction as a misspelled town, even on a retry."""
-    if prior.previous and prior.answer == ROUTE_LIMIT and destination(words):
+    if prior.previous and prior.answer == ROUTE_LIMIT and destination(words, atlas):
         return True
     if (
         not prior.awaiting_name
@@ -612,13 +630,13 @@ def route_request(words, prior):
     pair = match(CONTINUE, bare) or (parts if kind == "far" else None)
     if pair:
         return _town_pair(pair)
-    return bool(destination(bare) or confirmed_pair(bare, prior))
+    return bool(destination(bare, atlas) or confirmed_pair(bare, prior))
 
 
 def explain(words, prior, atlas, *, once):
     """Map replies which need no source credit. Never give these to an unrelated 'why not?'."""
     words = normalized(words)
-    kind, parts = _intent(words, prior)
+    kind, parts = _intent(words, prior, atlas)
     if kind == "ordinary":
         return ""
     if kind == "route":
@@ -644,12 +662,19 @@ def explain(words, prior, atlas, *, once):
     return ""
 
 
-def destination(words):
+def destination(words, atlas=None):
+    """Use the same fragment for a tentative town and a retry after a route warning."""
     end = DESTINATION.fullmatch(words.rstrip(" ?!."))
-    return end if end and _possible_town(end["b"]) else None
+    if not end:
+        return None
+    name = _clue(end["b"])
+    if COMMAND.fullmatch(name):
+        # A town such as Plan can also be an instruction.
+        return end if atlas and atlas.named(name, countries=False)[0] else None
+    return end if _possible_town(name) else None
 
 
-def _intent(words, prior):
+def _intent(words, prior, atlas=None):
     """Parse fresh requests before considering short answers to a pending clarification.
 
     A clipped distance also fits the longer "how far is it from X" grammar.
@@ -669,7 +694,7 @@ def _intent(words, prior):
         names = _clue(parts["a"]), _clue(parts["b"])
         if any(map(_ordinary_reply, names)) or all(map(CELESTIAL.fullmatch, names)):
             return "ordinary", None
-    if route_request(words, prior):
+    if route_request(words, prior, atlas):
         return "route", None
     if kind or match((*CITIES, *DIRECTION), words) or replay(words):
         return kind, parts
@@ -680,7 +705,7 @@ def _intent(words, prior):
         elif prior.answer == CHANGED:
             reply = confirmed_pair(words, prior)
         else:
-            reply = destination(words)
+            reply = destination(words, atlas)
         if reply:
             return "reply", reply
     return None, None
@@ -737,7 +762,7 @@ def _geography(words, prior, atlas, notes, intent, *, saved=""):
     words, previous = normalized(words), prior.previous
     kind, reply = intent
     if kind == "reply":
-        request, replies = prior.pending()
+        request, replies = prior.pending(atlas)
         replies.append(reply)
         if start := split_start(request.previous):
             distance = saved if saved.startswith("In a straight line,") else ""
