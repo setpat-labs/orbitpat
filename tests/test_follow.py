@@ -410,9 +410,25 @@ class FollowTest(unittest.TestCase):
         self.assertEqual(found.answer, revised.answer)
         self.assertFalse(follow._compatible(turn, revised, changed))
 
+    def test_recorded_direction_choice_does_not_replace_the_missing_partner(self):
+        data = "\n".join(
+            line for line in FILE.split("\n") if not line.startswith(("paris\tParis\tFR", "lisbon\tLisbon\t"))
+        )
+        self.atlas.file.write_text(data)
+        for words, slot in (("Is Lisbon north of Paris?", 1), ("Is Paris north of Lisbon?", 0)):
+            with self.subTest(words=words):
+                turn = Turn(words, "Hermes", answer=follow.CLARIFY, found="map (test)")
+                turn.map_source = ("prompt", str(slot))
+                history = tuple(pair(words, turn.answer))
+                result = follow.look_up("Oslo.", history, True, self.atlas, notes, lambda *_: [], turns=[turn])
+                self.assertEqual(len(result), 1)
+                self.assertEqual(result[0].found.answer, follow.CLARIFY)
+                self.assertEqual(result[0].found.places, ())
+                self.assertEqual(result[0].found.pending, 1 - slot)
+
     def test_unanswered_split_remains_open_after_the_atlas_narrows(self):
         self.atlas.file.write_text(
-            "\n".join(line for line in FILE.splitlines() if not line.startswith("paris\tParis\tFR"))
+            "\n".join(line for line in FILE.split("\n") if not line.startswith("paris\tParis\tFR"))
         )
         turns = [
             Turn("How far is it from Lisbon to", "Hermes", answer="What is the destination from Lisbon?"),
@@ -444,7 +460,7 @@ class FollowTest(unittest.TestCase):
                 result = follow.look_up(reply, history, True, self.atlas, notes, lambda *_: [], turns=[turn])
                 self.assertEqual([p.region for s in result for p in s.found.places], regions)
         self.atlas.file.write_text(
-            "\n".join(line for line in FILE.splitlines() if not line.startswith("paris\tParis\tFR"))
+            "\n".join(line for line in FILE.split("\n") if not line.startswith("paris\tParis\tFR"))
         )
         changed = Atlas(Config(data_dir=self.atlas.file.parent.parent))
         result = follow.look_up("The first one.", history, True, changed, notes, lambda *_: [], turns=[turn])

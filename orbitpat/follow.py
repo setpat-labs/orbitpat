@@ -678,6 +678,11 @@ def direction(words, prior, atlas, replies=(), *, saved=""):
         atlas,
     )
     name, other = subject.name, anchor.name
+    if (not subject.options or not anchor.options) and any(reply["prompt"] is not None for reply in replies):
+        # A recorded choice can still identify one town after the known
+        # partner disappears. Ask for the missing partner before comparing.
+        pending = int(bool(subject.place)) if subject.place or anchor.place else None
+        return Found((), answer=CLARIFY, pending=pending)
     if not anchor.options or not anchor.options[0].qualifier and prior.personal(other):
         return None
     if not name:
