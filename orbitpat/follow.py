@@ -11,6 +11,7 @@ from itertools import pairwise
 from . import reckon, safety
 from .context import about_a_person
 from .places import (
+    BOTH,
     CLARIFY,
     LINE,
     MAP,
@@ -112,6 +113,11 @@ class _History:
         if recent.depth and explained(recent.words, recent.answer):
             pending = recent.earlier().relevant()
             if pending.clarifying:
+                return pending
+        # A nearby challenge that repeated the prompt supplied no new town.
+        if recent.clarifying and match(CHALLENGE, recent.previous):
+            pending = recent.earlier().relevant()
+            if pending.clarifying and match(CITIES, pending.pending()[0].previous):
                 return pending
         # A recap can interrupt a marker choice, never an unrelated split.
         if recent.depth and map_topic(recent.words) == "last":
@@ -264,20 +270,28 @@ def _before(history, atlas, notes):
     # A clarification has no completed answer to validate or historical ranking to recover.
     saved = turn.answer if turn and not history.clarifying else ""
     found = _geography(words, earlier, atlas, notes, intent, saved=saved)
-    # This includes direct nearby searches: a newer map can rank a different
-    # city first. Distances check their own legacy route-warning wording.
-    if saved and found and found.kind != "far" and found.answer != saved:
-        return Found((), answer=COMPLETE)
     if not found:
         _, found = _complete(words, earlier, atlas, notes)
     found = found or atlas.find(words)
-    # A replay has no independent place name. Only the same uninterrupted
-    # lookup and the saved answer together can justify drawing its markers.
-    if saved and replay(words) and (not found or found.answer != saved):
+    if saved and not _compatible(turn, found, atlas):
         return Found((), answer=COMPLETE)
     if found and found.places and not about_a_person(words, "\n".join(snippet.text for snippet in notes(words))):
         return found
     return None
+
+
+def _compatible(turn, found, atlas):
+    """Validate after every lookup path, including a direct map or a repeated reference."""
+    saved = turn.answer
+    expected = found.answer if found else ""
+    if found and not expected and turn.found.startswith(BOTH):
+        expected = atlas.location_answer(found, saved)
+    if replay(turn.words):
+        return expected == saved
+    if found and found.kind == "far":
+        suffix = " Any real route is longer."
+        return expected.removesuffix(suffix) == saved.removesuffix(suffix)
+    return not expected or expected == saved
 
 
 def _place(history, atlas, notes, before):
@@ -671,7 +685,7 @@ def confirmed_pair(words, prior, atlas=None, *, tracing=False):
     """Recognize a short pair after an origin change or a split with an open endpoint."""
     if not re.search(r" (?:to|and) ", words, re.I):
         return None
-    if prior.answer != CHANGED:
+    if prior.answer not in (CHANGED, ROUTE_LIMIT):
         # pending() is already walking this chain when it parses earlier
         # replies. Only check the root request once, at the incoming pair.
         if not prior.clarifying or not tracing and not split_start(prior.pending(atlas)[0].previous):
@@ -685,7 +699,7 @@ def confirmed_pair(words, prior, atlas=None, *, tracing=False):
         return None
     names = pair.string[pair.start("a") : pair.end("b")]
     options = [
-        dict(a=a, b=b, unit=pair["unit"])
+        dict(a=_clue(a, atlas), b=_clue(b, atlas), unit=pair["unit"])
         for a, b, _ in joined_names(names, allow_to=True)
         if _possible_town(a) and _possible_town(b)
     ]
@@ -696,8 +710,8 @@ def confirmed_pair(words, prior, atlas=None, *, tracing=False):
 
 def route_request(words, prior, atlas=None):
     """Do not treat a travel restriction as a misspelled town, even on a retry."""
-    if prior.previous and prior.answer == ROUTE_LIMIT and destination(words, atlas):
-        return True
+    if prior.previous and prior.answer == ROUTE_LIMIT and not question(words)[0]:
+        return bool(destination(words, atlas) or confirmed_pair(words, prior, atlas))
     if (
         not prior.awaiting_name
         or not ROUTE.search(words)
@@ -746,7 +760,10 @@ def destination(words, atlas=None):
     end = DESTINATION.fullmatch(words.rstrip(" ?!."))
     if not end:
         return None
-    name = _clue(end["b"])
+    name = _clue(end["b"], atlas)
+    if name.lower().startswith("to ") and not (atlas and atlas.named(name, countries=False)[0]):
+        name = name[3:]
+        end = DESTINATION.fullmatch(name + end.string[end.end("b") :])
     if COMMAND.fullmatch(name):
         # A town such as Plan can also be an instruction.
         return end if atlas and atlas.named(name, countries=False)[0] else None
@@ -775,18 +792,18 @@ def _intent(words, prior, atlas=None, *, tracing=False):
             return "ordinary", None
     if route_request(words, prior, atlas):
         return "route", None
-    if kind or match((*CITIES, *DIRECTION), words) or replay(words):
+    if kind or match((*CITIES, *DIRECTION, *CHALLENGE), words) or replay(words):
         return kind, parts
     if prior.awaiting_name:
         if reply := match(CONTINUE, words):
             if not _town_pair(reply):
                 return "ordinary", None
         elif pair := confirmed_pair(words, prior, atlas, tracing=tracing):
-            return "reply", pair
+            return "reply", dict(pair, confirming=prior.answer == CHANGED)
         else:
             reply = destination(words, atlas) if prior.answer != CHANGED else None
         if reply:
-            return "reply", reply.groupdict()
+            return "reply", dict(reply.groupdict(), confirming=prior.answer == CHANGED)
     return None, None
 
 
@@ -804,7 +821,9 @@ def _distance(start, replies, atlas, saved):
                 origin, target = _endpoints(origin, target, clues, atlas)
             proposed = origin.confirmed(_Endpoint.resolve(repeated, atlas), atlas)
             same = fold(origin.name) == fold(repeated) or proposed.refines(origin)
-            changed = not changed and not same
+            # Use the prompt the user actually answered. An older reader
+            # may have asked for both towns after a compatible refinement.
+            changed = not end["confirming"] and not same
             origin = proposed
             destination = _Endpoint.resolve(name, atlas)
             target = target.confirmed(destination, atlas) if target else destination
@@ -828,10 +847,6 @@ def _distance(start, replies, atlas, saved):
         measured = atlas.between(first.place or first.name, second.place or second.name, unit, ways)
     else:
         return Found((), answer=CLARIFY if first.place else f"I need the starting town. {CLARIFY}")
-    if saved:
-        suffix = " Any real route is longer."
-        if not measured or measured.answer.removesuffix(suffix) != saved.removesuffix(suffix):
-            return Found((), answer=COMPLETE)
     return measured or Found((), answer=CLARIFY)
 
 
@@ -851,23 +866,34 @@ def _geography(words, prior, atlas, notes, intent, *, saved=""):
             return _choose_town(request, replies, atlas, notes, saved)
         if cities := match(CITIES, request.previous):
             town = _corrected(cities["b"], replies, atlas)
-            if not town.place:
-                return Found((), answer=CLARIFY)
-            return _nearby(town.name, cities, prior, atlas, clarifying=True)
+            return _nearby(town, cities, prior, atlas, saved, clarifying=True)
         return direction(request.previous, prior, atlas, replies, saved=saved)
-    if match(CHALLENGE, words) and match(CITIES, previous):
-        words = previous
+    if match(CHALLENGE, words):
+        if prior.clarifying and match(CITIES, prior.pending(atlas)[0].previous):
+            return Found((), answer=CLARIFY)
+        if match(CITIES, previous):
+            words = previous
     if cities := match(CITIES, words):
-        return _nearby(cities["b"], cities, prior, atlas)
+        return _nearby(_Endpoint.resolve(cities["b"], atlas), cities, prior, atlas, saved)
     return direction(words, prior, atlas, saved=saved)
 
 
-def _nearby(name, cities, prior, atlas, *, clarifying=False):
-    if prior.personal(name) and not any(p.qualifier for p in atlas.named(name)[0]):
+def _nearby(town, cities, prior, atlas, saved, *, clarifying=False):
+    if prior.personal(town.name) and not town.qualified:
         return None
-    found = atlas.nearby_city(name, cities["side"].lower())
-    if not found and clarifying:
-        return Found((), answer=CLARIFY)
+    origin = town.selected(atlas, historical=bool(saved))
+    if not origin:
+        return Found((), answer=CLARIFY) if town.options or clarifying else None
+    side = cities["side"].lower()
+    found = atlas.nearby_city(origin, side)
+    # Older nearby answers omit the state. Even a matching historical
+    # ranking cannot distinguish two states with the same spoken result.
+    if (
+        saved
+        and not town.place
+        and any(p.identity != origin.identity and atlas.nearby_city(p, side).answer == saved for p in town.options)
+    ):
+        return Found((), answer=COMPLETE)
     return found
 
 

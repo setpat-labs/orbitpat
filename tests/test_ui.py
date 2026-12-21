@@ -4241,6 +4241,283 @@ nice|Nice|FR|Provence|43.70|7.26|342000|
         self.assertEqual(self.spoken_turn("Show me the map again."), answer)
         self.check_towns(expected)
 
+    def test_recorded_request_for_a_replacement_pair_survives_reopen(self):
+        from .test_follow import FILE
+
+        map_file(self.data, FILE)
+        credit = "map (GeoNames CC BY 4.0, Natural Earth)"
+        lisbon, madrid = ("Lisbon", "Portugal", "Lisbon"), ("Madrid", "Spain", "Madrid")
+        for auto in (False, True):
+            for join in ("and", "to"):
+                for prompt, valid in ((follow.CHANGED, True), (follow.CLARIFY, False)):
+                    with self.subTest(auto=auto, join=join, prompt=prompt):
+                        answer = "In a straight line, Lisbon is about 310 miles from Madrid. Any real route is longer."
+                        turns = [
+                            ("How far is it from Springfield to", "What is the destination from Springfield?", ""),
+                            ("Is it from Springfield, United States to Madrid in miles?", prompt, credit),
+                            (
+                                "What model are you using?",
+                                "No conversation model is loaded. Selection is set to Auto.",
+                                "",
+                            ),
+                            (f"Lisbon {join} Madrid.", answer, credit),
+                        ]
+                        data = [dict(words=w, speaker="Hermes", answer=a, found=f) for w, a, f in turns]
+                        for gap in (False, True):
+                            self.app.transcript.path.write_text(
+                                json.dumps(dict(summary=[], turns=data, interruptions=[1] if gap else []))
+                            )
+                            self.voice_chat(auto, reopen=True)
+                            self.spoken_turn("Which model is loaded?")
+                            heard = self.spoken_turn("Show me the map again.")
+                            if valid and not gap:
+                                self.assertEqual(heard, answer)
+                                self.check_reopened_towns(auto, answer, [lisbon, madrid])
+                            else:
+                                self.check_towns([])
+
+    def test_polite_pair_boundaries_preserve_the_actual_prompt(self):
+        from .test_follow import FILE
+
+        extra = "great yarmouth|Great Yarmouth|GB|England|52.61|1.73|38000|\n"
+        extra += "yarmouth|Yarmouth|US|Massachusetts|41.7|-70.2|23100|"
+        map_file(self.data, FILE.replace("\nend\n", "\n" + extra.replace("|", "\t") + "\nend\n"))
+        madrid = ("Madrid", "Spain", "Madrid")
+        for auto in (False, True):
+            for proposed, reply, state, first, amount in (
+                (
+                    "Kansas City, United States",
+                    "Great, Kansas City, Kansas to Madrid.",
+                    "",
+                    ("Kansas City", "the United States", "Kansas"),
+                    "4,600",
+                ),
+                (
+                    "Springfield, United States",
+                    "Great, Springfield to Madrid.",
+                    "Illinois.",
+                    ("Springfield", "the United States", "Illinois"),
+                    "4,300",
+                ),
+                (
+                    "Sarajevo, Bosnia and Herzegovina",
+                    "Great, Sarajevo, Bosnia and Herzegovina and Madrid.",
+                    "",
+                    ("Sarajevo", "Bosnia and Herzegovina", ""),
+                    "1,200",
+                ),
+                (
+                    "Great Yarmouth",
+                    "Great Yarmouth and Madrid.",
+                    "",
+                    ("Great Yarmouth", "the United Kingdom", "England"),
+                    "880",
+                ),
+                (
+                    "Kansas City, United States",
+                    "Great, Lisbon and Madrid.",
+                    "Lisbon to Madrid.",
+                    ("Lisbon", "Portugal", "Lisbon"),
+                    "310",
+                ),
+            ):
+                with self.subTest(auto=auto, reply=reply):
+                    self.voice_chat(auto)
+                    origin = proposed.split(",")[0] if "United States" in proposed else "Lisbon"
+                    self.spoken_turn(f"How far is it from {origin} to")
+                    prompt = self.spoken_turn(f"Is it from {proposed} to Madrid in miles?")
+                    self.assertIn("Which town" if origin != "Lisbon" else "starting town changed", prompt)
+                    self.spoken_turn("Which model is loaded?")
+                    self.voice_chat(auto, reopen=True)
+                    answer = self.spoken_turn(reply)
+                    if state:
+                        self.assertIn("starting town changed" if "Lisbon" in reply else "Which town", answer)
+                        answer = self.spoken_turn(state)
+                    self.assertIn(f"{amount} miles", answer)
+                    self.check_reopened_towns(auto, answer, [first, madrid])
+
+    def test_nearby_credits_require_a_matching_unambiguous_result(self):
+        from .test_follow import FILE
+
+        extra = "olathe|Olathe|US|Kansas|38.8818|-94.8191|140000|"
+        base = FILE.replace("\nend\n", "\n" + extra.replace("|", "\t") + "\nend\n")
+        path = map_file(self.data, base)
+        tied = base.replace("39.1142\t-94.6275", "39.0998\t-94.5786")
+        credit = "map (GeoNames CC BY 4.0, Natural Earth)"
+        us = "the United States"
+        for auto in (False, True):
+            for town, km, state, data in (
+                ("Kansas City", 32, "Missouri", base),
+                ("Kansas City, United States", 32, "Missouri", base),
+                ("Kansas City", 31, "", base),
+                ("Kansas City, Kansas", 31, "Kansas", base),
+                ("Kansas City, Kansas", 32, "", base),
+                ("Kansas City", 32, "", tied),
+                ("Kansas City, Missouri", 32, "Missouri", tied),
+            ):
+                with self.subTest(auto=auto, town=town, km=km, state=state):
+                    path.write_text(data)
+                    answer = (
+                        f"Olathe is about {km} km south of Kansas City in a straight line. "
+                        "My offline map lists at least 100,000 people there."
+                    )
+                    turns = [
+                        dict(
+                            words="Which cities are south of Paris?",
+                            speaker="Hermes",
+                            answer=follow.CLARIFY,
+                            found=credit,
+                        ),
+                        dict(words=town + ".", speaker="Hermes", answer=answer, found=credit),
+                    ]
+                    self.app.transcript.path.write_text(json.dumps(dict(summary=[], turns=turns)))
+                    self.voice_chat(auto, reopen=True)
+                    heard = self.spoken_turn("Show me the map again.")
+                    if state:
+                        self.assertEqual(heard, answer)
+                        self.check_reopened_towns(auto, answer, [("Kansas City", us, state), ("Olathe", us, "Kansas")])
+                    else:
+                        self.assertIn("one question", heard)
+                        self.check_towns([])
+
+    def test_nearby_challenges_keep_the_open_town_across_status(self):
+        from .test_follow import FILE
+
+        extra = """beauvais|Beauvais|FR|Hauts-de-France|49.43|2.08|110000|
+twinford|Twinford|FR|Northside|50.8|1.1|123000|
+twinford|Twinford|GB|Southside|50.79|1.11|25000|
+higherbrook|Higherbrook|FR|Northside|51.19|1.1|130000|
+millfield|Millfield|GB|Southside|51.18|1.11|135000|
+"""
+        map_file(self.data, FILE.replace("\nend\n", "\n" + extra.replace("|", "\t") + "end\n"))
+        for auto in (False, True):
+            for town, clue, region, neighbor, km, country, area in (
+                ("Paris", "France", "Île-de-France", "Beauvais", 67, "France", "Hauts-de-France"),
+                ("Twinford", "Southside", "Southside", "Millfield", 43, "the United Kingdom", "Southside"),
+            ):
+                with self.subTest(auto=auto, town=town):
+                    self.voice_chat(auto)
+                    self.assertEqual(self.spoken_turn(f"Which cities are north of {town}?"), follow.CLARIFY)
+                    self.assertEqual(self.spoken_turn("They are all in the north."), follow.CLARIFY)
+                    self.spoken_turn("What model are you using?")
+                    self.voice_chat(auto, reopen=True)
+                    answer = self.spoken_turn(clue + ".")
+                    self.assertIn(f"{neighbor} is about {km} km", answer)
+                    self.check_reopened_towns(auto, answer, [(town, country, region), (neighbor, country, area)])
+
+    def test_where_replay_distinguishes_local_fallback_from_model_prose(self):
+        from .test_follow import FILE
+
+        path = map_file(self.data, FILE)
+        removed = "\n".join(
+            row for row in FILE.split("\n") if not row.startswith("kansas city\tKansas City\tUS\tMissouri")
+        )
+        for auto in (False, True):
+            for name in ("Lisbon", "Kansas City"):
+                with self.subTest(auto=auto, name=name):
+                    path.write_text(FILE)
+                    self.voice_chat(auto, reopen=True)
+                    app = self.voice_chat(auto)
+                    words = f"Where is {name}?"
+                    answer = self.spoken_turn(words)
+                    self.assertEqual(bool(self.asked), name == "Lisbon")
+                    saved = app.transcript.path.read_bytes()
+                    for atlas in (FILE, removed):
+                        path.write_text(atlas)
+                        app.transcript.path.write_bytes(saved)
+                        self.voice_chat(auto, reopen=True)
+                        replay = self.spoken_turn("Show me the map again.")
+                        if name == "Lisbon":
+                            self.assertEqual(replay, "Lisbon is in Portugal.")
+                            self.check_towns([("Lisbon", "Portugal", "Lisbon")])
+                        elif atlas == FILE:
+                            self.assertEqual(answer, replay)
+                            self.check_towns([("Kansas City", "the United States", "Missouri")])
+                        else:
+                            self.assertIn("one question", replay)
+                            self.check_towns([])
+
+    def test_updated_map_cannot_replace_the_offered_towns(self):
+        from .test_follow import FILE
+
+        path = map_file(self.data, FILE)
+        moved = FILE.replace(
+            "paris\tParis\tUS\tTexas", "paris\tParis\tUS\tTennessee\t36.3\t-88.3\t26000\t\nparis\tParis\tUS\tTexas"
+        )
+        removed = "\n".join(
+            row for row in FILE.split("\n") if not row.startswith("kansas city\tKansas City\tUS\tMissouri")
+        )
+        for auto in (False, True):
+            for words, choose, updated in (
+                ("Show me a map of Paris.", True, moved),
+                ("Show me a map of Paris.", False, moved),
+                ("Show me a map of Kansas City.", False, removed),
+                ("How far is it from Kansas City to Madrid in miles?", False, removed),
+            ):
+                with self.subTest(auto=auto, words=words, choose=choose):
+                    path.write_text(FILE)
+                    self.voice_chat(auto, reopen=True)
+                    app = self.voice_chat(auto)
+                    answer = self.spoken_turn(words)
+                    self.assertIn("Texas" if updated == moved else "Missouri", answer)
+                    if choose:
+                        self.assertEqual(self.spoken_turn("Show me that town on the map."), follow.CLARIFY)
+                    saved = app.transcript.path.read_bytes()
+                    for atlas in (FILE, updated):
+                        path.write_text(atlas)
+                        app.transcript.path.write_bytes(saved)
+                        self.voice_chat(auto, reopen=True)
+                        self.spoken_turn("What model are you using?")
+                        heard = self.spoken_turn("Tennessee." if choose else "Show me the map again.")
+                        if atlas == FILE and not choose:
+                            self.assertEqual(heard, answer)
+                        else:
+                            self.check_towns([])
+                    self.assertNotEqual(self.spoken_turn(words), answer)
+                    self.assertEqual(
+                        self.app.last_map[-1 if updated == moved else 0].region,
+                        "Tennessee" if updated == moved else "Kansas",
+                    )
+
+    def test_split_destinations_commands_and_route_boundaries(self):
+        from .test_follow import FILE
+
+        path = map_file(self.data, FILE)
+        for auto in (False, True):
+            for reply in ("Go on.", "To Madrid in miles?", "Madrid by train?"):
+                with self.subTest(auto=auto, reply=reply):
+                    self.voice_chat(auto)
+                    self.spoken_turn("How far is it from Lisbon to")
+                    answer = self.spoken_turn(reply)
+                    if reply == "Go on.":
+                        self.assertTrue(self.asked)
+                        self.spoken_turn("Which model is loaded?")
+                        self.voice_chat(auto, reopen=True)
+                        self.spoken_turn("Madrid.")
+                        self.assertTrue(self.asked)
+                        self.assertFalse(self.app.last_map)
+                        continue
+                    if reply == "Madrid by train?":
+                        self.assertEqual(answer, follow.ROUTE_LIMIT)
+                        for short in ("Lisbon to Madrid in miles?", "Madrid."):
+                            self.assertEqual(self.spoken_turn(short), follow.ROUTE_LIMIT)
+                        answer = self.spoken_turn("How far is it from Lisbon to Madrid in miles?")
+                    self.assertIn("310 miles", answer)
+                    self.check_reopened_towns(
+                        auto, answer, [("Lisbon", "Portugal", "Lisbon"), ("Madrid", "Spain", "Madrid")]
+                    )
+            for name in ("Go On", "To Madrid"):
+                with self.subTest(auto=auto, name=name):
+                    row = f"{name.lower()}|{name}|ES|Galicia|42|-8|50000|".replace("|", "\t")
+                    path.write_text(FILE.replace("\nend\n", f"\n{row}\nend\n"))
+                    self.voice_chat(auto, reopen=True)
+                    self.voice_chat(auto)
+                    self.spoken_turn("How far is it from Lisbon to")
+                    self.assertIn(name, self.spoken_turn(name + "."))
+                    self.check_towns([("Lisbon", "Portugal", "Lisbon"), (name, "Spain", "Galicia")])
+            path.write_text(FILE)
+            self.voice_chat(auto, reopen=True)
+
     def test_completed_legacy_replies_require_matching_credit_and_clues(self):
         from .test_follow import FILE
 

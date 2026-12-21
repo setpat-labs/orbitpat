@@ -453,17 +453,19 @@ class FollowTest(unittest.TestCase):
         first = "Show me Lisbon and Madrid on the map."
         single = "Show me that town on the map."
         why = "I can show offline maps of countries and larger towns. I need a matching name and sometimes a region."
-        for recap, reason, gap, expected in (
-            ("Lisbon and Madrid", why, -1, ["Madrid"]),
-            ("Lisbon and Porto", why, -1, []),
-            ("Lisbon and Madrid", "A different answer.", -1, []),
-            ("Lisbon and Madrid", why, 0, []),
-            ("Lisbon and Madrid", why, 2, []),
-            ("Lisbon and Madrid", why, 3, []),
+        credited = self.atlas.find(first).answer
+        for answer, recap, reason, gap, expected in (
+            (credited, "Lisbon and Madrid", why, -1, ["Madrid"]),
+            ("Located.", "Lisbon and Madrid", why, -1, []),
+            (credited, "Lisbon and Porto", why, -1, []),
+            (credited, "Lisbon and Madrid", "A different answer.", -1, []),
+            (credited, "Lisbon and Madrid", why, 0, []),
+            (credited, "Lisbon and Madrid", why, 2, []),
+            (credited, "Lisbon and Madrid", why, 3, []),
         ):
-            with self.subTest(recap=recap, reason=reason, gap=gap):
+            with self.subTest(answer=answer, recap=recap, reason=reason, gap=gap):
                 turns = [
-                    Turn(first, "Hermes", answer="Located.", found="map (test)"),
+                    Turn(first, "Hermes", answer=answer, found="map (test)"),
                     Turn("Which city did you just show me?", "Hermes", answer=f"The last map showed {recap}."),
                     Turn(single, "Hermes", answer=follow.CLARIFY),
                     Turn("Why not?", "Hermes", answer=reason),

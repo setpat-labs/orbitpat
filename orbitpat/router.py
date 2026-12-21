@@ -26,7 +26,7 @@ RECALL = (
 # Bare instructions can also arrive while a map is waiting for a town.
 CONTINUATION = r"again|continue|expand|elaborate|shorter|longer|simpler|more detail"
 INSTRUCTION = r"explain|summari[sz]e|describe|outline|plan|brainstorm|recommend|suggest|help|rewrite|draft"
-COMMAND = re.compile(rf"(?:{CONTINUATION}|{INSTRUCTION}|repeat|resume|next|stop|cancel|please)", re.I)
+COMMAND = re.compile(rf"(?:{CONTINUATION}|{INSTRUCTION}|go on|repeat|resume|next|stop|cancel|please)", re.I)
 DEPENDENT = (
     r"it|its|that|those|them|these|they|there|this|the other|the first|the second|same|"
     rf"the above|what about|how about|why so|{CONTINUATION}"

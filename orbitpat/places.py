@@ -580,6 +580,18 @@ class Atlas:
             return Found(shown, facts, self._spoken(facts, shown), kind=kind)
         return Found(shown, facts, kind=kind)
 
+    def location_answer(self, found, saved):
+        """Recover the one-town fallback from look_up without treating model prose as a map answer."""
+        if found.kind != "where" or len(found.places) != 1:
+            return ""
+        place = found.places[0]
+        # A namesake may have disappeared since the original lookup, so
+        # today's qualifiers cannot tell us whether code answered then.
+        statement = re.fullmatch(rf"{re.escape(place.name)} is in (.+?)(?:, in [^.]+)?[.]", saved)
+        if statement and statement[1] in self.codes.values():
+            return self.describe(found.places).answer
+        return ""
+
     @staticmethod
     def _missing(name, places):
         """Says why there is no map, when somebody asks for one."""
@@ -635,16 +647,10 @@ class Atlas:
                 result = found
         return result
 
-    def nearby_city(self, name, side):
-        """One example from the gazetteer. Skip nearby districts and places mostly east or west."""
-        towns, doubt = self.named(name, countries=False)
-        if not towns or towns[0].kind != "town":
-            return None
-        if doubt or len(towns) != 1:
-            return Found((), answer=CLARIFY)
-        if not towns[0].country:
+    def nearby_city(self, origin, side):
+        """Search from a resolved town. Skip nearby districts and places mostly east or west."""
+        if not origin.country:
             return Found((), answer="I need a town with a known country to search for nearby cities.")
-        origin = towns[0]
         nearest, limit = None, 200
         for rows in self.towns.values():
             for row in rows:
