@@ -151,6 +151,7 @@ class Talk:
         self.turns.append(turn)
         if self.mode == "hermes":
             turn.mapped_places = self.mapped_places
+            turn.last_map = self.last_map
             if self.got_reply and self.transcript.turns:
                 turn.map_depth = self.transcript.turns[-1].map_depth + 1
             if fixed:
@@ -218,13 +219,14 @@ class Talk:
     def look_up(self, sources, words, ask, history=()):
         """Asks with whatever the sources found. The chat history keeps only the words themselves."""
         turn = self.turn
-        shown = self.mapped_places
+        topic = map_topic(words)
+        shown = self.last_map if topic == "last" else self.mapped_places
 
         def answer():
             # A request to show the map again may resolve to an actual lookup.
             # Other map metadata needs neither notes nor a Wikipedia search.
             about = ""
-            if "map" in words.lower() and not self.hermes.known(words, history):
+            if topic and not self.hermes.known(words, history):
                 about = self.atlas.about(words, shown)
                 if about and not (history and follow.retry_request(words)):
                     return about

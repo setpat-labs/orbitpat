@@ -166,6 +166,11 @@ class WorldMap:
         return turns[-1].mapped_places if self.mode == "hermes" and turns else ()
 
     @property
+    def last_map(self):
+        turns = self.transcript.turns
+        return turns[-1].last_map if self.mode == "hermes" and turns else ()
+
+    @property
     def mapped_names(self):
         return tuple(place.name for place in self.mapped_places)
 
@@ -200,6 +205,7 @@ class WorldMap:
             try:
                 self.picture = Picture(self.cv, chart)
                 if self.mode == "hermes":
+                    self.chart_of.last_map = chart.places
                     places = (*chart.places, *self.chart_of.mapped_places)
                     recent = {}
                     for place in places:

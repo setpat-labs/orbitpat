@@ -44,6 +44,7 @@ class Turn:
     # Each turn carries the last displays up to that point and how far a follow-up
     # may look back, including this turn. Taking a turn back restores both.
     mapped_places = ()
+    last_map = ()  # All markers from one successful display, even if they appeared on earlier maps too.
     lookup = None  # The resolved question, even when the picture failed.
     map_depth = 1
 
