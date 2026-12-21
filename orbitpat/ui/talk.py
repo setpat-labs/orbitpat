@@ -9,7 +9,7 @@ import threading
 import time
 
 from .. import audio, context, follow, processes
-from ..places import OnTheMap, map_topic, question
+from ..places import OnTheMap, map_topic
 from ..router import TIERS, device_question, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
 from ..transcript import Turn
@@ -213,13 +213,10 @@ class Talk:
 
     def by_code(self, words, recent, depth):
         """Whether code most likely answers this. If not after all, the model loads when the question gets there."""
-        kind, parts = question(words)
-        a_map = kind in ("far", "show") and (self.config.map_file.is_file() or follow.named_distance(kind, parts))
         return bool(
-            a_map
-            or map_topic(words)
+            map_topic(words)
             or device_question(words)
-            or follow.local(words, follow.recent(self.history, depth))
+            or follow.local(words, follow.recent(self.history, depth), installed=self.config.map_file.is_file())
             or self.hermes.known(words, recent)
         )
 

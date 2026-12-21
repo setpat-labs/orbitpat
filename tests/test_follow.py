@@ -215,6 +215,44 @@ class FollowTest(unittest.TestCase):
             history += tuple(pair(words, answer))
         return history
 
+    def test_repeated_map_prompts_keep_the_first_lookup(self):
+        original = "Show me Paris, France and Madrid on the map."
+        single = "Show me that town on the map."
+        for middle in ([], ["Which model is loaded?"], ["Vigo.", single], ["Show me that city on the map."]):
+            with self.subTest(middle=middle):
+                turns = []
+                for words in (original, single, *middle, single):
+                    history = tuple(m for t in turns for m in pair(t.words, t.answer))
+                    found = self.look_up(words, history)
+                    answer = found.answer if found else follow.CLARIFY if follow.map_reference(words) else "Status."
+                    turns.append(Turn(words, "Hermes", answer=answer, found="map (test)" if found else ""))
+                follow.restore_depths(turns)
+                history = tuple(m for t in turns for m in pair(t.words, t.answer))
+                for words, names in (
+                    ("Great, Paris.", ["Paris"]),
+                    ("Nice, Madrid.", ["Madrid"]),
+                    ("Paris, Texas.", []),
+                    ("Vigo.", []),
+                    ("Map of Porto.", ["Porto"]),
+                    ("Show me the map again.", ["Paris", "Madrid"]),
+                ):
+                    with self.subTest(words=words):
+                        snippets = follow.look_up(
+                            words,
+                            history,
+                            True,
+                            self.atlas,
+                            notes,
+                            lambda *_: [],
+                            depth=turns[-1].map_depth,
+                            turns=turns,
+                        )
+                        self.assertTrue(snippets)
+                        self.assertEqual([p.name for p in snippets[0].found.places], names)
+
+        expired = tuple(pair(single, follow.CLARIFY))
+        self.assertEqual(self.look_up("Porto.", expired).answer, follow.COMPLETE)
+
     def test_clues_resolve_the_same_pair_in_either_order(self):
         for question, a, b, expected in (
             ("North of Paris?", "Lisbon", "France", ("Lisbon", "Paris")),

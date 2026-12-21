@@ -139,7 +139,7 @@ class HandsFree:
         for process in (self.mic, self.detector):
             if process and process.poll() is None:
                 process.kill()
-        self.cut_off()
+        self.cut_off(failed=state == "error")
         self.show(state, reason, detail or (PAUSED if self.turns else "The microphone is off."))
 
     def stop_answer(self):
@@ -159,12 +159,14 @@ class HandsFree:
             self.cut_off()
         self.clear()
 
-    def cut_off(self):
+    def cut_off(self, *, failed=False):
         """Ends whatever is going on, and forgets an answer that is not complete."""
         writing = self.writing
         # Only an explicit stop restores the displaced question. Failure or
         # closing during a correction leaves a gap in the saved conversation.
-        restore = bool(self.taken and self.turns and self.turns[-1] is self.fixed and not self.answering_note)
+        restore = bool(
+            not failed and self.taken and self.turns and self.turns[-1] is self.fixed and not self.answering_note
+        )
         self.hush(restoring=restore)
         # A cut-off answer is not remembered, so its turn does not stay on screen. A note request does: the
         # note may be saved by now.

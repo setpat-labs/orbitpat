@@ -4228,6 +4228,177 @@ nice|Nice|FR|Provence|43.70|7.26|342000|
         self.asked.clear()
         return app
 
+    def test_repeated_marker_choices_remain_bounded_until_a_new_map(self):
+        self.conversation_map()
+        single = "Show me that town on the map."
+        pair = "Show me Paris, France and Madrid on the map."
+        for auto in (False, True):
+            for retry, wrong, valid, region in (
+                (single, "Paris, Texas.", "Great, Paris.", "Île-de-France"),
+                ("Show me that city on the map.", "Vigo.", "Nice, Madrid.", "Madrid"),
+                (single, "Nice, France.", "Madrid.", "Madrid"),
+            ):
+                with self.subTest(auto=auto, retry=retry, wrong=wrong):
+                    self.voice_chat(auto)
+                    self.spoken_turn(pair)
+                    for words in (single, wrong, retry):
+                        self.assertIn("Which town", self.spoken_turn(words))
+                        self.spoken_turn("Which model is loaded?")
+                        self.assertFalse(self.asked)
+                        app = self.voice_chat(auto, reopen=True)
+                    self.assertIn("For a different place", self.spoken_turn(wrong))
+                    self.assertFalse(app.last_map or app.picture)
+                    self.assertIn("Which town", self.spoken_turn(single))
+                    answer = self.spoken_turn(valid)
+                    self.assertEqual([p.region for p in app.last_map], [region])
+                    self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+                    self.voice_chat(auto, reopen=True)
+                    self.assertEqual(self.spoken_turn("Show me the map again."), answer)
+
+    def test_a_fresh_map_wins_over_pending_names_and_restrictions(self):
+        self.conversation_map()
+        start = "How far is it from Hamburg to"
+        one = "Show me that town on the map."
+        for auto in (False, True):
+            for prefix, request, town in (
+                (("Show me Lisbon and Madrid on the map.", one, "Vigo."), "Map of Vigo.", "Vigo"),
+                ((start, "Paris?"), "Map of Madrid.", "Madrid"),
+                ((start, "Stockholm by train?"), "Map of Lisbon, please.", "Lisbon"),
+                (("Is Paris north of London?", "France."), "Great, map of Nice, France.", "Nice"),
+                (("Show me Paris on the map.", one, "Paris.", one), "Texas.", "Paris"),
+            ):
+                with self.subTest(auto=auto, prefix=prefix, request=request):
+                    self.voice_chat(auto)
+                    for words in prefix:
+                        self.spoken_turn(words)
+                    self.spoken_turn("Which model is loaded?")
+                    app = self.voice_chat(auto, reopen=True)
+                    answer = self.spoken_turn(request)
+                    self.assertEqual([p.name for p in app.last_map], [town])
+                    if request == "Texas.":
+                        self.assertIn("Texas", answer)
+                    self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+                    self.voice_chat(auto, reopen=True)
+                    self.assertEqual(self.spoken_turn("Show me the map again."), answer)
+
+    def test_polite_clues_and_two_unknown_towns_reopen(self):
+        self.conversation_map()
+        start = "How far is it from Hamburg to"
+        changed = "Or is it from London, Kentucky to Paris, Texas?"
+        for auto in (False, True):
+            for prefix, last, expected in (
+                (("Is Paris north of London?", "Great, France."), "England.", "Paris in France is south"),
+                ((start, "Paris in miles?"), "Cool, France.", "460 miles"),
+                (("Which cities are north of London?",), "Great, England.", "Cambridge"),
+                (("How far is it from Lisbn to", "Stokholm in miles?", "Lisbon."), "Stockholm.", "1,900 miles"),
+                ((start, changed), "Great, London to Paris.", "1,100 kilometres"),
+                ((start, changed), "From London to Paris.", "1,100 kilometres"),
+                (
+                    ("Show me Great Yarmouth and Nice on the map.", "Show me that city on the map."),
+                    "Nice, France.",
+                    "Nice is in France",
+                ),
+            ):
+                with self.subTest(auto=auto, prefix=prefix, last=last):
+                    self.voice_chat(auto)
+                    for words in prefix:
+                        self.spoken_turn(words)
+                    self.spoken_turn("What model are you using?")
+                    app = self.voice_chat(auto, reopen=True)
+                    answer = self.spoken_turn(last)
+                    self.assertIn(expected, answer)
+                    self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+                    app = self.voice_chat(auto, reopen=True)
+                    self.assertFalse(app.last_map or app.mapped_places)
+                    self.assertEqual(self.spoken_turn("Show me the map again."), answer)
+
+    def test_clocks_and_unrelated_continuations_never_take_a_pending_slot(self):
+        clocks = ("9am", "9 AM", "9:30am", "09:30")
+        for installed in (False, True):
+            if installed:
+                self.conversation_map()
+            for auto in (False, True):
+                app = self.voice_chat(auto, reopen=True)
+                for clock in clocks:
+                    for end in ("", " 5pm?"):
+                        with self.subTest(auto=auto, installed=installed, clock=clock, end=end):
+                            words = f"How far is it from {clock} to{end}"
+                            app.get_ready.reset_mock()
+                            self.assertIn("Synthetic", self.spoken_turn(words))
+                            self.assertTrue([c for c in app.get_ready.call_args_list if c.args])
+                            if not end:
+                                self.assertIn("Synthetic", self.spoken_turn("5pm?"))
+                for continuation in (
+                    "Monday to Friday",
+                    "1990 to 2020",
+                    "Earth to the Moon",
+                    "9am to 5pm",
+                    "a book or a movie to a play",
+                    "Hamburg to Stockholm, or should I fly",
+                ):
+                    with self.subTest(auto=auto, installed=installed, continuation=continuation):
+                        self.voice_chat(auto)
+                        self.spoken_turn("How far is it from Hamburg to")
+                        self.spoken_turn("What model are you using?")
+                        app = self.voice_chat(auto, reopen=True)
+                        words = f"Or is it from {continuation}?"
+                        self.assertIn("Synthetic", self.spoken_turn(words))
+                        self.assertEqual(self.asked[-1][0], words)
+                        self.assertTrue([c for c in app.get_ready.call_args_list if c.args])
+                        self.assertIn("Synthetic", self.spoken_turn("Stockholm?"))
+                        self.assertFalse(app.picture)
+                app.auto = False
+            app.notes.find = app.sources[0] = mock.Mock(side_effect=AssertionError("private notes"))
+            for tier in ("quick", "everyday", "deep"):
+                app.set_mode(tier)
+                for words in ("How far is it from 9am to 5pm?", "How far is it from 9am to"):
+                    with self.subTest(tier=tier, installed=installed, words=words):
+                        app.ask_question = ""
+                        self.spoken_turn(words)
+                        self.assertIn(words, app.ask_question)
+                        self.assertFalse(app.history or app.picture)
+                        app.notes.find.assert_not_called()
+            app.set_mode("hermes")
+
+    def test_failure_shutdown_does_not_restore_a_correction(self):
+        self.conversation_map()
+        for first, correction, last, result in (
+            ("How far is it from Hamburg to", "No, I said Homburg.", "Stockholm?", "810 kilometres"),
+            ("Show me Vigo on the map.", "No, I said Vico.", "Show me the map again.", "Vigo is in Spain"),
+        ):
+            for failures in (0, 1, 3):
+                for reopen in (False, True):
+                    with self.subTest(first=first, failures=failures, reopen=reopen):
+                        app = self.voice_chat(True)
+                        app.failures = 0
+                        app.listen_next = mock.Mock()
+                        self.spoken_turn("Show me a map of Lisbon.")
+                        self.spoken_turn(first)
+                        for _ in range(failures - 1):
+                            app.auto_event("fail", "heard")
+                        with mock.patch.object(app, "work"):
+                            app.next_request()
+                            app.source = "auto"
+                            app.auto_event("heard", correction)
+                            self.assertTrue(app.writing and app.taken)
+                            if failures:
+                                app.auto_event("fail", "answer")
+                            else:
+                                app.stop_auto()
+                        self.assertEqual(app.auto, failures == 1)
+                        self.assertEqual(app.got_reply, not failures)
+                        data = json.loads(app.transcript.path.read_text())
+                        self.assertEqual(data.get("interruptions", []), [0] if failures else [])
+                        self.assertNotIn(correction, str(data))
+                        app.auto = True
+                        self.spoken_turn("Which model is loaded?")
+                        if reopen:
+                            app = self.voice_chat(True, reopen=True)
+                        answer = self.spoken_turn(last)
+                        self.assertEqual(result in answer, not failures)
+                        self.assertNotIn("Lisbon is in Portugal", answer)
+                        self.assertEqual(bool(app.picture), not failures)
+
     def test_confirmations_and_clues_survive_status_and_reopen(self):
         self.conversation_map()
         start = "How far is it from Hamburg to"
