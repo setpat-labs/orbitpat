@@ -215,6 +215,67 @@ class FollowTest(unittest.TestCase):
             history += tuple(pair(words, answer))
         return history
 
+    def test_correcting_a_town_keeps_its_stem_and_the_other_endpoint(self):
+        row = "porto portugal|Porto Portugal|US|Example|38|-80|20000|".replace("|", "\t")
+        self.atlas.file.write_text(FILE.replace("\nend\n", f"\n{row}\nend\n"))
+        start = "How far is it from Lisbon to"
+        for prefix, clue, expected in (
+            ([start], "Porto Portugal.", ["Lisbon", "Example"]),
+            ([start, "Porto Portugal, Spain."], "United States.", ["Lisbon", "Example"]),
+            ([start, "Paris?", "Florida."], "France.", ["Lisbon", "Île-de-France"]),
+            ([start, "Pariss?", "Paris, Germany."], "France.", ["Lisbon", "Île-de-France"]),
+            ([start, "Paris?", "Cambridge, Germany."], "United States.", ["Lisbon", "Massachusetts"]),
+            ([start, "Paris?", "Cambridge, Germany."], "France.", []),
+            ([start, "Madrid Portugal?"], "Spain.", ["Lisbon", "Madrid"]),
+            ([start, "Madrid, Portugal?"], "Spain.", ["Lisbon", "Madrid"]),
+            ([start, "Madrid in Portugal?"], "Spain.", ["Lisbon", "Madrid"]),
+            (["Is Paris north of Lisbon?", "Cambridge, Germany."], "England.", ["England", "Lisbon"]),
+            (["Is Paris north of Lisbon?", "Lisbon, Germany."], "France.", ["Île-de-France", "Lisbon"]),
+        ):
+            with self.subTest(prefix=prefix, clue=clue):
+                found = self.look_up(clue, self.chat(prefix))
+                self.assertEqual([p.region for p in found.places], expected)
+
+    def test_a_reinterpreted_clue_must_agree_with_the_saved_answer(self):
+        for saved, regions in (
+            ("Cambridge in England is north of Lisbon.", ["England", "Lisbon"]),
+            ("Paris in France is north of Lisbon.", []),
+        ):
+            with self.subTest(saved=saved):
+                turns = [
+                    Turn("Is Paris north of Lisbon?", "Hermes", answer=follow.CLARIFY, found="map (test)"),
+                    Turn("Cambridge, Germany.", "Hermes", answer=follow.CLARIFY, found="map (test)"),
+                    Turn("England.", "Hermes", answer=saved, found="map (test)"),
+                ]
+                follow.restore_depths(turns)
+                history = tuple(m for t in turns for m in pair(t.words, t.answer))
+                snippets = follow.look_up(
+                    "Show me the map again.", history, True, self.atlas, notes, lambda *_: [], turns=turns
+                )
+                self.assertEqual([p.region for s in snippets for p in s.found.places], regions)
+
+    def test_short_names_only_choose_among_the_offered_towns(self):
+        start = "How far is it from Lisbon to"
+        for proposed, reply, expected in (
+            ("Singapore, United States", "Singapore", "Elsewhere"),
+            ("Kansas City, Kansas", "Kansas City", "Kansas"),
+            ("Kansas City, Kansas", "Kansas City, Missouri", "Missouri"),
+        ):
+            with self.subTest(proposed=proposed, reply=reply):
+                history = self.chat([start, f"Or is it from Madrid to {proposed} in miles?"])
+                found = self.look_up(f"Madrid to {reply}.", history)
+                self.assertEqual(found.places[-1].region, expected)
+                self.assertTrue(found.miles)
+        history = self.chat(["Show me Kansas City, Kansas and Kansas City, Missouri on the map."])
+        history += tuple(pair("Show me that town on the map.", follow.CLARIFY))
+        for clue in ("Kansas City.", "United States.", "Kansas City, United States.", "Kansas City United States."):
+            found = self.look_up(clue, history)
+            self.assertFalse(found.places)
+            self.assertEqual(found.answer, follow.CLARIFY)
+            history += tuple(pair(clue, found.answer))
+        found = self.look_up("Kansas.", history)
+        self.assertEqual([p.region for p in found.places], ["Kansas"])
+
     def test_spoken_clues_keep_real_names_and_ordinary_commands_release_the_slot(self):
         rows = "in salah|In Salah|ES|Example|32|3|32000|\nplan|Plan|ES|Example|42|0|21000|\n"
         self.atlas.file.write_text(FILE.replace("\nend\n", "\n" + rows.replace("|", "\t") + "end\n"))

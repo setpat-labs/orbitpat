@@ -4228,6 +4228,108 @@ nice|Nice|FR|Provence|43.70|7.26|342000|
         self.asked.clear()
         return app
 
+    def test_replacements_survive_rejected_regions_and_repeated_map_prompts(self):
+        self.conversation_map()
+        split = ("How far is it from Hamburg to", "Paris in miles?")
+        topic = ("Tell me about Paris.", "Can you show me on the map?")
+        again = "Show me that town on the map."
+        for auto in (False, True):
+            for prefix, replacement, repeat, final, regions in (
+                (split, "London, Germany.", "", "United States.", ("Hamburg", "Kentucky")),
+                (split, "London Germany.", "", "England.", ("Hamburg", "England")),
+                ((split[0], "London in miles?"), "Paris, Germany.", "", "France.", ("Hamburg", "Île-de-France")),
+                (("Is Paris north of Hamburg?",), "London in Germany.", "", "United States.", ("Kentucky", "Hamburg")),
+                (("Which cities are north of Paris?",), "London, Germany.", "", "England.", ("England", "England")),
+                (topic, "London.", again, "United States.", ("Kentucky",)),
+                (topic, "London, Germany.", "Show me the map again.", "England.", ("England",)),
+                (topic, "Cambridge.", "Show me a map.", "England.", ("England",)),
+            ):
+                with self.subTest(auto=auto, prefix=prefix, replacement=replacement, final=final):
+                    app = self.voice_chat(auto)
+                    for words in prefix:
+                        self.spoken_turn(words)
+                    self.assertIn("Which town", self.spoken_turn(replacement))
+                    if repeat:
+                        self.assertIn("Which town", self.spoken_turn(repeat))
+                        self.assertIn("Which town", self.spoken_turn("France."))
+                    self.assertFalse(app.last_map or app.picture)
+                    self.spoken_turn("Why not?")
+                    self.spoken_turn("Which model is loaded?")
+                    app = self.voice_chat(auto, reopen=True)
+                    answer = self.spoken_turn(final)
+                    self.assertEqual(tuple(p.region for p in app.last_map), regions)
+                    if prefix[0] == split[0]:
+                        self.assertIn("miles", answer)
+                    self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+                    markers = app.last_map
+                    app = self.voice_chat(auto, reopen=True)
+                    self.assertFalse(app.last_map or app.mapped_places)
+                    self.assertEqual(self.spoken_turn("Show me the map again."), answer)
+                    self.assertEqual(app.last_map, markers)
+
+    def test_rejected_region_is_not_permission_to_map_a_person(self):
+        from .test_follow import FILE
+
+        map_file(self.data, FILE)
+        note = context.Snippet("Note", "Family", "My daughter Florence likes to sing.")
+        for auto in (False, True):
+            for reopen in (False, True):
+                with self.subTest(auto=auto, reopen=reopen):
+                    app = self.voice_chat(auto)
+                    notes = mock.Mock(side_effect=lambda words: [note] if "Florence" in words else [])
+                    app.notes.find = app.sources[0] = notes
+                    self.spoken_turn("Tell me about Florence.")
+                    self.assertIn("Which town", self.spoken_turn("Show me that on the map."))
+                    if reopen:
+                        self.spoken_turn("Which model is loaded?")
+                        app = self.voice_chat(auto, reopen=True)
+                        app.notes.find = app.sources[0] = notes
+                    notes.reset_mock()
+                    self.assertIn("Which town", self.spoken_turn("Germany."))
+                    self.assertFalse(app.last_map or app.picture)
+                    self.assertNotIn(mock.call("Tell me about Florence."), notes.call_args_list)
+                    self.assertIn("Florence is in Italy", self.spoken_turn("Show me a map of Florence, Italy."))
+
+    def test_short_replies_use_the_proposed_or_mapped_identity(self):
+        from .test_follow import FILE
+
+        map_file(self.data, FILE)
+        start = "How far is it from Lisbon to"
+        change = "Or is it from Madrid to Kansas City, Kansas in miles?"
+        single = "Show me that town on the map."
+        for auto in (False, True):
+            for prefix, prompt, final, regions in (
+                (start, change, "Madrid to Kansas City.", ("Madrid", "Kansas")),
+                (start, change, "Madrid to Kansas City, Missouri.", ("Madrid", "Missouri")),
+                (start, "Madrid Portugal?", "Spain.", ("Lisbon", "Madrid")),
+                ("Show me Reading, England and Madrid on the map.", single, "Reading.", ("England",)),
+                ("Show me Kansas City, Kansas and Madrid on the map.", single, "Kansas City.", ("Kansas",)),
+                (
+                    "Show me Kansas City, Kansas and Madrid on the map.",
+                    single,
+                    "Kansas City, United States.",
+                    ("Kansas",),
+                ),
+            ):
+                with self.subTest(auto=auto, prefix=prefix, final=final):
+                    app = self.voice_chat(auto)
+                    self.spoken_turn(prefix)
+                    self.spoken_turn(prompt)
+                    if prompt == single:
+                        self.assertIn("Which town", self.spoken_turn("Kansas City, Missouri."))
+                        self.assertFalse(app.turns[-1].lookup)
+                    self.spoken_turn("What model are you using?")
+                    app = self.voice_chat(auto, reopen=True)
+                    answer = self.spoken_turn(final)
+                    self.assertEqual(tuple(p.region for p in app.last_map), regions)
+                    if prompt == change:
+                        self.assertIn("miles", answer)
+                    self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+                    markers = app.last_map
+                    app = self.voice_chat(auto, reopen=True)
+                    self.assertEqual(self.spoken_turn("Show me the map again."), answer)
+                    self.assertEqual(app.last_map, markers)
+
     def test_rejected_region_keeps_the_last_viable_town(self):
         self.conversation_map()
         paris = ("Tell me about Paris.", "Can you show me on the map?")
