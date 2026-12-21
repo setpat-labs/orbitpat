@@ -12,7 +12,7 @@ from unittest import mock
 from orbitpat import context, follow, safety
 from orbitpat.config import Config
 from orbitpat.places import Atlas
-from orbitpat.transcript import pair
+from orbitpat.transcript import Turn, pair
 
 from .test_places import SHAPES, map_file
 
@@ -274,6 +274,25 @@ class FollowTest(unittest.TestCase):
         history = pair("Show me Oslo on the map.", "Oslo is in Norway.")
         self.assertFalse(self.atlas.loaded)
         self.assertEqual(self.look_up("And Bergen?", history).places[0].name, "Bergen")
+
+    def test_reconstruct_geography_only_with_a_credit_and_enough_history(self):
+        def replay(turns, depth):
+            history = tuple(message for turn in turns for message in pair(turn.words, turn.answer))
+            return follow.look_up(
+                "Show me the map again.", history, True, self.atlas, notes, lambda *_: [], depth=depth, turns=turns
+            )
+
+        comparison = Turn("Is Lisbon south of Porto?", "Hermes")
+        self.assertFalse(replay((comparison,), 1))
+        comparison.found = "map (GeoNames CC BY 4.0, Natural Earth)"
+        self.assertTrue(replay((comparison,), 1))
+        start = Turn("How far is it from Lisbon to", "Hermes")
+        end = Turn("Porto?", "Hermes", found=comparison.found)
+        self.assertFalse(replay((start, end), 1))
+        self.assertTrue(replay((start, end), 2))
+        status = Turn("Which model is loaded?", "Hermes")
+        self.assertFalse(replay((start, status, end), 2))
+        self.assertTrue(replay((start, status, end), 3))
 
     def test_somebody_in_a_note_is_not_the_place_before(self):
         def own(words):

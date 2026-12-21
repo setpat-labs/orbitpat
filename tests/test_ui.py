@@ -4235,6 +4235,161 @@ stockholm|Stockholm|SE|Stockholm|59.3294|18.0687|975000|c
                 app.auto = False
         self.assertFalse([c for c in app.get_ready.call_args_list if c.args])
 
+    def test_map_of_a_person_needs_a_location_verified_by_notes(self):
+        self.conversation_map()
+        app = self.app
+        app.get_ready = mock.Mock()
+        app.hermes_reply = lambda *_: "Your brother lives in Lisbon."
+        for auto in (False, True):
+            app.auto, app.push_to_talk = auto, not auto
+            for note, expected in (
+                ("My brother lives in Lisbon.", "Lisbon is in Portugal"),
+                ("My brother likes sailing.", "Which town"),
+                ("My brother Lisbon likes sailing.", "Which town"),
+            ):
+                with self.subTest(auto=auto, note=note):
+                    app.sources[0] = app.notes.find = mock.Mock(return_value=[context.Snippet("Note", "Family", note)])
+                    self.spoken_turn("Tell me about my brother.")
+                    app.get_ready.reset_mock()
+                    self.assertIn(expected, self.spoken_turn("Show me that on the map."))
+                    self.assertEqual(bool(app.picture), expected.startswith("Lisbon"))
+                    app.get_ready.assert_not_called()
+            app.auto = False
+
+    def test_unrelated_direction_questions_still_go_to_the_usual_sources(self):
+        app = self.app
+        app.get_ready = mock.Mock()
+        for installed in (False, True):
+            if installed:
+                self.conversation_map()
+                self.reopen()
+                app = self.app
+                app.get_ready = mock.Mock()
+            app.listen_soon = lambda: None
+            for auto in (False, True):
+                app.auto, app.push_to_talk = auto, not auto
+                for words in (
+                    "What’s south of Hamburg?",
+                    "Who's north of Hamburg?",
+                    "Is Lisbon in the south of Portugal?",
+                    "Is France north of Portugal?",
+                    "Which cities are in the south of Portugal?",
+                    "Is Game of Thrones north of the Wall?",
+                ):
+                    with self.subTest(auto=auto, installed=installed, words=words):
+                        self.assertIn("Synthetic", self.spoken_turn(words))
+                        self.assertIsNone(app.picture)
+                app.auto = False
+
+    def test_distance_between_the_two_direction_markers(self):
+        self.conversation_map()
+        app = self.app
+        app.get_ready = mock.Mock()
+        for auto in (False, True):
+            app.auto, app.push_to_talk = auto, not auto
+            for words in ("Is Lüneburg south of Hamburg?", "Which cities are south of Hamburg?"):
+                with self.subTest(auto=auto, words=words):
+                    self.spoken_turn(words)
+                    pair = app.last_map
+                    self.assertEqual(len(pair), 2)
+                    self.assertIn("straight line", self.spoken_turn("How far apart are they?"))
+                    self.assertEqual(app.last_map, pair)
+                    self.assertTrue(app.picture.chart.way)
+            app.auto = False
+        self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+
+    def test_reopen_geographic_lookup_without_restoring_displays(self):
+        self.conversation_map()
+        start = "How far is it from Hamburg to"
+        for auto in (False, True):
+            for questions in (
+                (start, "Or is it from Hamburg to Stockholm?"),
+                (start, "Stockholm?"),
+                ("Is Lüneburg south of Hamburg?",),
+                ("Which cities are south of Hamburg?",),
+            ):
+                with self.subTest(auto=auto, questions=questions):
+                    app = self.app
+                    app.get_ready = mock.Mock()
+                    app.listen_soon = lambda: None
+                    app.reset_chat()
+                    app.auto, app.push_to_talk = auto, not auto
+                    for words in questions:
+                        answer = self.spoken_turn(words)
+                    self.assertTrue(app.turns[-1].found.startswith("map ("))
+                    pair = app.last_map
+                    app.auto = False
+                    self.reopen()
+                    app = self.app
+                    app.get_ready = mock.Mock()
+                    app.listen_soon = lambda: None
+                    app.auto, app.push_to_talk = auto, not auto
+                    self.assertFalse(app.last_map or app.mapped_places)
+                    self.assertEqual(self.spoken_turn("Show me the map again."), answer)
+                    self.assertEqual(app.last_map, pair)
+                    self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+                    app.auto = False
+
+    def test_split_distance_keeps_deep_loaded(self):
+        self.after_the_start()
+        self.real_hermes(0)
+        self.conversation_map()
+        app = self.app
+        app.get_ready("deep")
+        self.wait_for(lambda: app.hermes.model == "deep" and not app.hermes.loading, "Deep")
+        for auto in (False, True):
+            app.auto, app.push_to_talk = auto, not auto
+            with self.subTest(auto=auto), mock.patch.object(app, "get_ready", wraps=app.get_ready) as load:
+                self.spoken_turn("How far is it from Hamburg to")
+                self.assertIn("810 kilometres", self.spoken_turn("Stockholm?"))
+                self.assertIn("Deep (", self.spoken_turn("What model are you using?"))
+                self.assertEqual(app.hermes.model, "deep")
+                self.assertFalse(self.asked)
+                load.assert_not_called()
+            app.auto = False
+
+    def test_ambiguous_map_after_checking_the_model(self):
+        self.conversation_map()
+        app = self.app
+        app.get_ready = mock.Mock()
+        for auto in (False, True):
+            app.auto, app.push_to_talk = auto, not auto
+            with self.subTest(auto=auto):
+                self.spoken_turn("Tell me about Paris.")
+                app.get_ready.reset_mock()
+                self.spoken_turn("What model are you using?")
+                self.assertIn("country or region", self.spoken_turn("Show me a map."))
+                self.assertIsNone(app.picture)
+                app.get_ready.assert_not_called()
+            app.auto = False
+
+    def test_plural_map_replay_and_negative_capability_question(self):
+        self.conversation_map()
+        app = self.app
+        app.get_ready = mock.Mock()
+        for auto in (False, True):
+            app.auto, app.push_to_talk = auto, not auto
+            distance = self.spoken_turn("How far is it from Hamburg to Stockholm?")
+            with self.subTest(auto=auto, replay=True):
+                self.assertEqual(self.spoken_turn("Show them on the map."), distance)
+                self.assertEqual([p.name for p in app.last_map], ["Hamburg", "Stockholm"])
+            with self.subTest(auto=auto, challenge=True):
+                self.assertIn("can show offline maps", self.spoken_turn("You can’t show maps?"))
+                self.assertIn("offline", self.spoken_turn("Why not?"))
+            app.auto = False
+        self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+
+    def test_map_challenge_without_an_installed_map(self):
+        app = self.app
+        app.listen_soon = lambda: None
+        app.get_ready = mock.Mock()
+        for auto in (False, True):
+            app.auto, app.push_to_talk = auto, not auto
+            for words in ("You can't show maps?", "Why not?"):
+                self.assertIn("unavailable", self.spoken_turn(words))
+            app.auto = False
+        self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+
     def test_asking_about_the_model_does_not_change_it(self):
         self.after_the_start()
         self.real_hermes(0)

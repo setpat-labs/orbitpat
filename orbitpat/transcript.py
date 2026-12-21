@@ -48,6 +48,10 @@ class Turn:
     lookup = None  # The resolved question, even when the picture failed.
     map_depth = 1
 
+    @property
+    def map_credit(self):
+        return self.found.startswith("map (")
+
 
 def pair(question, answer):
     return [{"role": "user", "content": question}, {"role": "assistant", "content": answer}]
@@ -76,7 +80,7 @@ class Transcript:
         # Only a successful retry may reach back over its clipped start.
         for i, turn in enumerate(turns[1:], 1):
             previous = turns[i - 1]
-            if turn.found.startswith("map ("):
+            if turn.map_credit:
                 turn.map_depth = previous.map_depth + 1
                 if i >= 2 and follow.clipped(previous.words) and follow.retry_request(turn.words):
                     turn.map_depth = turns[i - 2].map_depth + 2

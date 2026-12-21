@@ -18,11 +18,14 @@ REFERENCE = r"(?:the|that|this) (?:town|city|place)"
 RETRY = (
     rf"(?:(?P<map>show me (?:(?:a|the) map(?: again)?|{MAP}))|find out where it is)(?:,? please)?",
     rf"(?P<map>show me (?:(?:a|the) map of (?:{REFERENCE}|them)|(?:{REFERENCE}|them) {MAP}))(?:,? please)?",
+    rf"(?P<map>show them {MAP})(?:,? please)?",
 )
 ABOUT = (r"(?:tell me (?:a little |more )?about|what do you know about|(?:no,? )?i (?:meant?|said)) (?P<a>.+)",)
 CLIP = (r"how far is it from (?P<a>.+?) to",)
 CONTINUE = (rf"(?:or )?is it from (?P<a>.+?) to (?P<b>.+?){LINE}",)
-DIRECTION = (r"(?:(?:is |show me a map of )?(?P<a>.+?),? )?(?:in the )?(north|south) of (?P<b>.+?)",)
+DIRECTION = (
+    r"(?:(?:is |(?P<map>show me a map of ))?(?P<a>.+?)(?P<comma>,)? )?(?:in the )?(north|south) of (?P<b>.+?)",
+)
 CITIES = (
     r"(?:(?:what|which) (?:bigger |large )?)?cities are (?:in the )?"
     r"(?P<side>north|south) of (?P<b>.+?)(?:, bigger cities)?",
@@ -57,7 +60,7 @@ class _History:
 
     messages: tuple
     depth: int
-    lookups: tuple = ()
+    turns: tuple = ()
 
     @property
     def words(self):
@@ -68,16 +71,29 @@ class _History:
         return self.messages[-1]["content"]
 
     def earlier(self):
-        return _History(self.messages[:-2], self.depth - 1, self.lookups[:-1])
+        return _History(self.messages[:-2], self.depth - 1, self.turns[:-1])
+
+    def relevant(self):
+        recent = self
+        while recent.depth and device_question(recent.words) and not safety.given(recent.answer):
+            recent = recent.earlier()
+        return recent
+
+    @property
+    def previous(self):
+        return self.words if self.depth and not safety.given(self.answer) else ""
 
 
-def look_up(words, history, right_after, atlas, notes, wiki, *, depth=None, lookups=()):
+def previous(history, depth):
+    """The same uninterrupted exchange for preloading, explanations and map references."""
+    return _History(history, min(depth, len(history) // 2)).relevant().previous
+
+
+def look_up(words, history, right_after, atlas, notes, wiki, *, depth=None, turns=()):
     """Use the resolved places for the map. Only a text source needs an expanded question."""
     count = len(history) // 2
-    recent = _History(history, count if depth is None else min(depth, count), lookups)
-    while recent.depth and device_question(recent.words) and not safety.given(recent.answer):
-        recent = recent.earlier()
-    full, found = words, _geography(words, recent.words if right_after and recent.depth else "", atlas)
+    recent = _History(history, count if depth is None else min(depth, count), turns).relevant()
+    full, found = words, _geography(words, recent.previous if right_after else "", atlas)
     if not found and right_after:
         full, found = _complete(words, recent, atlas, notes)
     return atlas.look_up(full, lambda text: wiki(text, history), found)
@@ -114,10 +130,15 @@ def _complete(words, history, atlas, notes):
 
 def _before(history, atlas, notes):
     """Actual lookup, independent of whether the window managed to draw it."""
-    if history.lookups and history.lookups[-1]:
-        return history.lookups[-1]
+    turn = history.turns[-1] if history.turns else None
+    if turn and turn.lookup:
+        return turn.lookup
     words = history.words
-    _, found = _complete(words, history.earlier(), atlas, notes)
+    earlier = history.earlier().relevant()
+    # A saved map credit can restore a geographic lookup, never evidence of a display.
+    found = _geography(words, earlier.previous, atlas) if not turn or turn.map_credit else None
+    if not found:
+        _, found = _complete(words, earlier, atlas, notes)
     found = found or atlas.find(words)
     if found and found.places and not about_a_person(words, "\n".join(snippet.text for snippet in notes(words))):
         return found
@@ -135,7 +156,9 @@ def _place(history, atlas, notes, before):
     (name,) = names
     town = f" {fold(name.partition(',')[0])} "
     places, _ = atlas.named(name)
-    if len(places) == 1 and any(town in f" {fold(snippet.text)} " for snippet in notes(asked)):
+    if len(places) == 1 and any(
+        town in f" {fold(snippet.text)} " and not about_a_person(name, snippet.text) for snippet in notes(asked)
+    ):
         return places[0]
     return None
 
@@ -157,28 +180,47 @@ def context_map(words):
     return kind == "show" and parts["a"].lower() in ("it", "there", "that", "this", "they", "them")
 
 
-def local(words):
+def local(words, previous):
     """Avoid starting a model while a possible follow-up is being resolved."""
-    return context_map(words) or match((*CLIP, *CONTINUE, *CITIES, *DIRECTION, *CHALLENGE, "why not"), words)
+    return (
+        context_map(words)
+        or match((*CLIP, *CONTINUE, *CITIES, *DIRECTION, *CHALLENGE, "why not"), words)
+        or APART.fullmatch(words.rstrip(" ?!."))
+        or match(CLIP, previous)
+        and looks_like_name(words.rstrip(" ?!."))
+    )
 
 
 def unresolved(previous, atlas, about):
     if not atlas.load():
         return "The offline map is unavailable on this device."
-    if about and not (match(ABOUT, previous) or direction(previous)):
+    if about and not (match(ABOUT, previous) or direction(previous, atlas)):
         return about
     return CLARIFY
 
 
-def direction(words):
+def direction(words, atlas):
+    """Compare towns. A comma fragment or an explicit map request may need help with a misheard name."""
     pair = match(DIRECTION, words)
-    if (
-        pair
-        and looks_like_name(pair["b"])
-        and (not pair["a"] or pair["a"].lower() == "in the" or looks_like_name(pair["a"]))
-    ):
-        return pair
-    return None
+    if not pair:
+        return None
+    anchor, unclear_anchor = atlas.named(pair["b"])
+    if not anchor or anchor[0].kind != "town":
+        return None
+    if not pair["a"] or pair["a"].lower() == "in the":
+        return Found((), answer=CLARIFY)
+    subject, unclear_subject = atlas.named(pair["a"])
+    if not subject:
+        if (pair["map"] or pair["comma"]) and looks_like_name(pair["a"]):
+            return Found((), answer=f"I can't identify {pair['a']} reliably on my offline map. {CLARIFY}")
+        return None
+    if subject[0].kind != "town":
+        return None
+    if unclear_subject or len(subject) != 1 or unclear_anchor or len(anchor) != 1:
+        return Found((), answer=CLARIFY)
+    one, two = subject[0], anchor[0]
+    side = "north of" if one.lat > two.lat else "south of" if one.lat < two.lat else "at the same latitude as"
+    return Found((one, two), answer=f"{one.name} is {side} {two.name}.", pairs=((one, two),))
 
 
 def explain(words, previous, atlas):
@@ -186,14 +228,12 @@ def explain(words, previous, atlas):
     if (start := match(CLIP, words)) and looks_like_name(start["a"]):
         return f"What is the destination from {start['a']}?"
     if match(("why not",), words) and (
-        context_map(previous) or map_topic(previous) in ("show", "capability") or direction(previous)
+        context_map(previous) or map_topic(previous) in ("show", "capability") or direction(previous, atlas)
     ):
         if not atlas.load():
             return "The offline map is unavailable on this device."
         return "I can show offline maps of countries and larger towns. I need a matching name and sometimes a region."
-    if (
-        direction(words) or match(CITIES, words) or match(CLIP, previous) and match(CONTINUE, words)
-    ) and not atlas.load():
+    if match(CLIP, previous) and match(CONTINUE, words) and not atlas.load():
         return "The offline map is unavailable on this device."
     return ""
 
@@ -213,22 +253,9 @@ def _geography(words, previous, atlas):
             return atlas.between(start["a"], places[0], ways=("from", "to")) or Found((), answer=CLARIFY)
     if match(CHALLENGE, words) and match(CITIES, previous):
         words = previous
-    if (cities := match(CITIES, words)) and looks_like_name(cities["b"]):
-        return atlas.nearby_city(cities["b"], cities["side"].lower()) or Found((), answer=CLARIFY)
-    pair = direction(words)
-    if not pair:
-        return None
-    if not pair["a"] or pair["a"].lower() == "in the":
-        return Found((), answer=CLARIFY)
-    places = []
-    for name in (pair["a"], pair["b"]):
-        towns, doubt = atlas.named(name)
-        if doubt or len(towns) != 1 or towns[0].kind != "town":
-            return Found((), answer=f"I can't identify {name} reliably on my offline map. {CLARIFY}")
-        places.append(towns[0])
-    one, two = places
-    side = "north of" if one.lat > two.lat else "south of" if one.lat < two.lat else "at the same latitude as"
-    return Found(tuple(places), answer=f"{one.name} is {side} {two.name}.")
+    if cities := match(CITIES, words):
+        return atlas.nearby_city(cities["b"], cities["side"].lower())
+    return direction(words, atlas)
 
 
 def _it(text, history, atlas, notes):
@@ -251,11 +278,10 @@ def _it(text, history, atlas, notes):
         # A discussion is not a display. Resolve only the user's name, never a guess from a model.
         places, doubt = atlas.named(topic["a"])
         personal = own_people("\n".join(turn["content"] for turn in history.messages[::2]))
-        if len(places) != 1 or doubt or personal & set(re.findall(r"\w+", topic["a"])):
-            return None
-        if about_a_person(history.words, "\n".join(s.text for s in notes(history.words))):
-            return None
-        return history.words, atlas.describe(places)
+        if len(places) == 1 and not doubt and not personal & set(re.findall(r"\w+", topic["a"])):
+            if not about_a_person(history.words, "\n".join(s.text for s in notes(history.words))):
+                return history.words, atlas.describe(places)
+        # A discussion about a person may still have a location verified by a note below.
     if retry and retry["map"] and before:
         # A whole-map replay includes all the original endpoints or namesakes.
         return history.words, atlas.describe(before.places) if before.kind == "where" else before

@@ -202,7 +202,7 @@ class Talk:
         recent = self.transcript.messages(words)
         processes.note(f"asking Hermes with {self.config.label(TIERS[tier])}")
         self.show("thinking", "", words)
-        if not self.by_code(words, recent):
+        if not self.by_code(words, recent, turn.map_depth - 1):
             self.get_ready(tier)  # It loads while the sources are searched.
         # Quick follow-ups can replace a turn before its timer fires. Keep
         # only the current one so closing the window can cancel it.
@@ -211,14 +211,14 @@ class Talk:
         self.timers["wait"] = self.root.after(EXPLAIN_MS, self.explain_wait, self.turn)
         self.look_up(self.sources, words, lambda q, part: self.hermes_reply(q, recent, tier, part, wanted), recent)
 
-    def by_code(self, words, recent):
+    def by_code(self, words, recent, depth):
         """Whether code most likely answers this. If not after all, the model loads when the question gets there."""
         a_map = question(words)[0] in ("far", "show") and self.config.map_file.is_file()
         return bool(
             a_map
             or map_topic(words)
             or device_question(words)
-            or follow.local(words)
+            or follow.local(words, follow.previous(self.history, depth))
             or self.hermes.known(words, recent)
         )
 
@@ -254,7 +254,7 @@ class Talk:
         turn = self.turn
         topic = map_topic(words)
         shown = self.last_map if topic == "last" else self.mapped_places
-        previous = history[-2]["content"] if len(history) >= 2 and self.turns[-1].map_depth > 1 else ""
+        previous = follow.previous(self.history, self.turns[-1].map_depth - 1)
 
         def answer():
             # A request to show the map again may resolve to an actual lookup.

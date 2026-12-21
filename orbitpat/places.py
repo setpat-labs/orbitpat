@@ -49,6 +49,7 @@ COUNT = (
     r"how many (?:towns|cities|places) does (?:the|your) map (?:have|cover|show)",
 )
 CAPABILITY = (
+    r"you (?:can't|cannot|can not) show (?:offline )?maps",
     r"(?:do you )?(?:show|display|draw|open|have|support)(?: me)? "
     r"(?:(?:a|an|the|your|any) )?(?:offline )?maps?(?: again)?(?:,? please)?",
     r"can i see (?:a |the |your )?map",
@@ -583,8 +584,10 @@ class Atlas:
     def nearby_city(self, name, side):
         """One example from the gazetteer. Skip nearby districts and places mostly east or west."""
         towns, doubt = self.named(name)
-        if doubt or len(towns) != 1 or towns[0].kind != "town" or not towns[0].country:
+        if not towns or towns[0].kind != "town":
             return None
+        if doubt or len(towns) != 1 or not towns[0].country:
+            return self._missing(name, towns)
         origin = towns[0]
         nearest, limit = None, 200
         for rows in self.towns.values():
@@ -604,7 +607,8 @@ class Atlas:
             area = f"25 to 200 km mainly {side} of {origin.name} in the same country"
             return Found((), answer=f"I found no city of 100,000 or more {area} on my offline map.")
         where = f"{nearest.name} is about {rounded(limit)} km {side} of {origin.name} in a straight line."
-        return Found((origin, nearest), answer=f"{where} My offline map lists at least 100,000 people there.")
+        pair = (origin, nearest)
+        return Found(pair, answer=f"{where} My offline map lists at least 100,000 people there.", pairs=(pair,))
 
     def between(self, one, two, unit=None, ways=("", "")):
         """Either endpoint may already be resolved by a preceding exchange."""
