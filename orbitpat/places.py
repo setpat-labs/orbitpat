@@ -69,9 +69,9 @@ LAST_MAP = (
     r"(?:what|which) map (?:did you just show|have you just shown)(?: me)?",
     rf"what did you just show me {MAP}",
 )
-# Commas separate names and qualifiers. Only abbreviations may contain a
-# full stop, so a second sentence stays a question for the model.
-NAMES = r"(?: of (?P<names>(?:\b(?:St|Ste|Mt|Ft)\.|[\w', -])+))?"
+# An initial can precede another name token. A dotted acronym can end a
+# name or precede a qualifier, but cannot introduce another sentence.
+NAMES = r"(?: of (?P<names>(?:\b(?:St|Ste|Mt|Ft|[A-Z])\.(?= \w)|\b(?:[A-Z]\.)+[A-Z]\.?(?=,|$)|[\w', -])+))?"
 HISTORY = (
     r"(?:what|which) maps? (?:did|have) you (?:just )?(?:show|shown)(?: me)?(?: earlier)?",
     r"what did you (?:just )?show me on (?:the|your) map",

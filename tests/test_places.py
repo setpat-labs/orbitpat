@@ -155,6 +155,17 @@ def map_file(folder, text=None):
 
 
 class PlacesTest(unittest.TestCase):
+    def test_named_display_recall_accepts_punctuation_inside_names(self):
+        for name in ("Washington D.C.", "Carlos A. Carrillo", "Bo'ka", "Bo’ka", "Lisbon"):
+            place = places.Place("town", name.replace("’", "'"), "Test Country")
+            for prompt in ("Did you show me a map of", "You showed me a map of"):
+                with self.subTest(name=name, prompt=prompt):
+                    words = f"{prompt} {name}?"
+                    self.assertEqual(places.map_topic(words), "history")
+                    self.assertIn(place.name, self.atlas.about(words, [place]))
+                    for other in ("Tell me a story.", "What day is it?", "What is the population there?"):
+                        self.assertEqual(places.map_topic(f"{prompt} {name.rstrip('.')}. {other}"), "")
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
