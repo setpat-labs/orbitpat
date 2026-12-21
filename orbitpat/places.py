@@ -178,7 +178,7 @@ class Found:
         """Evidence for replay, independent of whether the window actually drew the lookup."""
         if self.pending is not None:
             return "prompt", str(self.pending)
-        if self.kind == "where" and self.places:
+        if self.kind in ("where", "direction") and self.places:
             # Fingerprint only ordered public gazetteer entries. Never include a note, the
             # question, the model's words, or the user's location or display history.
             rows = [(p.kind, p.name, p.country, p.region, p.lat, p.lon) for p in self.places]
@@ -613,9 +613,19 @@ class Atlas:
             return True
         if place.kind == "town" and not place.qualifier and self._others(place, ()):
             return False
-        statement = re.fullmatch(rf"{re.escape(place.name)} is in (.+?)(?:, in ([^.]+))?[.]", saved)
+        statement = re.match(rf"{re.escape(place.name)} (?:is|lies) in ([^.]+)\.", saved)
         if statement:
-            return statement[1] == place.country and (not statement[2] or statement[2] == place.region)
+            regions = {fold(place.region)}
+            if place.kind == "country":
+                regions.add(fold(SAID.get(place.region, place.region)))
+                continent = re.sub(r"^(?:northern|southern|eastern|western|central) ", "", fold(place.region))
+                if continent in ("africa", "asia", "europe"):
+                    regions.add(continent)
+            clauses = re.findall(r"(?:^|\. )(?:It|" + re.escape(place.name) + r") (?:is|lies) in ([^.]+)(?=\.)", saved)
+            qualifiers = (
+                re.sub(r"^(?:in |region )", "", name.strip()) for clause in clauses for name in clause.split(",")
+            )
+            return all(fold(name) in regions or self._country(name) == place.country for name in qualifiers)
         # Ordinary model prose carries no usable identity. The request itself must resolve.
         return True
 

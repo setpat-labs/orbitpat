@@ -4270,6 +4270,26 @@ nice|Nice|FR|Provence|43.70|7.26|342000|
                     for _ in range(2):
                         self.check_reopened_towns(auto, answer, [lisbon, destination])
 
+    def test_explicit_destination_leaves_origin_open_across_restarts(self):
+        from .test_follow import FILE
+
+        map_file(self.data, FILE)
+        for auto in (False, True):
+            for unit, amount in (("", "1,100 kilometres"), (" in miles", "650 miles")):
+                with self.subTest(auto=auto, unit=unit):
+                    self.voice_chat(auto)
+                    self.spoken_turn("How far is it from Paris to")
+                    self.assertIn("starting town", self.spoken_turn("Lisbon."))
+                    self.voice_chat(auto, reopen=True)
+                    self.assertIn("starting town", self.spoken_turn(f"To Madrid{unit}?"))
+                    self.check_towns([])
+                    self.voice_chat(auto, reopen=True)
+                    answer = self.spoken_turn("France.")
+                    self.assertIn(amount, answer)
+                    towns = [("Paris", "France", "Île-de-France"), ("Madrid", "Spain", "Madrid")]
+                    for _ in range(2):
+                        self.check_reopened_towns(auto, answer, towns)
+
     def test_changed_atlas_cannot_silence_a_clarification(self):
         from .test_follow import FILE
 

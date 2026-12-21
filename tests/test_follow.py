@@ -382,6 +382,112 @@ class FollowTest(unittest.TestCase):
                 turn.map_source = source
                 self.assertEqual(follow._compatible(turn, atlas.find(words), atlas), allowed)
 
+    def test_legacy_location_checks_geographic_claims_in_model_prose(self):
+        for name, response, allowed in (
+            ("Florence", "Florence is in Tuscany, Italy.", True),
+            ("Florence", "Florence is in Italy. It is the capital of Tuscany.", True),
+            ("Boston", "Boston is in Massachusetts, in the United States.", True),
+            ("Portugal", "Portugal is in Europe.", True),
+            ("Florence", "Florence lies in France.", False),
+            ("Florence", "Florence is in Italy. It is in France.", False),
+            ("Boston", "Boston is in the United States, in an invented region.", False),
+            ("Paris", "Paris is in France. There is also a Paris in Texas.", False),
+        ):
+            with self.subTest(response=response):
+                words = f"Where is {name}?"
+                turn = Turn(words, "Hermes", answer=response, found="map (test)")
+                self.assertEqual(follow._compatible(turn, self.atlas.find(words), self.atlas), allowed)
+
+    def test_saved_direction_cannot_substitute_a_new_namesake(self):
+        words = "Is Florence north of Lisbon?"
+        found = self.look_up(words)
+        turn = Turn(words, "Hermes", answer=found.answer, found="map (test)")
+        turn.map_source = found.map_source
+        self.assertIsNotNone(turn.map_source)
+        self.atlas.file.write_text(FILE.replace("florence\tFlorence\tIT\tTuscany", "florence\tFlorence\tUS\tOregon"))
+        changed = Atlas(Config(data_dir=self.atlas.file.parent.parent))
+        revised = follow.direction(words, follow.recent(()), changed)
+        self.assertEqual(found.answer, revised.answer)
+        self.assertFalse(follow._compatible(turn, revised, changed))
+
+    def test_unanswered_split_remains_open_after_the_atlas_narrows(self):
+        self.atlas.file.write_text(
+            "\n".join(line for line in FILE.splitlines() if not line.startswith("paris\tParis\tFR"))
+        )
+        turns = [
+            Turn("How far is it from Lisbon to", "Hermes", answer="What is the destination from Lisbon?"),
+            Turn("Paris in miles?", "Hermes", answer=follow.CLARIFY, found="map (test)"),
+        ]
+        follow.restore_depths(turns)
+        history = tuple(m for turn in turns for m in pair(turn.words, turn.answer))
+        for words in ("Show me the map again.", "Show it on the map.", "How far apart are they?"):
+            with self.subTest(words=words):
+                snippets = follow.look_up(words, history, True, self.atlas, notes, lambda *_: [], turns=turns)
+                self.assertFalse([p for snippet in snippets for p in snippet.found.places])
+
+    def test_direct_choices_stay_within_the_previous_map(self):
+        words = "Show me a map of Paris."
+        original = self.atlas.find(words)
+        turn = Turn(words, "Hermes", answer=original.answer, found="map (test)")
+        history = tuple(pair(words, original.answer))
+        for reply, regions in (
+            ("Texas.", ["Texas"]),
+            ("The one in Texas.", ["Texas"]),
+            ("The second one.", ["Texas"]),
+            ("France.", ["Île-de-France"]),
+            ("I visited Texas last summer.", []),
+            ("Tell me about Texas.", []),
+            ("Texas is beautiful.", []),
+            ("Spain.", []),
+        ):
+            with self.subTest(reply=reply):
+                result = follow.look_up(reply, history, True, self.atlas, notes, lambda *_: [], turns=[turn])
+                self.assertEqual([p.region for s in result for p in s.found.places], regions)
+        self.atlas.file.write_text(
+            "\n".join(line for line in FILE.splitlines() if not line.startswith("paris\tParis\tFR"))
+        )
+        changed = Atlas(Config(data_dir=self.atlas.file.parent.parent))
+        result = follow.look_up("The first one.", history, True, changed, notes, lambda *_: [], turns=[turn])
+        self.assertFalse([p for snippet in result for p in snippet.found.places])
+
+    def test_full_travel_question_receives_the_offline_limit(self):
+        for route in ("by car", "by train", "on foot"):
+            with self.subTest(route=route):
+                words = f"How far is Madrid from Lisbon {route}?"
+                prior = follow.recent(())
+                self.assertEqual(follow.explain(words, prior, self.atlas, once=False), follow.ROUTE_LIMIT)
+                self.assertIsNone(self.look_up(words))
+
+    def test_that_refers_to_the_subject_of_a_directional_distance(self):
+        before = self.chat(["How far is Porto from Lisbon?"])
+        found = self.look_up("And how far is that from Madrid?", before)
+        self.assertEqual([p.name for p in found.places], ["Porto", "Madrid"])
+
+    def test_verified_recap_passes_over_an_unrelated_note_exchange(self):
+        before = "Show me Madrid on the map."
+        madrid = self.atlas.find(before)
+        turns = [
+            Turn(before, "Hermes", answer=madrid.answer, found="map (test)"),
+            Turn("Where does my brother live?", "Hermes", answer="Your brother lives in Lisbon.", found="Note"),
+            Turn("Which city did you just show me?", "Hermes", answer="The last map showed Madrid."),
+        ]
+        for interrupted in (False, True):
+            with self.subTest(interrupted=interrupted):
+                for turn in turns:
+                    turn.map_depth = 1
+                turns[1].interrupted = interrupted
+                follow.restore_depths(turns)
+                history = tuple(m for turn in turns for m in pair(turn.words, turn.answer))
+                read = mock.Mock(side_effect=notes)
+                for words in ("Show me that town on the map.", "Show me the map again.", "Show it on the map."):
+                    result = follow.look_up(
+                        words, history, True, self.atlas, read, lambda *_: [], depth=turns[-1].map_depth, turns=turns
+                    )
+                    self.assertEqual(
+                        [p.name for s in result for p in s.found.places], [] if interrupted else ["Madrid"]
+                    )
+                self.assertNotIn(mock.call(turns[1].words), read.call_args_list)
+
     def test_restating_either_corrected_town_preserves_the_other_answer(self):
         # An older writer kept asking for the origin even after the speaker
         # had supplied both missing names and their countries separately.
