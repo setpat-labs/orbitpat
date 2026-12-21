@@ -1,7 +1,7 @@
 """Right after a place was on the map, "it", "that" and "there" mean that place, and "And Bergen?" asks for a map too.
 
 Use the preceding lookup, or reconstruct it from saved questions on reopening. A note can supply a place too.
-Whenever the place is unclear, the words stay as they are and go to the notes, Wikipedia and a model.
+An unclear map reference calls for clarification. Other questions still go to the usual sources.
 """
 
 import re
@@ -9,11 +9,28 @@ from dataclasses import dataclass, replace
 
 from . import safety
 from .context import about_a_person, own_people
-from .places import LINE, MAP, fold, match, question, ways
+from .places import LINE, MAP, Found, fold, looks_like_name, map_topic, match, question, ways
+from .router import device_question
 
 THANKS = re.compile(r"^(?:(?:thanks|thank you|great|nice|cool)[,.!]* )+", re.IGNORECASE)
 MEANT = r"(?:it|that|this|they)"
-RETRY = (r"(?:(?P<map>show me (?:a|the) map(?: again)?)|find out where it is)(?:,? please)?",)
+REFERENCE = r"(?:the|that|this) (?:town|city|place)"
+RETRY = (
+    rf"(?:(?P<map>show me (?:(?:a|the) map(?: again)?|{MAP}))|find out where it is)(?:,? please)?",
+    rf"(?P<map>show me (?:(?:a|the) map of (?:{REFERENCE}|them)|(?:{REFERENCE}|them) {MAP}))(?:,? please)?",
+)
+ABOUT = (r"(?:tell me (?:a little |more )?about|what do you know about|(?:no,? )?i (?:meant?|said)) (?P<a>.+)",)
+CLIP = (r"how far is it from (?P<a>.+?) to",)
+CONTINUE = (rf"(?:or )?is it from (?P<a>.+?) to (?P<b>.+?){LINE}",)
+DIRECTION = (r"(?:(?:is |show me a map of )?(?P<a>.+?),? )?(?:in the )?(north|south) of (?P<b>.+?)",)
+CITIES = (
+    r"(?:(?:what|which) (?:bigger |large )?)?cities are (?:in the )?"
+    r"(?P<side>north|south) of (?P<b>.+?)(?:, bigger cities)?",
+    r"(?:yeah,? and )?they(?:'re| are) (?:in the )?(?:north|south) of (?P<b>.+?)[.,] "
+    r"(?:so,? )?(?:in the )?(?P<side>north|south) of (?P=b),? what(?: cities)?",
+)
+CHALLENGE = (r"(?:they )?are all in the (?:north|south)",)
+CLARIFY = "Which town do you mean? Please include the country or region."
 # "And Bergen?", "What about Bergen?", "Now show me Bergen." Not "Thanks, Florence."
 NEXT = re.compile(
     r"(?:(?:ok|okay|so|well|please),? )*(?=and|now|then|what|how|show|can|could)(?:(?:and|now|then),? )*"
@@ -58,7 +75,11 @@ def look_up(words, history, right_after, atlas, notes, wiki, *, depth=None, look
     """Use the resolved places for the map. Only a text source needs an expanded question."""
     count = len(history) // 2
     recent = _History(history, count if depth is None else min(depth, count), lookups)
-    full, found = _complete(words, recent, atlas, notes) if right_after else (words, None)
+    while recent.depth and device_question(recent.words) and not safety.given(recent.answer):
+        recent = recent.earlier()
+    full, found = words, _geography(words, recent.words if right_after and recent.depth else "", atlas)
+    if not found and right_after:
+        full, found = _complete(words, recent, atlas, notes)
     return atlas.look_up(full, lambda text: wiki(text, history), found)
 
 
@@ -127,6 +148,89 @@ def retry_request(words):
     return match(RETRY, THANKS.sub("", words))
 
 
+def context_map(words):
+    """Map requests with a missing subject, distinct from other kinds of maps."""
+    retry = retry_request(words)
+    if retry and retry["map"]:
+        return True
+    kind, parts = question(words)
+    return kind == "show" and parts["a"].lower() in ("it", "there", "that", "this", "they", "them")
+
+
+def local(words):
+    """Avoid starting a model while a possible follow-up is being resolved."""
+    return context_map(words) or match((*CLIP, *CONTINUE, *CITIES, *DIRECTION, *CHALLENGE, "why not"), words)
+
+
+def unresolved(previous, atlas, about):
+    if not atlas.load():
+        return "The offline map is unavailable on this device."
+    if about and not (match(ABOUT, previous) or direction(previous)):
+        return about
+    return CLARIFY
+
+
+def direction(words):
+    pair = match(DIRECTION, words)
+    if (
+        pair
+        and looks_like_name(pair["b"])
+        and (not pair["a"] or pair["a"].lower() == "in the" or looks_like_name(pair["a"]))
+    ):
+        return pair
+    return None
+
+
+def explain(words, previous, atlas):
+    """Map replies which need no source credit. Never give these to an unrelated 'why not?'."""
+    if (start := match(CLIP, words)) and looks_like_name(start["a"]):
+        return f"What is the destination from {start['a']}?"
+    if match(("why not",), words) and (
+        context_map(previous) or map_topic(previous) in ("show", "capability") or direction(previous)
+    ):
+        if not atlas.load():
+            return "The offline map is unavailable on this device."
+        return "I can show offline maps of countries and larger towns. I need a matching name and sometimes a region."
+    if (
+        direction(words) or match(CITIES, words) or match(CLIP, previous) and match(CONTINUE, words)
+    ) and not atlas.load():
+        return "The offline map is unavailable on this device."
+    return ""
+
+
+def _geography(words, previous, atlas):
+    """Resolve a split question only across the immediately preceding matching start."""
+    if start := match(CLIP, previous):
+        if end := match(CONTINUE, words):
+            if fold(start["a"]) != fold(end["a"]):
+                return Found((), answer="The starting town changed. Which two towns should I measure between?")
+            return atlas.between(end["a"], end["b"], end["unit"], ways(end)) or Found((), answer=CLARIFY)
+        destination = words.rstrip(" ?!.")
+        places, doubt = atlas.named(destination)
+        if places and not doubt:
+            if len(places) != 1:
+                return Found((), answer=CLARIFY)
+            return atlas.between(start["a"], places[0], ways=("from", "to")) or Found((), answer=CLARIFY)
+    if match(CHALLENGE, words) and match(CITIES, previous):
+        words = previous
+    if (cities := match(CITIES, words)) and looks_like_name(cities["b"]):
+        return atlas.nearby_city(cities["b"], cities["side"].lower()) or Found((), answer=CLARIFY)
+    pair = direction(words)
+    if not pair:
+        return None
+    if not pair["a"] or pair["a"].lower() == "in the":
+        return Found((), answer=CLARIFY)
+    places = []
+    for name in (pair["a"], pair["b"]):
+        towns, doubt = atlas.named(name)
+        if doubt or len(towns) != 1 or towns[0].kind != "town":
+            return Found((), answer=f"I can't identify {name} reliably on my offline map. {CLARIFY}")
+        places.append(towns[0])
+    one, two = places
+    side = "north of" if one.lat > two.lat else "south of" if one.lat < two.lat else "at the same latitude as"
+    return Found(tuple(places), answer=f"{one.name} is {side} {two.name}.")
+
+
 def _it(text, history, atlas, notes):
     retry = retry_request(text)
     if retry:
@@ -143,6 +247,15 @@ def _it(text, history, atlas, notes):
     if len(keys) != 1:
         return None
     before = _before(history, atlas, notes)
+    if kind == "show" and not before and (topic := match(ABOUT, history.words)):
+        # A discussion is not a display. Resolve only the user's name, never a guess from a model.
+        places, doubt = atlas.named(topic["a"])
+        personal = own_people("\n".join(turn["content"] for turn in history.messages[::2]))
+        if len(places) != 1 or doubt or personal & set(re.findall(r"\w+", topic["a"])):
+            return None
+        if about_a_person(history.words, "\n".join(s.text for s in notes(history.words))):
+            return None
+        return history.words, atlas.describe(places)
     if retry and retry["map"] and before:
         # A whole-map replay includes all the original endpoints or namesakes.
         return history.words, atlas.describe(before.places) if before.kind == "where" else before

@@ -40,6 +40,18 @@ DIRECT = (
 )
 
 
+def device_question(words):
+    """Only whole questions about Orbit itself. A comparison or task still needs routing."""
+    text = " ".join(re.sub(r"[?.,!]", " ", words.lower()).split())
+    current = r"(?:what|which) (?:language )?model (?:are you (?:using|running|on)|is (?:loaded|running))"
+    highest = r"are you (?:using|on|running) (?:the |your )?(?:highest|biggest|largest|best) model"
+    if re.fullmatch(rf"{current}(?: (?:and )?{highest})?|{highest}", text):
+        return "model"
+    if text in ("what can you do", "what are your capabilities", "what can you do offline"):
+        return "capabilities"
+    return ""
+
+
 def pick_tier(text, history=(), previous=None, choice="auto"):
     """(tier, reason) for a question, given the recent turns and the last tier used."""
     if choice != "auto":

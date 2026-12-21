@@ -737,7 +737,11 @@ halle|Halle|EA|North Rhine-Westphalia|5|18|60000|
                     app.stop_auto()
                     self.assertEqual(app.turns[-1].words, "Where is Westport?")
                     app.hermes_reply = reply
-                    self.assertEqual(self.ask(then, shown=False), "It is there.")
+                    answer = self.ask(then, shown=False)
+                    if "map" in then:
+                        self.assertIn("Which town", answer)
+                    else:
+                        self.assertEqual(answer, "It is there.")
                     self.assertIsNone(app.picture)
         self.assertIn("Westport is about", [self.ask("Where is Westport?"), self.ask("How far is it from Oversea?")][1])
 

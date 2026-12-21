@@ -4183,6 +4183,166 @@ signal.pause()
         self.addCleanup(command.stop)
         return self.data / "log"
 
+    def conversation_map(self):
+        path = map_file(self.data)
+        towns = """hamburg|Hamburg|DE|Hamburg|53.5507|9.9930|1850000|
+hannover|Hannover|DE|Lower Saxony|52.37|9.73|515140|
+kiel|Kiel|DE|Schleswig-Holstein|54.32|10.13|252668|
+lueneburg|Lüneburg|DE|Lower Saxony|53.25|10.4|75000|
+luneburg|Lüneburg|DE|Lower Saxony|53.25|10.4|75000|
+stockholm|Stockholm|SE|Stockholm|59.3294|18.0687|975000|c
+"""
+        data = path.read_text().replace('"DE": "Germany"', '"DE": "Germany", "SE": "Sweden"')
+        path.write_text(data.replace("end\n", towns.replace("|", "\t") + "end\n"))
+        self.app.listen_soon = lambda: None
+
+    def spoken_turn(self, words):
+        app = self.app
+        app.next_request()
+        app.source = "auto" if app.auto else "mic"
+        if app.auto:
+            app.auto_event("heard", words)
+        else:
+            app.handle("heard", words)
+            self.assertEqual(app.state, "review")
+            app.ask()
+        self.wait_for(lambda: app.state == "done", words)
+        turn = app.turns[-1]
+        if turn.lookup:
+            self.wait_for(lambda: app.picture and app.chart_of is turn, "the current map")
+        return app.response
+
+    def test_spoken_map_conversation(self):
+        self.conversation_map()
+        app = self.app
+        app.get_ready = mock.Mock()
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                app.reset_chat()
+                app.auto, app.push_to_talk = auto, not auto
+                app.policy = "fast"
+                self.spoken_turn("Can you show me a map of Hamburg?")
+                self.assertIn("destination", self.spoken_turn("How far is it from Hamburg to"))
+                app.policy = "balanced"
+                distance = self.spoken_turn("Or is it from Hamburg to Stockholm?")
+                self.assertIn("810 kilometres", distance)
+                self.assertIn("straight line", distance)
+                app.policy = "deep"
+                self.assertEqual(self.spoken_turn("Can you show me on the map?"), distance)
+                self.assertEqual([p.name for p in app.last_map], ["Hamburg", "Stockholm"])
+                self.assertIn("offline", self.spoken_turn("Why not?"))
+                self.assertFalse(self.asked)
+                app.auto = False
+        self.assertFalse([c for c in app.get_ready.call_args_list if c.args])
+
+    def test_asking_about_the_model_does_not_change_it(self):
+        self.after_the_start()
+        self.real_hermes(0)
+        app = self.app
+        app.listen_soon = lambda: None
+        for auto, tier in ((False, "balanced"), (True, "deep")):
+            app.get_ready(tier)
+            self.wait_for(lambda tier=tier: app.hermes.model == tier and not app.hermes.loading, "the requested model")
+            app.auto, app.push_to_talk = auto, not auto
+            with mock.patch.object(app, "get_ready") as load, mock.patch.object(app, "pick", wraps=app.pick) as pick:
+                answer = self.spoken_turn("What model are you using? Are you on the highest model?")
+                self.assertIn(NAME_OF[tier], answer)
+                self.assertIn("Deep", answer)
+                self.assertIn("offline", self.spoken_turn("What can you do?"))
+                self.assertIn("unavailable", self.spoken_turn("Can you show maps?"))
+                size = len(app.turns)
+                with mock.patch.object(app, "listen_next") as listen:
+                    app.auto_event("heard", "Okay. Um") if auto else app.handle("heard", "Okay. Um")
+                    if auto:
+                        listen.assert_called_once()
+                    else:
+                        self.assertEqual(app.state, "error")
+                self.assertEqual(len(app.turns), size)
+                self.assertFalse(self.asked)
+                pick.assert_not_called()
+                load.assert_not_called()
+            self.spoken_turn("Prove there are infinitely many primes.")
+            self.assertEqual(self.asked[-1][2], "deep")
+            self.asked.clear()
+            app.auto = False
+
+    def test_context_is_specific_to_the_question(self):
+        self.conversation_map()
+        app = self.app
+        app.get_ready = mock.Mock()
+        for auto in (False, True):
+            app.auto, app.push_to_talk = auto, not auto
+            for name in ("Lüneburg", "Lueneburg", "Luneburg"):
+                self.spoken_turn("Show me Vigo on the map")
+                self.assertIn("Vigo", self.spoken_turn("Which city did you just show me?"))
+                self.spoken_turn(f"Tell me about {name} Germany.")
+                self.assertEqual(app.last_map[0].name, "Vigo")
+                self.spoken_turn("Which model are you using?")
+                self.assertIn("Lüneburg", self.spoken_turn("Show me a map of it."))
+                self.assertEqual(app.last_map[0].name, "Lüneburg")
+                self.assertIn("Lüneburg", self.spoken_turn(f"Show me a map of {name} Germany."))
+            self.spoken_turn("Tell me about Lunibook.")
+            self.spoken_turn("No, I said Lueneburg.")
+            self.spoken_turn("What model are you using?")
+            self.assertIn("Lüneburg", self.spoken_turn("Can you show me on the map?"))
+            self.assertIn("country", self.spoken_turn("Luinenburg, south of Hamburg."))
+            self.assertIn("town", self.spoken_turn("In the south of Hamburg."))
+            self.assertIn("Hannover", self.spoken_turn("Cities are in the south of Hamburg, bigger cities."))
+            self.assertIn("south of Hamburg", self.spoken_turn("are all in the north."))
+            self.assertIn("north of Hamburg", self.spoken_turn("Is Kiel south of Hamburg?"))
+            self.assertIn("south of Hamburg", self.spoken_turn("Is Lüneburg south of Hamburg?"))
+            self.assertIn("north of", self.spoken_turn("Is Hamburg south of Lüneburg?"))
+            self.assertIn("country", self.spoken_turn("Show me a map of Luinenburg, south of Hamburg."))
+            self.assertIn("offline", self.spoken_turn("Why not?"))
+            self.assertIsNone(app.picture)
+            for question in ("Tell me a story.", "Why not?", "What model are you using to predict weather?", "Okay."):
+                self.assertIn("Synthetic", self.spoken_turn(question))
+            self.assertIn("town", self.spoken_turn("Can you show me on the map?"))
+            self.assertIsNone(app.picture)
+            app.auto = False
+
+    def test_map_context_stays_with_the_conversation(self):
+        self.conversation_map()
+        app = self.app
+        app.get_ready = mock.Mock()
+        self.spoken_turn("Tell me about Hamburg.")
+        app.reset_chat()
+        self.assertIn("town", self.spoken_turn("Can you show me on the map?"))
+        self.spoken_turn("Tell me about Paris.")
+        self.assertIn("country", self.spoken_turn("Show me a map."))
+        self.spoken_turn("How far is it from Hamburg to")
+        self.assertIn("changed", self.spoken_turn("Or is it from Vigo to Stockholm?"))
+        self.spoken_turn("How far is it from Hamburg to")
+        self.assertIn("810 kilometres", self.spoken_turn("Stockholm?"))
+        self.spoken_turn("Show me Vigo on the map.")
+        for mode in ("quick", "everyday", "deep"):
+            app.set_mode(mode)
+            self.assertIn(mode.title(), self.spoken_turn("What model are you using?"))
+            self.spoken_turn("Show me a map of Hamburg.")
+            self.assertIn("town", self.spoken_turn("Can you show me on the map?"))
+            self.assertFalse(app.history or app.picture)
+        app.set_mode("hermes")
+        self.assertEqual(app.last_map[0].name, "Vigo")
+
+    def test_model_status_and_confirmations(self):
+        app = self.app
+        app.get_ready = mock.Mock()
+        app.set_policy("fast")
+        response = self.spoken_turn("Which model is loaded?")
+        self.assertIn("No conversation model", response)
+        self.assertIn("Quick", response)
+        self.spoken_turn("Prove there are infinitely many primes.")
+        self.assertEqual(self.asked[-1][2], "fast")
+        self.spoken_turn("How far is it from Hamburg to")
+        self.assertIn("Synthetic", self.spoken_turn("Okay. Um"))
+        self.assertEqual(self.asked[-1][0], "Okay. Um")
+        app.reset_chat()
+        with mock.patch.object(app, "work"):
+            app.heard("What model are you using?")
+            app.ask()
+            app.stop_answer()
+        self.assertFalse(app.turns or app.history)
+
     def test_after_clear_chat_no_word_of_the_old_chat_reaches_a_model(self):
         """The microphone opens while the first model still loads, so another load waits."""
         self.ask("My dog is called Biscuit.")

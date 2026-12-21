@@ -10,7 +10,7 @@ import time
 
 from .. import audio, context, follow, processes
 from ..places import OnTheMap, map_topic, question
-from ..router import TIERS, pick_tier
+from ..router import TIERS, device_question, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
 from ..transcript import Turn
 from ..wiki.rules import for_model
@@ -160,6 +160,7 @@ class Talk:
         self.start_reply()
         self.new_exchange()
         wish = self.wish()
+        self.answering_note = bool(wish)
         if wish:
             job = self.track_forget(wish.job) if wish.forget else wish.job
             self.turn_tier = None
@@ -170,6 +171,15 @@ class Talk:
 
         def wanted():
             return asked == self.turn
+
+        device = device_question(words)
+        if map_topic(words) in ("count", "capability") and not follow.retry_request(words):
+            device = "map"
+        if device and not self.hermes.known(words, self.history):
+            self.turn_tier = self.last_tier
+            self.show("thinking", "", words)
+            self.work("answer", lambda: self.atlas.about(words) if device == "map" else self.device_answer(device))
+            return
 
         if self.mode != "hermes":
             slot = self.mode
@@ -204,7 +214,30 @@ class Talk:
     def by_code(self, words, recent):
         """Whether code most likely answers this. If not after all, the model loads when the question gets there."""
         a_map = question(words)[0] in ("far", "show") and self.config.map_file.is_file()
-        return bool(a_map or map_topic(words) or self.hermes.known(words, recent))
+        return bool(
+            a_map
+            or map_topic(words)
+            or device_question(words)
+            or follow.local(words)
+            or self.hermes.known(words, recent)
+        )
+
+    def device_answer(self, device):
+        if device == "capabilities":
+            return "I answer questions and do calculations offline. " + self.atlas.about("Can you show maps?")
+        if self.mode != "hermes":
+            return f"Ask Once is set to {self.mode.title()} ({self.config.label(self.mode)})."
+        # A previous turn's proposed tier is not necessarily the model in memory.
+        process, tier = self.hermes.process, self.hermes.model
+        status = "No conversation model is loaded."
+        if tier in TIERS and process is not None and process.poll() is None:
+            name, label = self.tier_names(tier)
+            state = "loading" if self.hermes.loading else "loaded"
+            status = f"{name} ({label}) is {state}."
+        choice = "Auto" if self.policy == "auto" else TIERS[self.policy].title()
+        largest = next((TIERS[t].title() for t in reversed(TIERS) if self._has_model(t)), None)
+        extra = f" {largest} is the highest installed tier." if largest else ""
+        return f"{status} Selection is set to {choice}.{extra}"
 
     def pick(self, words):
         """(model, reason) for a question to Hermes."""
@@ -221,12 +254,16 @@ class Talk:
         turn = self.turn
         topic = map_topic(words)
         shown = self.last_map if topic == "last" else self.mapped_places
+        previous = history[-2]["content"] if len(history) >= 2 and self.turns[-1].map_depth > 1 else ""
 
         def answer():
             # A request to show the map again may resolve to an actual lookup.
             # Other map metadata needs neither notes nor a Wikipedia search.
             about = ""
-            if topic and not self.hermes.known(words, history):
+            use_map = not self.hermes.known(words, history)
+            if use_map and (reason := follow.explain(words, previous, self.atlas)):
+                return reason
+            if topic and use_map:
                 about = self.atlas.about(words, shown)
                 if about and not (history and follow.retry_request(words)):
                     return about
@@ -234,6 +271,8 @@ class Talk:
             if turn != self.turn:
                 raise RuntimeError("nobody waits for it any more")
             place = next((snippet.found for snippet in snippets if isinstance(snippet, OnTheMap)), None)
+            if use_map and not place and follow.context_map(words):
+                return follow.unresolved(previous, self.atlas, about)
             if about and not place:
                 return about  # No sources contributed to the capability answer.
             self.events.put((turn, "found", credits(snippets)))

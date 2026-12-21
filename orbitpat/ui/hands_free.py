@@ -104,6 +104,12 @@ def end(*programs):
 
 
 class HandsFree:
+    def hesitating(self, words):
+        """A pause after an acknowledgement. Keep answers to questions, including confirmations."""
+        return re.fullmatch(r"(?:(?:ok|okay)[,.! ]+)?(?:um+|uh+)[,.! ]*", words, re.I) and not (
+            self.turns and self.turns[-1].answer.rstrip().endswith("?")
+        )
+
     def converses(self):
         """Whether the main button starts a conversation. Without a voice there is only push to talk."""
         return self.mode == "hermes" and self.speech and not self.push_to_talk and not self.checking
@@ -159,7 +165,7 @@ class HandsFree:
         self.hush()
         # A cut-off answer is not remembered, so its turn does not stay on screen. A note request does: the
         # note may be saved by now.
-        if writing and self.turns and self.turn_tier:
+        if writing and self.turns and not self.answering_note:
             cut = self.turns.pop()
             if self.taken and cut is self.fixed:
                 self.bring_back()  # The corrected question goes, so the earlier one stands again.
@@ -309,6 +315,8 @@ class HandsFree:
             text = " ".join(data.split())
             if stops(text, bool(self.turns) and self.turns[-1].answer.rstrip().endswith("?")):
                 self.stop_auto()
+            elif self.hesitating(text):
+                self.listen_next()
             elif not audio.valid_words(text) or noise(text):
                 self.listen_next(("I didn’t catch that", "Please say it again, a little louder.\nI’m listening."))
             elif len(text) > MAX_QUESTION:

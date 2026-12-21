@@ -87,6 +87,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.retry_voice = False  # Stopped before the whole answer was turned into sound.
         self.draft = ""  # what the model has written so far
         self.writing = False
+        self.answering_note = False
         self.sentences = self.player = None  # for the voice, while it speaks
         self.said, self.clips = [], []  # The answer as sentences, and those that are sound already.
         self.turn = 0
@@ -281,6 +282,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.show("error", "That was too long", "Please ask a shorter question.")
         elif self.checking:
             self.check_heard(words)
+        elif self.source == "mic" and self.hesitating(words):
+            self.show("error", "I didn’t catch the question", "Hold the button and ask again when you’re ready.")
         else:
             self.words = words
             # A note, an emergency, a sum and a map need no model.

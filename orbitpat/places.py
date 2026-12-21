@@ -580,6 +580,32 @@ class Atlas:
                 result = found
         return result
 
+    def nearby_city(self, name, side):
+        """One example from the gazetteer. Skip nearby districts and places mostly east or west."""
+        towns, doubt = self.named(name)
+        if doubt or len(towns) != 1 or towns[0].kind != "town" or not towns[0].country:
+            return None
+        origin = towns[0]
+        nearest, limit = None, 200
+        for rows in self.towns.values():
+            for row in rows:
+                _, _, code, _, lat, _, people, _ = row.split("\t")
+                if self.codes[code] != origin.country or int(people) < 100_000:
+                    continue
+                degrees = (float(lat) - origin.lat) * (1 if side == "north" else -1)
+                if degrees <= 0:
+                    continue
+                town = self._towns([row])[0]
+                km = distance(origin, town)
+                # The north/south component must be at least as large as the east/west one.
+                if 25 <= km < limit and math.radians(degrees) * EARTH >= km / math.sqrt(2):
+                    nearest, limit = town, km
+        if not nearest:
+            area = f"25 to 200 km mainly {side} of {origin.name} in the same country"
+            return Found((), answer=f"I found no city of 100,000 or more {area} on my offline map.")
+        where = f"{nearest.name} is about {rounded(limit)} km {side} of {origin.name} in a straight line."
+        return Found((origin, nearest), answer=f"{where} My offline map lists at least 100,000 people there.")
+
     def between(self, one, two, unit=None, ways=("", "")):
         """Either endpoint may already be resolved by a preceding exchange."""
 
