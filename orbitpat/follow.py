@@ -29,8 +29,10 @@ from .places import (
 from .router import COMMAND, GREETING, device_question
 
 MEANT = r"(?:it|that|this|they)"
-REFERENCE = r"(?:the|that|this) (?:town|city|place)"
-PLURAL = r"(?:they|them|(?:the|those|these) (?:towns|cities|places))"
+REFERENCE = r"(?:the|that|this) (?:(?P<town>town|city)|place)"
+PLURAL = r"(?:they|them|(?:the|those|these) (?:(?P<towns>towns|cities)|places))"
+SINGULAR = ("single", "town")
+TOWNS = ("town", "towns")
 RETRY = (rf"(?:(?P<map>show me (?:(?:a|the) map(?: again)?|{MAP}))|find out where it is)(?:,? please)?",)
 ABOUT = (r"(?:tell me (?:a little |more )?about|what do you know about|(?:no,? )?i (?:meant?|said)) (?P<a>.+)",)
 CLIP = (r"how far is it from (?P<a>.+?) to",)
@@ -313,10 +315,10 @@ def replay(words):
     kind, parts = question(words)
     if kind == "show" or kind == "where" and re.search(MAP, parts.string, re.I):
         name = parts["a"].lower()
-        if re.fullmatch(PLURAL, name):
-            return "whole"
-        if re.fullmatch(REFERENCE, name):
-            return "single"
+        if plural := re.fullmatch(PLURAL, name):
+            return "towns" if plural["towns"] else "whole"
+        if single := re.fullmatch(REFERENCE, name):
+            return "town" if single["town"] else "single"
         if name in ("it", "there", "that", "this"):
             return "pronoun"
     return ""
@@ -350,7 +352,7 @@ def unresolved(prior, atlas, about, *, once, words=""):
         return UNAVAILABLE
     if about and not (match(ABOUT, prior.map_source().previous) or prior.clarifying):
         return about
-    if once or replay(words) == "single" and not prior.marker_source(atlas)[0].previous:
+    if once or replay(words) in SINGULAR and not prior.marker_source(atlas)[0].previous:
         return COMPLETE
     return CLARIFY
 
@@ -364,7 +366,7 @@ def _matching(options, reply, atlas):
     allowed = {p.identity for p in options}
     matches = set()
     for name in (reply, *(f"{p.name}, {reply}" for p in options)):
-        places, doubt = atlas.named(name, countries=False, merge_nearby=False)
+        places, doubt = atlas.named(name, countries=False, separate_regions=True)
         if not doubt:
             matches.update(place.identity for place in places if place.identity in allowed)
     return matches
@@ -394,13 +396,22 @@ def _marker_context(source, atlas, notes):
     return before, ""
 
 
+def _eligible(places, reference):
+    """A country or disputed area is a place, but never a town."""
+    if reference in TOWNS:
+        return tuple(p for p in places if p.kind == "town")
+    return places
+
+
 def _choose_town(request, replies, atlas, notes, saved):
     """A marker selection stays within the actual lookup, even for a town with namesakes."""
     source, earlier = request.earlier().relevant().marker_source(atlas)
     replies = earlier + replies
     before, topic = _marker_context(source, atlas, notes)
-    if before:
-        options = before.places
+    reference = replay(request.previous)
+    if before and not before.places:
+        return before  # A conflicting saved credit is not an invitation to select a new town.
+    if before and (options := _eligible(before.places, reference)):
         for reply in replies:
             matches = _matching(options, _clue(reply["b"], atlas), atlas)
             if matches:
@@ -412,7 +423,7 @@ def _choose_town(request, replies, atlas, notes, saved):
         return Found((), answer=CLARIFY)
 
     town = _corrected(topic, replies, atlas)
-    if not topic and replay(request.previous) == "single":
+    if not topic and not before and reference in SINGULAR:
         # Older versions asked for a town even without a source. Only restore
         # a fully qualified answer if the original map credit agrees exactly.
         if saved and not source.recaps and town.place and town.place.qualifier:
@@ -444,17 +455,23 @@ class _Endpoint:
 
     @classmethod
     def resolve(cls, name, atlas):
-        towns, doubt = atlas.named(name, countries=False)
+        towns, doubt = atlas.named(name, countries=False, separate_regions=True)
         place = towns[0] if not doubt and len(towns) == 1 else None
         if not towns and (stem := atlas.town_name(name)) != name:
             # Even one candidate is not a match for the qualifier given.
-            towns, _ = atlas.named(stem, countries=False)
+            towns, _ = atlas.named(stem, countries=False, separate_regions=True)
         return cls(name, tuple(towns), place)
 
     def corrected(self, clue, atlas):
         """Qualify the current town or replace it, retaining an unresolved replacement."""
         stem = atlas.town_name(self.name)
         if fold(clue) == fold(stem):
+            # Repeating the town can retract an unsupported qualifier. It
+            # cannot remove doubt about the name itself or undo a selection.
+            if not self.place and stem != self.name:
+                repeated = self.resolve(stem, atlas)
+                if repeated.place:
+                    return repeated
             return self
         qualified = f"{stem}, {clue}"
         if stem and atlas.named(qualified, countries=False)[0]:
@@ -464,6 +481,13 @@ class _Endpoint:
         if self.options and fold(clue) in atlas.regions and all(p.doubtful for p in candidate.options):
             return self
         return candidate if candidate.options else self
+
+    def ranked(self, atlas):
+        """Older directions ranked adjacent namesakes. The saved answer must confirm that ranking."""
+        if self.place or len(self.options) < 2:
+            return self.place
+        towns, doubt = atlas.named(self.name, countries=False)
+        return towns[0] if not doubt and len(towns) == 1 else None
 
     def confirmed(self, name, atlas):
         """A shorter repetition affirms the proposed town. Explicit new qualifiers can change it."""
@@ -489,8 +513,8 @@ def _endpoints(first, second, clues, atlas):
                 continue
             if slots:
                 i = slots[0]
-                if len(matches[i]) != 1:
-                    continue
+                # Even a shared country can replace a bad qualifier without
+                # selecting one of the remaining towns in that country.
                 candidate = ends[i].corrected(clue, atlas)
             elif any(matches):
                 continue  # Restating a known endpoint gives no information about its partner.
@@ -520,7 +544,7 @@ def _endpoints(first, second, clues, atlas):
     return ends
 
 
-def direction(words, prior, atlas, replies=()):
+def direction(words, prior, atlas, replies=(), *, saved=""):
     """Compare towns. A comma fragment or an explicit map request may need help with a misheard name."""
     pair = match(DIRECTION, words)
     if not pair:
@@ -550,10 +574,15 @@ def direction(words, prior, atlas, replies=()):
     if not subject.options[0].qualifier and prior.personal(name):
         return None
     one, two = subject.place, anchor.place
+    credited = saved and not saved.endswith(CLARIFY)
+    if credited:
+        one, two = subject.ranked(atlas), anchor.ranked(atlas)
     if not one or not two:
         return Found((), answer=CLARIFY)
     side = "north of" if one.lat > two.lat else "south of" if one.lat < two.lat else "at the same latitude as"
     answer = f"{atlas.spoken_name(one)} is {side} {atlas.spoken_name(two)}."
+    if credited and answer != saved:
+        return Found((), answer=COMPLETE)
     return Found((one, two), answer=answer, pairs=((one, two),))
 
 
@@ -780,12 +809,12 @@ def _geography(words, prior, atlas, notes, intent, *, saved=""):
             if not town.place:
                 return Found((), answer=CLARIFY)
             return _nearby(town.name, cities, prior, atlas, clarifying=True)
-        return direction(request.previous, prior, atlas, replies)
+        return direction(request.previous, prior, atlas, replies, saved=saved)
     if match(CHALLENGE, words) and match(CITIES, previous):
         words = previous
     if cities := match(CITIES, words):
         return _nearby(cities["b"], cities, prior, atlas)
-    return direction(words, prior, atlas)
+    return direction(words, prior, atlas, saved=saved)
 
 
 def _nearby(name, cities, prior, atlas, *, clarifying=False):
@@ -816,14 +845,20 @@ def _it(text, history, atlas, notes):
         return None  # The repeated request supplies no new evidence for a pending town.
     if kind == "show" and not before and topic and match(ABOUT, history.words):
         # A discussion is not a display. Resolve only the user's name, never a guess from a model.
-        places, doubt = atlas.named(topic)
+        places, doubt = atlas.named(topic, countries=reference not in TOWNS)
         if len(places) == 1 and not doubt and not history.personal(topic):
             if not about_a_person(history.words, "\n".join(s.text for s in notes(history.words))):
                 return history.words, atlas.describe(places)
         # A discussion about a person may still have a location verified by a note below.
     if before and not before.places:
         return history.words, before
-    if reference == "whole" and before:
+    if reference in TOWNS and before:
+        towns = _eligible(before.places, reference)
+        if not towns:
+            return None
+        if towns != before.places:
+            return history.words, atlas.describe(towns)
+    if reference in ("whole", "towns") and before:
         # A whole-map replay includes all the original endpoints or namesakes.
         return history.words, atlas.describe(before.places) if before.kind == "where" else before
     (key,) = keys
@@ -833,14 +868,14 @@ def _it(text, history, atlas, notes):
             return history.words, before
         # A directional question may have a subject. A symmetric one never does.
         if (
-            reference != "single"
+            reference not in SINGULAR
             and key == "a"
             and parts["a"].lower() == "it"
             and before.ways in (("", "from"), ("", "to"))
         ):
             place = before.endpoint(0)
-    if not place:
-        if reference == "single" and not before and not topic and atlas.load():
+    if not place or not _eligible((place,), reference):
+        if reference in SINGULAR and not before and not topic and atlas.load():
             return history.words, Found((), answer=COMPLETE)
         return None
     start, end = parts.span(key)

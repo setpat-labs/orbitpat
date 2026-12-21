@@ -215,6 +215,93 @@ class FollowTest(unittest.TestCase):
             history += tuple(pair(words, answer))
         return history
 
+    def test_only_a_unique_town_can_retract_an_unsupported_qualifier(self):
+        start = "How far is it from Lisbon to"
+        for bad, reply, regions in (
+            ("Madrid Portugal?", "Madrid.", ["Lisbon", "Madrid"]),
+            ("Paris, Germany?", "Paris.", []),
+            ("Reading, Germany?", "Reading.", []),
+            ("Kansas City, Texas?", "Kansas City.", []),
+            ("Kansas City, Texas?", "United States.", []),
+            ("Madrid, Portugal?", "Lisbon.", []),
+            ("Madrid, Portugal?", "Porto.", ["Lisbon", "Porto"]),
+            ("Madrid, Portugal?", "Paris.", []),
+        ):
+            with self.subTest(bad=bad, reply=reply):
+                history = self.chat([start, bad])
+                found = self.look_up(reply, history)
+                self.assertEqual([p.region for p in found.places], regions)
+                if not regions:
+                    self.assertIn("Which town", found.answer)
+
+    def test_clarifying_nearby_namesakes_keeps_both_distance_slots(self):
+        start = ["How far is it from Kansas City to", "Paris in miles?"]
+        for clues, final, regions in (
+            (["Kansas City, Kansas."], "Texas.", ["Kansas", "Texas"]),
+            (["Texas."], "Kansas.", ["Kansas", "Texas"]),
+            (["United States."], "Kansas.", ["Kansas", "Texas"]),
+            (["Kansas City, United States.", "France."], "Missouri.", ["Missouri", "Île-de-France"]),
+            (["Kansas City, Texas.", "Texas."], "Kansas.", ["Kansas", "Texas"]),
+            (["Kansas.", "Kansas City, Missouri."], "Texas.", ["Kansas", "Texas"]),
+        ):
+            with self.subTest(clues=clues, final=final):
+                history = self.chat(start)
+                for clue in clues:
+                    found = self.look_up(clue, history)
+                    self.assertFalse(found.places)
+                    history += tuple(pair(clue, found.answer))
+                found = self.look_up(final, history)
+                self.assertEqual([p.region for p in found.places], regions)
+                self.assertTrue(found.miles)
+
+    def test_saved_namesake_needs_a_consistent_answer_and_compatible_clues(self):
+        direction = "Is Kansas City north of Paris?"
+        answer = "Kansas City in Missouri is north of Paris in Texas."
+        start = "How far is it from Lisbon to"
+        distance = (
+            "In a straight line, Lisbon is about 4,400 miles from Kansas City in Missouri. Any real route is longer."
+        )
+        for words, saved, regions in (
+            (
+                ["Is Paris north of Cambridge?", "Great, France.", "England."],
+                follow.CLARIFY,
+                ["Île-de-France", "England"],
+            ),
+            ([direction, "Texas."], answer, ["Missouri", "Texas"]),
+            ([direction, "Kansas.", "Texas."], answer, []),
+            ([direction, "Texas."], answer.replace("north", "south"), []),
+            ([start, "Kansas City, Texas in miles?", "United States."], distance, ["Lisbon", "Missouri"]),
+            ([start, "Kansas City, Texas in miles?", "Kansas."], distance, []),
+        ):
+            with self.subTest(words=words, saved=saved):
+                turns = [Turn(w, "Hermes", answer=follow.CLARIFY, found="map (test)") for w in words]
+                if words[0] == start:
+                    turns[0].answer = "What is the destination from Lisbon?"
+                    turns[0].found = ""
+                turns[-1].answer = saved
+                follow.restore_depths(turns)
+                history = tuple(m for t in turns for m in pair(t.words, t.answer))
+                snippets = follow.look_up(
+                    "Show me the map again.", history, True, self.atlas, notes, lambda *_: [], turns=turns
+                )
+                self.assertEqual([p.region for s in snippets for p in s.found.places], regions)
+
+    def test_town_reference_selects_only_towns_from_a_mixed_lookup(self):
+        country = self.atlas.named("Portugal")[0][0]
+        city = self.atlas.named("Lisbon")[0][0]
+        first = Turn("Show me a map.", "Hermes", answer="Located.", found="map (test)")
+        first.lookup = self.atlas.describe([country, city])
+        history = tuple(pair(first.words, first.answer))
+        for words, expected in (
+            ("Show me that city on the map.", [city]),
+            ("Show me those towns on the map.", [city]),
+            ("Show me the map again.", [country, city]),
+            ("Show me that place on the map.", []),
+        ):
+            with self.subTest(words=words):
+                snippets = follow.look_up(words, history, True, self.atlas, notes, lambda *_: [], turns=[first])
+                self.assertEqual([p for s in snippets for p in s.found.places], expected)
+
     def test_correcting_a_town_keeps_its_stem_and_the_other_endpoint(self):
         row = "porto portugal|Porto Portugal|US|Example|38|-80|20000|".replace("|", "\t")
         self.atlas.file.write_text(FILE.replace("\nend\n", f"\n{row}\nend\n"))

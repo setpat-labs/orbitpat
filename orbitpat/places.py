@@ -332,7 +332,7 @@ class Atlas:
 
     # Names
 
-    def named(self, words, countries=True, *, merge_nearby=True):
+    def named(self, words, countries=True, *, separate_regions=False):
         """(places with this name, how much that is in doubt: "" not at all, "?" it is also a word, "!" very much)."""
         words = words.strip(" ,")
         kind = KIND.match(words)
@@ -351,13 +351,18 @@ class Atlas:
             # The spelling may be an alias registered for both the country and its capital.
             return self._capital(place, fold(words)), ""
         if rows:
-            return self._towns(rows, merge_nearby=merge_nearby), "" if kind else rows[0].split("\t")[7].replace("c", "")
+            return self._towns(rows, separate_regions=separate_regions), "" if kind else rows[0].split("\t")[7].replace(
+                "c", ""
+            )
         # "in" may belong to either the town or its region. Prefer a comma,
         # then try the longest town name that leaves a matching qualifier.
         for split in [*re.finditer(", ", words), *reversed(list(re.finditer(" in ", words)))]:
             town, qualifier = words[: split.start()], words[split.end() :]
             towns = self._towns(
-                self.towns.get(fold(town), ()), self._country(qualifier), fold(qualifier), merge_nearby=merge_nearby
+                self.towns.get(fold(town), ()),
+                self._country(qualifier),
+                fold(qualifier),
+                separate_regions=separate_regions,
             )
             if towns:
                 return towns, ""
@@ -365,7 +370,7 @@ class Atlas:
         # suffix. A matching town must actually be in that country.
         matches = []
         for town, country in self._spoken_countries(words):
-            matches.extend(self._towns(self.towns[fold(town)], country, merge_nearby=merge_nearby))
+            matches.extend(self._towns(self.towns[fold(town)], country, separate_regions=separate_regions))
         return list(dict.fromkeys(matches)), ""
 
     def _spoken_countries(self, words):
@@ -398,7 +403,7 @@ class Atlas:
     def _country(self, words):
         return self.country_names.get(fold(re.sub(r"^the ", "", words, flags=re.IGNORECASE)))
 
-    def _towns(self, rows, country=None, area=None, *, merge_nearby=True):
+    def _towns(self, rows, country=None, area=None, *, separate_regions=False):
         places = []
         for row in rows:
             _, name, code, region, lat, lon, people, marks = row.split("\t")
@@ -418,7 +423,14 @@ class Atlas:
                 qualifier=qualifier,
                 doubtful=bool(marks.replace("c", "")),
             )
-            if not merge_nearby or all(distance(town, other) > TWICE for other in places):
+            # A region can distinguish adjacent namesakes during clarification.
+            # Still merge nearby districts in the same region, as on a fresh map.
+            if all(
+                separate_regions
+                and (town.country, town.region) != (other.country, other.region)
+                or distance(town, other) > TWICE
+                for other in places
+            ):
                 places.append(town)
         # A region name can match in several countries. Keep that distinction
         # even when a distance or a follow-up shows just one of these towns.

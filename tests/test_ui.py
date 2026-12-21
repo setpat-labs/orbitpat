@@ -4228,6 +4228,100 @@ nice|Nice|FR|Provence|43.70|7.26|342000|
         self.asked.clear()
         return app
 
+    def test_repeated_town_retracts_a_bad_qualifier_without_losing_units(self):
+        self.conversation_map()
+        for auto in (False, True):
+            for bad, town, distance, region in (
+                ("Madrid Portugal?", "Madrid", "500 kilometres", "Madrid"),
+                ("Madrid, Portugal?", "Madrid", "500 kilometres", "Madrid"),
+                ("Madrid in Portugal?", "Madrid", "500 kilometres", "Madrid"),
+                ("Vigo, France?", "Vigo", "390 kilometres", "Galicia"),
+                ("Hamburg, France in miles?", "Hamburg", "1,400 miles", "Hamburg"),
+            ):
+                with self.subTest(auto=auto, bad=bad):
+                    self.voice_chat(auto)
+                    self.spoken_turn("How far is it from Lisbon to")
+                    self.assertIn("Which town", self.spoken_turn(bad))
+                    self.spoken_turn("Which model is loaded?")
+                    app = self.voice_chat(auto, reopen=True)
+                    answer = self.spoken_turn(town + ".")
+                    self.assertIn(distance, answer)
+                    markers = app.last_map
+                    self.assertEqual([(p.name, p.region) for p in markers], [("Lisbon", "Lisbon"), (town, region)])
+                    self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+                    for _ in range(2):
+                        app = self.voice_chat(auto, reopen=True)
+                        self.assertFalse(app.last_map or app.mapped_places)
+                        self.assertEqual(self.spoken_turn("Show me the map again."), answer)
+                        self.assertEqual(app.last_map, markers)
+
+    def test_state_clues_refine_either_endpoint_while_the_other_is_pending(self):
+        from .test_follow import FILE
+
+        map_file(self.data, FILE)
+        for auto in (False, True):
+            for start, clue, final, regions in (
+                (("Is Kansas City north of Paris?",), "Kansas City, Kansas.", "Texas.", ("Kansas", "Texas")),
+                (("Is Paris north of Kansas City?",), "Kansas.", "Texas.", ("Texas", "Kansas")),
+                (("How far is it from Kansas City to", "Paris in miles?"), "Kansas.", "Texas.", ("Kansas", "Texas")),
+                (
+                    ("How far is it from Paris to", "Kansas City in miles?"),
+                    "Texas.",
+                    "Kansas City, Kansas.",
+                    ("Texas", "Kansas"),
+                ),
+                (("Is Kansas City north of Paris?",), "Texas.", "Missouri.", ("Missouri", "Texas")),
+            ):
+                with self.subTest(auto=auto, start=start, clue=clue, final=final):
+                    app = self.voice_chat(auto)
+                    for words in start:
+                        self.spoken_turn(words)
+                    for _ in range(2):
+                        self.assertIn("Which town", self.spoken_turn(clue))
+                        self.assertFalse(app.picture or app.last_map)
+                    self.spoken_turn("Why not?")
+                    self.spoken_turn("What model are you using?")
+                    app = self.voice_chat(auto, reopen=True)
+                    answer = self.spoken_turn(final)
+                    markers = app.last_map
+                    self.assertEqual(tuple(p.region for p in markers), regions)
+                    if len(start) == 2:
+                        self.assertIn("380 miles", answer)
+                    self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+                    app = self.voice_chat(auto, reopen=True)
+                    self.assertEqual(self.spoken_turn("Show me the map again."), answer)
+                    self.assertEqual(app.last_map, markers)
+
+    def test_city_requests_do_not_redisplay_countries_or_disputed_areas(self):
+        self.conversation_map()
+        for auto in (False, True):
+            for source, kind, prompt, city in (
+                ("Portugal", "country", "Show me that city on the map.", "Lisbon"),
+                ("Crimea", "area", "Show me that town on the map.", "Simferopol"),
+                ("Portugal", "country", "Where is that town on the map?", "Lisbon"),
+            ):
+                with self.subTest(auto=auto, source=source, prompt=prompt):
+                    app = self.voice_chat(auto)
+                    original = self.spoken_turn(f"Show me a map of {source}.")
+                    self.assertEqual(app.last_map[0].kind, kind)
+                    self.assertIn("Which town", self.spoken_turn(prompt))
+                    self.assertFalse(app.picture)
+                    self.assertIn(source, self.spoken_turn("Which city did you just show me?"))
+                    self.assertEqual(self.spoken_turn("Show me that place on the map."), original)
+                    self.spoken_turn("Which model is loaded?")
+                    app = self.voice_chat(auto, reopen=True)
+                    self.assertIn("Which town", self.spoken_turn(prompt))
+                    self.assertFalse(app.picture or app.last_map or app.mapped_places)
+                    self.spoken_turn("Why not?")
+                    self.spoken_turn("What model are you using?")
+                    app = self.voice_chat(auto, reopen=True)
+                    answer = self.spoken_turn(city + ".")
+                    self.assertEqual([(p.kind, p.name) for p in app.last_map], [("town", city)])
+                    self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+                    app = self.voice_chat(auto, reopen=True)
+                    self.assertEqual(self.spoken_turn("Show me the map again."), answer)
+                    self.assertEqual(app.last_map[0].name, city)
+
     def test_replacements_survive_rejected_regions_and_repeated_map_prompts(self):
         self.conversation_map()
         split = ("How far is it from Hamburg to", "Paris in miles?")
