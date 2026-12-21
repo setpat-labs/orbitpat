@@ -218,7 +218,7 @@ class Talk:
             a_map
             or map_topic(words)
             or device_question(words)
-            or follow.local(words, follow.previous(self.history, depth))
+            or follow.local(words, follow.recent(self.history, depth))
             or self.hermes.known(words, recent)
         )
 
@@ -254,14 +254,15 @@ class Talk:
         turn = self.turn
         topic = map_topic(words)
         shown = self.last_map if topic == "last" else self.mapped_places
-        previous = follow.previous(self.history, self.turns[-1].map_depth - 1)
+        prior = follow.recent(self.history, self.turns[-1].map_depth - 1)
+        once = self.mode != "hermes"
 
         def answer():
             # A request to show the map again may resolve to an actual lookup.
             # Other map metadata needs neither notes nor a Wikipedia search.
             about = ""
             use_map = not self.hermes.known(words, history)
-            if use_map and (reason := follow.explain(words, previous, self.atlas)):
+            if use_map and (reason := follow.explain(words, prior, self.atlas, once=once)):
                 return reason
             if topic and use_map:
                 about = self.atlas.about(words, shown)
@@ -271,8 +272,8 @@ class Talk:
             if turn != self.turn:
                 raise RuntimeError("nobody waits for it any more")
             place = next((snippet.found for snippet in snippets if isinstance(snippet, OnTheMap)), None)
-            if use_map and not place and follow.context_map(words):
-                return follow.unresolved(previous, self.atlas, about)
+            if use_map and not place and follow.map_reference(words):
+                return follow.unresolved(prior, self.atlas, about)
             if about and not place:
                 return about  # No sources contributed to the capability answer.
             self.events.put((turn, "found", credits(snippets)))

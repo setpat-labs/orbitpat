@@ -8,21 +8,18 @@ import re
 from dataclasses import dataclass, replace
 
 from . import safety
-from .context import about_a_person, own_people
+from .context import about_a_person
 from .places import LINE, MAP, Found, fold, looks_like_name, map_topic, match, question, ways
 from .router import device_question
 
 THANKS = re.compile(r"^(?:(?:thanks|thank you|great|nice|cool)[,.!]* )+", re.IGNORECASE)
 MEANT = r"(?:it|that|this|they)"
 REFERENCE = r"(?:the|that|this) (?:town|city|place)"
-RETRY = (
-    rf"(?:(?P<map>show me (?:(?:a|the) map(?: again)?|{MAP}))|find out where it is)(?:,? please)?",
-    rf"(?P<map>show me (?:(?:a|the) map of (?:{REFERENCE}|them)|(?:{REFERENCE}|them) {MAP}))(?:,? please)?",
-    rf"(?P<map>show them {MAP})(?:,? please)?",
-)
+RETRY = (rf"(?:(?P<map>show me (?:(?:a|the) map(?: again)?|{MAP}))|find out where it is)(?:,? please)?",)
 ABOUT = (r"(?:tell me (?:a little |more )?about|what do you know about|(?:no,? )?i (?:meant?|said)) (?P<a>.+)",)
 CLIP = (r"how far is it from (?P<a>.+?) to",)
 CONTINUE = (rf"(?:or )?is it from (?P<a>.+?) to (?P<b>.+?){LINE}",)
+DESTINATION = re.compile(rf"(?P<b>.+?){LINE}", re.I)
 DIRECTION = (
     r"(?:(?:is |(?P<map>show me a map of ))?(?P<a>.+?)(?P<comma>,)? )?(?:in the )?(north|south) of (?P<b>.+?)",
 )
@@ -75,7 +72,7 @@ class _History:
 
     def relevant(self):
         recent = self
-        while recent.depth and device_question(recent.words) and not safety.given(recent.answer):
+        while recent.depth and interjection(recent.words, recent.answer):
             recent = recent.earlier()
         return recent
 
@@ -83,26 +80,43 @@ class _History:
     def previous(self):
         return self.words if self.depth and not safety.given(self.answer) else ""
 
+    @property
+    def clarifying(self):
+        return bool(self.previous and self.answer.endswith(CLARIFY))
 
-def previous(history, depth):
+    def personal(self, name):
+        return about_a_person(name, "\n".join(turn["content"] for turn in self.messages[::2]))
+
+
+def interjection(words, answer):
+    return device_question(words) and not safety.given(answer)
+
+
+def continues(turn):
+    """Only these saved turns can depend on an earlier place or pass it through."""
+    return (
+        turn.map_credit or interjection(turn.words, turn.answer) or turn.answer == CLARIFY and map_reference(turn.words)
+    )
+
+
+def recent(history, depth=None, turns=()):
     """The same uninterrupted exchange for preloading, explanations and map references."""
-    return _History(history, min(depth, len(history) // 2)).relevant().previous
+    count = len(history) // 2
+    return _History(history, count if depth is None else min(depth, count), turns).relevant()
 
 
 def look_up(words, history, right_after, atlas, notes, wiki, *, depth=None, turns=()):
     """Use the resolved places for the map. Only a text source needs an expanded question."""
-    count = len(history) // 2
-    recent = _History(history, count if depth is None else min(depth, count), turns).relevant()
-    full, found = words, _geography(words, recent.previous if right_after else "", atlas)
+    prior = recent(history, depth if right_after else 0, turns)
+    full, found = words, _geography(words, prior, atlas)
     if not found and right_after:
-        full, found = _complete(words, recent, atlas, notes)
+        full, found = _complete(words, prior, atlas, notes)
     return atlas.look_up(full, lambda text: wiki(text, history), found)
 
 
 def complete(words, history, atlas, notes, *, depth=None):
     """Expand a clear reference for text-only callers. Never pick one of several possible pairs."""
-    count = len(history) // 2
-    full, found = _complete(words, _History(history, count if depth is None else min(depth, count)), atlas, notes)
+    full, found = _complete(words, recent(history, depth), atlas, notes)
     if found and found.kind == "far" and len(found.pairs) == 1 and not question(full)[0]:
         one, two = map(atlas.reference, found.places)
         unit = " in miles" if found.miles else ""
@@ -136,7 +150,7 @@ def _before(history, atlas, notes):
     words = history.words
     earlier = history.earlier().relevant()
     # A saved map credit can restore a geographic lookup, never evidence of a display.
-    found = _geography(words, earlier.previous, atlas) if not turn or turn.map_credit else None
+    found = _geography(words, earlier, atlas) if not turn or turn.map_credit else None
     if not found:
         _, found = _complete(words, earlier, atlas, notes)
     found = found or atlas.find(words)
@@ -171,35 +185,52 @@ def retry_request(words):
     return match(RETRY, THANKS.sub("", words))
 
 
-def context_map(words):
-    """Map requests with a missing subject, distinct from other kinds of maps."""
+def map_reference(words):
+    """Use the map parser's subject, whichever verb introduced it."""
     retry = retry_request(words)
-    if retry and retry["map"]:
-        return True
+    if retry:
+        return "whole" if retry["map"] else ""
     kind, parts = question(words)
-    return kind == "show" and parts["a"].lower() in ("it", "there", "that", "this", "they", "them")
+    if kind == "show":
+        name = parts["a"].lower()
+        if name in ("they", "them"):
+            return "whole"
+        if re.fullmatch(REFERENCE, name):
+            return "single"
+        if name in ("it", "there", "that", "this"):
+            return "pronoun"
+    return ""
 
 
-def local(words, previous):
+def local(words, prior):
     """Avoid starting a model while a possible follow-up is being resolved."""
     return (
-        context_map(words)
+        map_reference(words)
         or match((*CLIP, *CONTINUE, *CITIES, *DIRECTION, *CHALLENGE, "why not"), words)
         or APART.fullmatch(words.rstrip(" ?!."))
-        or match(CLIP, previous)
-        and looks_like_name(words.rstrip(" ?!."))
+        or (match(CLIP, prior.previous) or prior.clarifying)
+        and destination(words)
     )
 
 
-def unresolved(previous, atlas, about):
+def unresolved(prior, atlas, about):
     if not atlas.load():
         return "The offline map is unavailable on this device."
-    if about and not (match(ABOUT, previous) or direction(previous, atlas)):
+    if about and not (match(ABOUT, prior.previous) or prior.clarifying):
         return about
     return CLARIFY
 
 
-def direction(words, atlas):
+def _qualified(name, reply, atlas):
+    """Accept either the complete town name or just the requested region."""
+    if not reply:
+        return name
+    if name and atlas.named(f"{name}, {reply}")[0]:
+        return f"{name}, {reply}"
+    return reply
+
+
+def direction(words, prior, atlas, reply=""):
     """Compare towns. A comma fragment or an explicit map request may need help with a misheard name."""
     pair = match(DIRECTION, words)
     if not pair:
@@ -207,28 +238,43 @@ def direction(words, atlas):
     anchor, unclear_anchor = atlas.named(pair["b"])
     if not anchor or anchor[0].kind != "town":
         return None
-    if not pair["a"] or pair["a"].lower() == "in the":
-        return Found((), answer=CLARIFY)
-    subject, unclear_subject = atlas.named(pair["a"])
-    if not subject:
-        if (pair["map"] or pair["comma"]) and looks_like_name(pair["a"]):
-            return Found((), answer=f"I can't identify {pair['a']} reliably on my offline map. {CLARIFY}")
+    name = pair["a"] if pair["a"] and pair["a"].lower() != "in the" else ""
+    other = pair["b"]
+    if reply and (unclear_anchor or len(anchor) != 1):
+        other = _qualified(other, reply, atlas)
+        anchor, unclear_anchor = atlas.named(other)
+        if not anchor or anchor[0].kind != "town":
+            return None
+    elif reply:
+        name = _qualified(name, reply, atlas)
+    if not anchor[0].qualifier and prior.personal(other):
         return None
-    if subject[0].kind != "town":
+    if not name:
+        return Found((), answer=CLARIFY)
+    subject, unclear_subject = atlas.named(name)
+    if not subject:
+        if (pair["map"] or pair["comma"]) and looks_like_name(name):
+            return Found((), answer=f"I can't identify {name} reliably on my offline map. {CLARIFY}")
+        return None
+    if subject[0].kind != "town" or not subject[0].qualifier and prior.personal(name):
         return None
     if unclear_subject or len(subject) != 1 or unclear_anchor or len(anchor) != 1:
         return Found((), answer=CLARIFY)
     one, two = subject[0], anchor[0]
     side = "north of" if one.lat > two.lat else "south of" if one.lat < two.lat else "at the same latitude as"
-    return Found((one, two), answer=f"{one.name} is {side} {two.name}.", pairs=((one, two),))
+    answer = f"{atlas.spoken_name(one)} is {side} {atlas.spoken_name(two)}."
+    return Found((one, two), answer=answer, pairs=((one, two),))
 
 
-def explain(words, previous, atlas):
+def explain(words, prior, atlas, *, once):
     """Map replies which need no source credit. Never give these to an unrelated 'why not?'."""
+    previous = prior.previous
     if (start := match(CLIP, words)) and looks_like_name(start["a"]):
+        if once:
+            return "Please give both the starting town and destination in one question."
         return f"What is the destination from {start['a']}?"
     if match(("why not",), words) and (
-        context_map(previous) or map_topic(previous) in ("show", "capability") or direction(previous, atlas)
+        map_reference(previous) or map_topic(previous) in ("show", "capability") or prior.clarifying
     ):
         if not atlas.load():
             return "The offline map is unavailable on this device."
@@ -238,32 +284,68 @@ def explain(words, previous, atlas):
     return ""
 
 
-def _geography(words, previous, atlas):
-    """Resolve a split question only across the immediately preceding matching start."""
+def destination(words):
+    end = DESTINATION.fullmatch(words.rstrip(" ?!."))
+    return end if end and looks_like_name(end["b"]) else None
+
+
+def _same_origin(first, second, atlas):
+    if fold(first) == fold(second):
+        return True
+    a, doubt = atlas.named(first)
+    b, other = atlas.named(second)
+    return not (doubt or other) and len(a) == len(b) == 1 and a[0].identity == b[0].identity
+
+
+def _geography(words, prior, atlas):
+    """A short reply belongs only to the last uninterrupted question or its clarification."""
+    previous = prior.previous
+    pending = None
+    if prior.clarifying and (reply := destination(words)):
+        request = prior
+        # A town alone may itself have needed clarification. Keep the operation
+        # that asked for it, within the same depth and safety limits as a replay.
+        while request.clarifying and (town := destination(request.words)):
+            pending = town
+            request = request.earlier().relevant()
+        previous = request.previous
+        if map_reference(previous):
+            topic = match(ABOUT, request.earlier().relevant().previous)
+            name = _qualified(topic["a"] if topic else "", reply["b"], atlas)
+            places, doubt = atlas.named(name)
+            if places and not doubt and (places[0].qualifier or not prior.personal(name)):
+                return atlas.describe(places) if len(places) == 1 else Found((), answer=CLARIFY)
+        if match(DIRECTION, previous):
+            return direction(previous, prior, atlas, reply["b"])
     if start := match(CLIP, previous):
         if end := match(CONTINUE, words):
-            if fold(start["a"]) != fold(end["a"]):
+            if not _same_origin(start["a"], end["a"], atlas):
                 return Found((), answer="The starting town changed. Which two towns should I measure between?")
             return atlas.between(end["a"], end["b"], end["unit"], ways(end)) or Found((), answer=CLARIFY)
-        destination = words.rstrip(" ?!.")
-        places, doubt = atlas.named(destination)
-        if places and not doubt:
-            if len(places) != 1:
-                return Found((), answer=CLARIFY)
-            return atlas.between(start["a"], places[0], ways=("from", "to")) or Found((), answer=CLARIFY)
+        if end := destination(words):
+            name = _qualified(pending["b"] if pending else "", end["b"], atlas)
+            places, doubt = atlas.named(name)
+            if places and not doubt:
+                if len(places) != 1:
+                    return Found((), answer=CLARIFY)
+                unit = end["unit"] or (pending and pending["unit"])
+                return atlas.between(start["a"], places[0], unit, ("from", "to")) or Found((), answer=CLARIFY)
     if match(CHALLENGE, words) and match(CITIES, previous):
         words = previous
     if cities := match(CITIES, words):
+        if prior.personal(cities["b"]):
+            return None
         return atlas.nearby_city(cities["b"], cities["side"].lower())
-    return direction(words, atlas)
+    return direction(words, prior, atlas)
 
 
 def _it(text, history, atlas, notes):
+    reference = map_reference(text)
     retry = retry_request(text)
-    if retry:
+    if retry or reference in ("whole", "single"):
         # A clipped start followed by the whole question is still one request.
         if clipped(history.words):
-            history = history.earlier()
+            history = history.earlier().relevant()
             if not history.depth or safety.given(history.answer):
                 return None
         text = "Show me a map of it"
@@ -277,21 +359,25 @@ def _it(text, history, atlas, notes):
     if kind == "show" and not before and (topic := match(ABOUT, history.words)):
         # A discussion is not a display. Resolve only the user's name, never a guess from a model.
         places, doubt = atlas.named(topic["a"])
-        personal = own_people("\n".join(turn["content"] for turn in history.messages[::2]))
-        if len(places) == 1 and not doubt and not personal & set(re.findall(r"\w+", topic["a"])):
+        if len(places) == 1 and not doubt and not history.personal(topic["a"]):
             if not about_a_person(history.words, "\n".join(s.text for s in notes(history.words))):
                 return history.words, atlas.describe(places)
         # A discussion about a person may still have a location verified by a note below.
-    if retry and retry["map"] and before:
+    if reference == "whole" and before:
         # A whole-map replay includes all the original endpoints or namesakes.
         return history.words, atlas.describe(before.places) if before.kind == "where" else before
     (key,) = keys
     place = _place(history, atlas, notes, before)
     if before and before.kind == "far":
-        if kind == "show" and not retry:
+        if kind == "show" and reference == "pronoun":
             return history.words, before
         # A directional question may have a subject. A symmetric one never does.
-        if key == "a" and parts["a"].lower() == "it" and before.ways in (("", "from"), ("", "to")):
+        if (
+            reference != "single"
+            and key == "a"
+            and parts["a"].lower() == "it"
+            and before.ways in (("", "from"), ("", "to"))
+        ):
             place = before.endpoint(0)
     if not place:
         return None
@@ -308,8 +394,7 @@ def _next(text, history, atlas, notes):
     said = NEXT.fullmatch(text)
     if not said or not said.start("a"):
         return None
-    own = own_people("\n".join(turn["content"] for turn in history.messages[::2]))
-    if own & set(re.findall(r"\w+", said["a"])):
+    if history.personal(said["a"]):
         return None
     places, doubt = atlas.named(said["a"])
     if not places or doubt:

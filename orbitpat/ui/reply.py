@@ -154,4 +154,6 @@ class Reply:
             self.speech_engine.cancel_hearing()
         self.next_request()
         self.silence()
+        if self.writing and self.mode == "hermes" and not self.taken:
+            self.transcript.interrupt()
         self.writing, self.draft = False, ""

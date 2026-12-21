@@ -628,7 +628,7 @@ class Atlas:
         if len(pairs) > 2:
             firsts, seconds = (list(dict.fromkeys(places)) for places in zip(*pairs, strict=True))
             name, towns = (one, firsts) if len(firsts) > 1 else (two, seconds)
-            one, two = (self._full_name(town, towns) for town in towns[:2])
+            one, two = (self.spoken_name(town, towns) for town in towns[:2])
             answer = f"There are several places called {name.strip(' ,')}, such as {one} and {two}."
             return Found(
                 tuple(towns[:2]),
@@ -642,7 +642,7 @@ class Atlas:
         for first, second in pairs:
             number = rounded(distance(first, second) / (MILE if miles else 1))
             unit = ("mile" if miles else "kilometre") + "s" * (number != "1")
-            one, two = self._full_name(first, a), self._full_name(second, b)
+            one, two = self.spoken_name(first, a), self.spoken_name(second, b)
             sentences.append(f"{one} is about {number} {unit} from {two}.")
             lines.append(f"{number} {unit if miles else 'km'}, straight line")
         answer = " ".join(["In a straight line,", *sentences, "Any real route is longer."])
@@ -658,7 +658,7 @@ class Atlas:
             t for t in known if (t.country, t.region) != (place.country, place.region) or distance(t, place) > TWICE
         ]
 
-    def _full_name(self, place, towns):
+    def spoken_name(self, place, towns=()):
         """ "Paris in Texas" or "Paris in France" if there are several places with this name."""
         if place.region_given:
             return f"{place.name} in {place.country if place.shared_region else place.region}"

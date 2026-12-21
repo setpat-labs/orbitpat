@@ -11,7 +11,7 @@ import re
 import textwrap
 from dataclasses import asdict, dataclass
 
-from . import follow, processes
+from . import follow, processes, safety
 from .models import SideModel, tidy
 
 RECENT = 4  # Exchanges that stay word for word when older ones are summed up.
@@ -47,6 +47,7 @@ class Turn:
     last_map = ()  # All markers from one successful display, even if they appeared on earlier maps too.
     lookup = None  # The resolved question, even when the picture failed.
     map_depth = 1
+    interrupted = False  # Only the gap is saved, never the abandoned question.
 
     @property
     def map_credit(self):
@@ -76,21 +77,41 @@ class Transcript:
         texts = summary + [text for turn in turns for text in (turn.words, turn.speaker, turn.answer, turn.found)]
         if not all(isinstance(text, str) for text in texts):
             raise TypeError("not text")
-        # A source credit lets us reconstruct a chain of lookups, never a display.
-        # Only a successful retry may reach back over its clipped start.
+        for index in data.get("interruptions", []):
+            if not isinstance(index, int) or not 0 <= index < len(turns):
+                raise ValueError("invalid interruption")
+            turns[index].interrupted = True
+        # A source credit restores lookup context, never a display. Status questions
+        # consume a turn of history but keep the same subject as in a live conversation.
         for i, turn in enumerate(turns[1:], 1):
             previous = turns[i - 1]
-            if turn.map_credit:
+            if previous.interrupted or safety.given(previous.answer):
+                continue
+            if follow.continues(turn):
                 turn.map_depth = previous.map_depth + 1
-                if i >= 2 and follow.clipped(previous.words) and follow.retry_request(turn.words):
+                if (
+                    i >= 2
+                    and turn.map_credit
+                    and follow.clipped(previous.words)
+                    and follow.retry_request(turn.words)
+                    and not turns[i - 2].interrupted
+                ):
                     turn.map_depth = turns[i - 2].map_depth + 2
         self.summary, self.turns = summary, turns
         self.restored = bool(turns)
         self.skipped = max(0, len(turns) - WINDOW)
 
+    def interrupt(self):
+        """A cancelled or failed question must still break references after a restart."""
+        if self.turns and not self.turns[-1].interrupted:
+            self.turns[-1].interrupted = True
+            self.save()
+
     def save(self):
         """Replaces the file in one step, so that a crash leaves the old one or the new one."""
         data = {"summary": self.summary, "turns": [asdict(turn) for turn in self.turns]}
+        if gaps := [i for i, turn in enumerate(self.turns) if turn.interrupted]:
+            data["interruptions"] = gaps
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             handle = os.open(self._temporary(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

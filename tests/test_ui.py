@@ -4212,6 +4212,205 @@ stockholm|Stockholm|SE|Stockholm|59.3294|18.0687|975000|c
             self.wait_for(lambda: app.picture and app.chart_of is turn, "the current map")
         return app.response
 
+    def voice_chat(self, auto, *, reopen=False):
+        self.app.auto = False
+        if reopen:
+            self.reopen()
+        app = self.app
+        app.get_ready = mock.Mock()
+        app.listen_soon = lambda: None
+        if not reopen:
+            app.reset_chat()
+        app.auto, app.push_to_talk = auto, not auto
+        self.asked.clear()
+        return app
+
+    def test_status_keeps_credited_lookups_across_restart(self):
+        self.conversation_map()
+        start, status = "How far is it from Hamburg to", "What model are you using?"
+        replay, apart = "Show me the map again.", "How far apart are they?"
+        for auto in (False, True):
+            for questions, request, km in (
+                ((start, status, "Stockholm?"), replay, 810),
+                ((start, status, "Or is it from Hamburg to Stockholm?"), apart, 810),
+                ((start, "Stockholm?", status), replay, 810),
+                (("Is Lüneburg south of Hamburg?", status, apart), replay, 43),
+                ((start, "Paris?", status, "Paris, France?"), replay, 750),
+            ):
+                with self.subTest(auto=auto, questions=questions):
+                    app = self.voice_chat(auto)
+                    for words in questions:
+                        self.spoken_turn(words)
+                    self.assertFalse(self.asked)
+                    markers = app.last_map
+                    app = self.voice_chat(auto, reopen=True)
+                    self.assertFalse(app.last_map or app.mapped_places)
+                    self.assertIn(f"{km} kilometres", self.spoken_turn(request))
+                    self.assertEqual(app.last_map, markers)
+                    self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+
+    def test_status_cannot_bridge_an_interruption_or_a_new_topic(self):
+        self.conversation_map()
+        for auto in (False, True):
+            for interruption in (
+                "cancel",
+                "cancel before closing",
+                "Tell me a story.",
+                "My wife has chest pain.",
+                "reset",
+            ):
+                with self.subTest(auto=auto, interruption=interruption):
+                    app = self.voice_chat(auto)
+                    self.spoken_turn("How far is it from Hamburg to")
+                    if interruption.startswith("cancel"):
+                        with mock.patch.object(app, "work"):
+                            app.words = "Tell me about Vigo."
+                            app.show("review", "You asked", app.words)
+                            app.ask()
+                            app.stop_auto() if auto else app.stop_answer()
+                        app.auto = auto
+                        self.assertNotIn("Vigo", app.transcript.path.read_text())
+                    elif interruption == "reset":
+                        self.voice_chat(auto)
+                    else:
+                        with (
+                            mock.patch.object(app, "hermes_reply", app.hermes.reply)
+                            if "pain" in interruption
+                            else nullcontext()
+                        ):
+                            self.spoken_turn(interruption)
+                    if interruption != "cancel before closing":
+                        self.spoken_turn("What model are you using?")
+                    app = self.voice_chat(auto, reopen=True)
+                    self.spoken_turn("Stockholm?")
+                    self.assertFalse(app.picture or app.last_map)
+
+    def test_split_origins_use_unique_town_identities(self):
+        self.conversation_map()
+        for auto in (False, True):
+            app = self.voice_chat(auto)
+            for origin, repeated in (
+                ("Hamburg", "Hamburg, Germany"),
+                ("Lueneburg", "Lüneburg"),
+                ("Lüneburg", "Lueneburg"),
+                ("Paris, France", "Paris in France"),
+            ):
+                with self.subTest(auto=auto, origin=origin):
+                    self.spoken_turn(f"How far is it from {origin} to")
+                    self.assertIn("straight line", self.spoken_turn(f"Or is it from {repeated} to Stockholm?"))
+            for origin, repeated in (("Hamburg", "Vigo"), ("Paris, France", "Paris, Texas")):
+                self.spoken_turn(f"How far is it from {origin} to")
+                self.assertIn("changed", self.spoken_turn(f"Or is it from {repeated} to Stockholm?"))
+                self.assertIsNone(app.picture)
+            self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+
+    def test_spoken_direction_distinguishes_namesakes(self):
+        self.conversation_map()
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                app = self.voice_chat(auto)
+                answer = self.spoken_turn("Is Paris, Texas north of Paris, France?")
+                self.assertIn("Paris in Texas is south of Paris in France", answer)
+                self.assertIn("7,800 kilometres", self.spoken_turn("How far apart are they?"))
+                self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+
+    def test_map_references_distinguish_the_whole_map_from_one_town(self):
+        self.conversation_map()
+        for auto in (False, True):
+            for first in (
+                "Show me Lisbon and Madrid on the map.",
+                "Show me a map of Paris.",
+                "How far is it from Hamburg to Stockholm?",
+            ):
+                app = self.voice_chat(auto)
+                answer = self.spoken_turn(first)
+                markers = app.last_map
+                for plural in ("Can I see them on the map?", "Show a map of them.", "Show them on the map."):
+                    with self.subTest(auto=auto, first=first, plural=plural):
+                        self.assertEqual(self.spoken_turn(plural), answer)
+                        self.assertEqual(app.last_map, markers)
+                for singular in ("Show me that city on the map.", "Show me a map of that town."):
+                    with self.subTest(auto=auto, first=first, singular=singular):
+                        self.spoken_turn(first)
+                        self.assertIn("Which town", self.spoken_turn(singular))
+                        self.assertIsNone(app.picture)
+                        self.assertEqual(app.last_map, markers)
+                self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+            self.spoken_turn("Show me a map of Vigo.")
+            self.assertIn("Vigo", self.spoken_turn("Show me that city on the map."))
+
+    def test_ask_once_requests_a_complete_distance(self):
+        self.conversation_map()
+        app = self.voice_chat(False)
+        self.spoken_turn("Show me Vigo on the map.")
+        app.notes.find = mock.Mock(side_effect=AssertionError("Ask Once must never read notes"))
+        for tier in ("quick", "everyday", "deep"):
+            with self.subTest(tier=tier):
+                app.set_mode(tier)
+                answer = self.spoken_turn("How far is it from Hamburg to")
+                self.assertIn("both", answer)
+                self.assertIn("one question", answer)
+                self.assertIn("Stockholm", self.spoken_turn("Stockholm?"))
+                self.assertNotIn("Hamburg", app.ask_question)
+                self.assertFalse(app.history or app.picture or app.last_map)
+                self.assertIn("810 kilometres", self.spoken_turn("How far is it from Hamburg to Stockholm?"))
+                app.notes.find.assert_not_called()
+        app.set_mode("hermes")
+        self.assertEqual(app.mapped_names, ("Vigo",))
+
+    def test_personal_names_are_not_direction_markers(self):
+        self.conversation_map()
+        for auto in (False, True):
+            app = self.voice_chat(auto)
+            self.spoken_turn("My friend Sydney is in Kiel.")
+            self.spoken_turn("Which model is loaded?")
+            for words in (
+                "Is Sydney north of Hamburg?",
+                "Is Hamburg north of Sydney?",
+                "Which cities are north of Sydney?",
+            ):
+                with self.subTest(auto=auto, words=words):
+                    self.assertIn("Synthetic", self.spoken_turn(words))
+                    self.assertIsNone(app.picture)
+            self.assertIn("north of Hamburg", self.spoken_turn("Is Kiel north of Hamburg?"))
+            self.assertIn("south of Hamburg", self.spoken_turn("Is Sydney, Australia north of Hamburg?"))
+
+    def test_qualified_answers_to_map_and_distance_clarifications(self):
+        self.conversation_map()
+        for auto in (False, True):
+            for first, second, reply, expected in (
+                ("How far is it from Hamburg to", "Paris?", "Paris, France?", "750 kilometres"),
+                ("How far is it from Hamburg to", "Paris?", "France.", "750 kilometres"),
+                ("Tell me about Paris.", "Show me a map.", "Paris, Texas.", "Texas"),
+                ("Tell me about Paris.", "Show me a map.", "Texas.", "Paris"),
+                ("Show me Lisbon and Madrid on the map.", "Show me that city on the map.", "Madrid.", "Spain"),
+                ("Is Paris north of Hamburg?", None, "Paris, France.", "south of Hamburg"),
+                ("Is Hamburg north of Paris?", None, "France.", "north of Paris in France"),
+            ):
+                with self.subTest(auto=auto, first=first):
+                    app = self.voice_chat(auto)
+                    answer = self.spoken_turn(first)
+                    app.get_ready.reset_mock()
+                    self.asked.clear()
+                    if second:
+                        self.spoken_turn("What model are you using?")
+                        answer = self.spoken_turn(second)
+                    self.assertIn("Which town", answer)
+                    self.spoken_turn("Which model is loaded?")
+                    self.assertIn(expected, self.spoken_turn(reply))
+                    self.assertTrue(app.picture)
+                    self.assertFalse(self.asked or [c for c in app.get_ready.call_args_list if c.args])
+
+    def test_why_not_after_a_direction_is_not_a_map_capability_question(self):
+        self.conversation_map()
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                self.voice_chat(auto)
+                self.assertIn("north of Hamburg", self.spoken_turn("Is Kiel south of Hamburg?"))
+                self.assertIn("Synthetic", self.spoken_turn("Why not?"))
+                self.spoken_turn("Show me a map of Luinenburg, south of Hamburg.")
+                self.assertIn("offline", self.spoken_turn("Why not?"))
+
     def test_spoken_map_conversation(self):
         self.conversation_map()
         app = self.app
