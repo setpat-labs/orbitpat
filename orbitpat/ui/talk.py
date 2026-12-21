@@ -271,7 +271,7 @@ class Talk:
                 raise RuntimeError("nobody waits for it any more")
             place = next((snippet.found for snippet in snippets if isinstance(snippet, OnTheMap)), None)
             if use_map and not place and follow.map_reference(words):
-                return follow.unresolved(prior, self.atlas, about, once=once)
+                return follow.unresolved(prior, self.atlas, about, once=once, words=words)
             if once and place and place.answer.endswith(follow.CLARIFY):
                 return follow.COMPLETE
             if about and not place:

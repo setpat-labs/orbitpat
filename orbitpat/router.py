@@ -32,11 +32,12 @@ OPEN = (
     r"how (?:can|could|does|do|should|would)|recommend|suggest|help|rewrite|draft|story|poem|medical|"
     r"legal|investment|security|password|medication|symptoms"
 )
+GREETING = r"hello|hi|good morning|thanks|thank you"
 DIRECT = (
     r"capital of|spell|translate|define|synonym|antonym|opposite of|what is|what are|what's|who is|"
     r"who was|who wrote|when (?:is|was|did)|where (?:is|are|was)|how many|how much|how far|how old|"
     r"how tall|how long|what (?:city|country|color|colour|year|language|number)|convert|"
-    r"name (?:a|one|the)|say (?:hello|hi)|hello|hi|good morning|thanks|thank you"
+    rf"name (?:a|one|the)|say (?:hello|hi)|{GREETING}"
 )
 
 

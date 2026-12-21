@@ -26,7 +26,9 @@ GEONAMES, BOTH = "map (GeoNames CC BY 4.0)", "map (GeoNames CC BY 4.0, Natural E
 SIMILAR, CLOSER = 10, 5
 
 THANKS = re.compile(r"^(?:(?:thanks|thank you)[,.!]* )+", re.IGNORECASE)
-ACKNOWLEDGEMENT = re.compile(r"^(?:(?:great|nice|cool)[,.!]* )+", re.IGNORECASE)
+ACK = r"(?:great|nice|cool|okay|ok)"
+ACKNOWLEDGEMENT = re.compile(rf"^(?:{ACK}[,.!]* )+", re.IGNORECASE)
+PAUSED = re.compile(rf"^{ACK}[,.!]+ ", re.IGNORECASE)
 START = r"(?:(?:ok|okay|so|and|well|hey|hi|please|orbit)[, ]+)*(?:(?:can|could|would) you (?:please )?)?"
 MAP = r"on (?:the|a|your|my) (?:world )?map"
 CLARIFY = "Which town do you mean? Please include the country or region."

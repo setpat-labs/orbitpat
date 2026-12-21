@@ -215,6 +215,69 @@ class FollowTest(unittest.TestCase):
             history += tuple(pair(words, answer))
         return history
 
+    def test_namesake_can_fill_a_missing_slot_but_cannot_replace_the_other_town(self):
+        for prefix, expected in (
+            (["How far is it from Paris, France to", "Pariss in miles?"], ["Île-de-France", "Texas"]),
+            (["How far is it from Paris, France to", "Cambridge in miles?"], []),
+            (["How far is it from Cambridge to", "Paris, France in miles?"], []),
+            (["Is Paris, France north of Cambridge?"], []),
+            (["Is Cambridge north of Paris, France?"], []),
+        ):
+            with self.subTest(prefix=prefix):
+                history = self.chat([*prefix, "Which model is loaded?"])
+                found = self.look_up("Paris, Texas.", history)
+                self.assertEqual([p.region for p in found.places], expected)
+                if not expected:
+                    self.assertIn("Which town", found.answer)
+                    history += tuple(pair("Paris, Texas.", found.answer))
+                    found = self.look_up("England.", history)
+                    self.assertCountEqual([p.region for p in found.places], ["England", "Île-de-France"])
+                self.assertEqual(found.miles, len(prefix) == 2)
+
+    def test_short_replies_use_the_same_exclusions_as_complete_pairs(self):
+        pending = follow.recent(pair("How far is it from Lisbon to", "What is the destination from Lisbon?"))
+        changed = follow.recent(pair("Or is it from Porto to Paris?", follow.CHANGED))
+        for name in ("Monday", "9am", "Christmas Day", "2020", "Hello", "Help", "Repeat", "the Moon"):
+            for intro in ("", "Nice, ", "Great, ", "Okay, "):
+                for prior, words in (
+                    (pending, f"{intro}{name}?"),
+                    (pending, f"Is it from Lisbon to {intro}{name}?"),
+                    (changed, f"{intro}{name} to Porto?"),
+                    (changed, f"Or is it from {intro}{name} to Porto?"),
+                ):
+                    with self.subTest(words=words):
+                        self.assertFalse(follow.local(words, prior, installed=False))
+                        self.assertFalse(follow.explain(words, prior, self.atlas, once=False))
+
+    def test_recap_and_explanation_do_not_bridge_a_stale_or_interrupted_lookup(self):
+        first = "Show me Lisbon and Madrid on the map."
+        single = "Show me that town on the map."
+        why = "I can show offline maps of countries and larger towns. I need a matching name and sometimes a region."
+        for recap, reason, gap, expected in (
+            ("Lisbon and Madrid", why, -1, ["Madrid"]),
+            ("Lisbon and Porto", why, -1, []),
+            ("Lisbon and Madrid", "A different answer.", -1, []),
+            ("Lisbon and Madrid", why, 0, []),
+            ("Lisbon and Madrid", why, 2, []),
+            ("Lisbon and Madrid", why, 3, []),
+        ):
+            with self.subTest(recap=recap, reason=reason, gap=gap):
+                turns = [
+                    Turn(first, "Hermes", answer="Located.", found="map (test)"),
+                    Turn("Which city did you just show me?", "Hermes", answer=f"The last map showed {recap}."),
+                    Turn(single, "Hermes", answer=follow.CLARIFY),
+                    Turn("Why not?", "Hermes", answer=reason),
+                    Turn("Which model is loaded?", "Hermes", answer="Status."),
+                ]
+                if gap >= 0:
+                    turns[gap].interrupted = True
+                follow.restore_depths(turns)
+                history = tuple(m for t in turns for m in pair(t.words, t.answer))
+                snippets = follow.look_up(
+                    "Madrid.", history, True, self.atlas, notes, lambda *_: [], depth=turns[-1].map_depth, turns=turns
+                )
+                self.assertEqual([p.name for s in snippets for p in s.found.places], expected)
+
     def test_repeated_map_prompts_keep_the_first_lookup(self):
         original = "Show me Paris, France and Madrid on the map."
         single = "Show me that town on the map."
