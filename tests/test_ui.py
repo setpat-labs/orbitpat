@@ -23,6 +23,7 @@ from orbitpat.notes import Unconfirmed, facts
 from orbitpat.skins import SKINS
 
 from .fakes import clip, fake_mic, fake_paplay, open_window
+from .test_places import map_file
 from .test_sandbox import bubblewrap_works
 from .test_session import stand_in
 
@@ -515,6 +516,34 @@ class WindowTest(unittest.TestCase):
         self.wait_for(lambda: not [p for p in processes.children if p.poll() is None], "the end of every program")
         self.assertIsNotNone(app.mic.poll())
         self.wait_for(lambda: self.pill() == "Mic off", "the sign for the microphone")
+
+    def test_spoken_city_recall_hands_free(self):
+        app = self.app
+        map_file(self.data)
+        self.converse("Show me Vigo on the map", "Which city did you just show me?", "Stop listening.")
+        self.press()
+        self.wait_for(lambda: not app.auto and len(app.turns) == 2, "the end of the conversation")
+        self.assertEqual(app.mapped_names, ("Vigo",))
+        self.assertEqual(self.asked, [])
+        self.assertIn("Vigo", app.turns[-1].answer)
+        self.assertEqual(sum(b"Vigo" in sound for sound in self.sounds()), 2)
+
+    def test_spoken_city_recall_push_to_talk(self):
+        app = self.app
+        map_file(self.data)
+        self.converse()
+        app.push_to_talk = True
+        for words in ("Show me Vigo on the map", "Which city did you just show me?"):
+            app.source = "mic"
+            app.handle("heard", words)
+            self.assertEqual(app.state, "review")
+            self.press()
+            self.wait_for(lambda: app.state == "done", "the spoken reply")
+            if len(app.turns) == 1:
+                self.wait_for(lambda: app.picture, "the map")
+        self.assertEqual(self.asked, [])
+        self.assertIn("Vigo", app.turns[-1].answer)
+        self.assertEqual(sum(b"Vigo" in sound for sound in self.sounds()), 2)
 
     def test_one_press_starts_a_conversation_that_goes_on_by_itself(self):
         app = self.app

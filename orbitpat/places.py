@@ -53,6 +53,15 @@ CAPABILITY = (
     r"(?:(?:a|an|the|your|any) )?(?:offline )?maps?(?: again)?(?:,? please)?",
     r"can i see (?:a |the |your )?map",
 )
+# A single display can have two markers. "Which city" asks about that display.
+LAST_MAP = (
+    r"(?:what|which) (?:city|place|town) (?:did you (?:just )?show|have you (?:just )?shown)(?: me)?"
+    rf"(?: {MAP}| on that map| a map of)?(?:,? please)?",
+    r"what (?:was|is) (?:the name of )?(?:the|that) (?:city|place|town) (?:that )?you (?:just )?showed me",
+    r"(?:what|which) (?:city|place|town) was (?:that )?on (?:that|the|your|the last) map",
+    r"(?:what|which) map (?:did you just show|have you just shown)(?: me)?",
+    rf"what did you just show me {MAP}",
+)
 # Commas separate names and qualifiers. Only abbreviations may contain a
 # full stop, so a second sentence stays a question for the model.
 NAMES = r"(?: of (?P<names>(?:\b(?:St|Ste|Mt|Ft)\.|[\w', -])+))?"
@@ -232,6 +241,8 @@ def map_subject(name):
 
 def map_topic(words):
     """A question about the map itself, or an explicit request for a map of a place. No file access."""
+    if match(LAST_MAP, words):
+        return "last"
     if "map" not in words.lower():
         return ""
     if history := match(HISTORY, words):
@@ -381,22 +392,25 @@ class Atlas:
     def about(self, words, shown=()):
         """Answer about the installed map or previous displays without asking a language model."""
         topic = map_topic(words)
-        if topic == "history":
+        if topic in ("last", "history"):
             if not shown:
                 return "I can't confirm which maps appeared in this conversation."
             # Only drawn places can enter the answer. Other records merely
             # tell us when a bare name would leave the location unclear.
-            asked = match(HISTORY, words).groupdict().get("names")
+            asked = topic == "history" and match(HISTORY, words).groupdict().get("names")
             labels = []
             for place in shown:
                 others = self._others(place, [p for p in shown if p.name == place.name])
                 qualify = others or place.doubtful or place.region_given or asked and fold(place.name) in fold(asked)
                 labels.append(place.label(others) if qualify else place.name)
-            answer = "Maps in this conversation showed " + ", ".join(labels) + "."
+            if topic == "last":
+                answer = "The last map showed " + " and ".join(labels) + "."
+            else:
+                answer = "Maps in this conversation showed " + ", ".join(labels) + "."
             if len(answer) <= LONGEST:
                 return answer
             # Keep all six entries, including the ends that distinguish namesakes.
-            prefix = "Maps showed "
+            prefix = "Maps showed " if topic == "history" else "The map showed "
             width = (LONGEST - len(prefix) - 1 - 2 * (len(labels) - 1)) // len(labels)
             for i, place in enumerate(shown):
                 if len(labels[i]) > width:

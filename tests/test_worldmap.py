@@ -240,11 +240,57 @@ class MapWindowTest(unittest.TestCase):
         self.assertIn("can't confirm", self.ask("You just showed me a map.", shown=False))
         self.assertFalse(self.asked)
 
+    def test_the_last_map_is_one_display_not_a_list_of_recent_towns(self):
+        recall = "Which city did you just show me?"
+        self.assertIn("can't confirm", self.ask(recall, shown=False))
+        self.ask("Show me a map of Westport.")
+        self.ask("Show me a map of Barcelona.")
+        for words in (
+            recall,
+            "What place did you show me?",
+            "What was the name of the city you just showed me?",
+            "What city did you just show me a map of?",
+            "Which place did you just show?",
+            "So, what town have you just shown me?",
+            "Which city did you just show me on the map?",
+            "What city was on that map?",
+            "What did you just show me on the map?",
+            "Which map did you just show me?",
+        ):
+            answer = self.ask(words, shown=False)
+            self.assertIn("Barcelona", answer, words)
+            self.assertNotIn("Westport", answer, words)
+        self.assertIn("Barcelona, Westport", self.ask("What maps did you show me?", shown=False))
+        self.ask("Show me Westport and Farpoint on the map.")
+        answer = self.ask(recall, shown=False)
+        self.assertIn("Westport", answer)
+        self.assertIn("Farpoint", answer)
+        self.assertNotIn("Barcelona", answer)
+        self.app.reset_chat()
+        self.assertIn("can't confirm", self.ask(recall, shown=False))
+        self.assertFalse(self.asked)
+
+    def test_other_questions_about_cities_still_reach_the_model(self):
+        self.ask("Show me a map of Westport.")
+        for words in (
+            "What city did you just name?",
+            "Which city did she just show me?",
+            "What place did you show me in the book?",
+            "Which city did you just show me? How many people live there?",
+            "What city was on that map of my game?",
+            "What did you just show me?",
+        ):
+            self.assertEqual(self.ask(words, shown=False), "It is there.", words)
+            self.assertEqual(self.asked[-1], words)
+
     def test_ask_once_has_the_map_but_no_display_history(self):
+        self.app.ask_model = mock.Mock(return_value="It is there.")
         self.ask("Show me a map of Barcelona.")
         self.app.set_mode("quick")
         self.ask("Show me a map of Westport Westland.")
         self.assertFalse(self.app.mapped_names)
+        self.assertIn("can't confirm", self.ask("Which city did you just show me?", shown=False))
+        self.app.ask_model.assert_not_called()
         self.assertIn("can show", self.ask("Can you show me a map?", shown=False))
         self.assertIn("can't confirm", self.ask("What maps did you show me?", shown=False))
         self.assertIn("7 towns", self.ask("How many cities do you have on the map?", shown=False))
@@ -268,7 +314,7 @@ class MapWindowTest(unittest.TestCase):
         self.assertNotIn("Paris", app.transcript.path.read_text())
         self.assertIn("Perris, Westport", self.ask("What maps did you show me?", shown=False))
         saved = app.transcript.path.read_text()
-        for text in ("Paris", "mapped_places", "map_depth"):
+        for text in ("Paris", "mapped_places", "last_map", "map_depth"):
             self.assertNotIn(text, saved)
 
         # Stop while the corrected map is already visible but the answer is still pending.
@@ -284,6 +330,7 @@ class MapWindowTest(unittest.TestCase):
             app.stop_auto()
             gate.set()
         self.assertEqual(app.mapped_names, ("Paris",))
+        self.assertIn("Paris", self.ask("Which city did you just show me?", shown=False))
         self.assertIn("Paris", self.ask("What maps did you show me?", shown=False))
         self.assertNotIn("Perris", app.transcript.path.read_text())
 
@@ -297,6 +344,7 @@ class MapWindowTest(unittest.TestCase):
         self.assertFalse(app.mapped_places)
         self.assertNotIn("Paris", app.transcript.path.read_text())
         self.assertIsNotNone(app.fixed)
+        self.assertIn("can't confirm", self.ask("Which place did you just show me?", shown=False))
         app.reset_chat()
         self.assertEqual((app.chart, app.chart_of, app.picture, app.fixed, app.taken), (None,) * 5)
         self.assertFalse(app.transcript.path.exists())
@@ -346,6 +394,7 @@ class MapWindowTest(unittest.TestCase):
         self.close(self.app)
         self.open()
         self.assertIn("can't confirm", self.ask("What maps did you show me?", shown=False))
+        self.assertIn("can't confirm", self.ask("Which city did you just show me?", shown=False))
 
     def test_distance_context_survives_restart_without_new_namesakes(self):
         extra = "westport|Westport|EA|South|1|19|900|\n"
@@ -532,7 +581,7 @@ halle|Halle|EA|North Rhine-Westphalia|5|18|60000|
             self.ask("Show me a map of Twinport Westland.", shown=False)
             self.wait_for(lambda: draw.called, "the failed replacement")
         self.assertIsNone(app.chart_of)
-        for words in (challenge, "What maps did you show me?"):
+        for words in (challenge, "What maps did you show me?", "What city did you just show me?"):
             answer = self.ask(words, shown=False)
             self.assertIn("Twinport, Eastland", answer)
             self.assertNotIn("Westland", answer)
