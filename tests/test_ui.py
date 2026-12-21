@@ -4241,6 +4241,173 @@ nice|Nice|FR|Provence|43.70|7.26|342000|
         self.assertEqual(self.spoken_turn("Show me the map again."), answer)
         self.check_towns(expected)
 
+    def test_imported_destination_prompt_still_needs_its_actual_reply(self):
+        from .test_follow import FILE
+
+        map_file(self.data, FILE)
+        lisbon = ("Lisbon", "Portugal", "Lisbon")
+        oslo = ("Oslo", "Norway", "Oslo")
+        for auto in (False, True):
+            for prompt, reply, amount, destination in (
+                ("To Madrid in miles?", "Oslo.", "1,700 miles", oslo),
+                ("To Madrid?", "Porto.", "270 kilometres", ("Porto", "Portugal", "Porto")),
+                ("To Madrid in miles?", "Oslo in kilometres.", "2,700 kilometres", oslo),
+                ("To Madrid in miles?", "Madrid.", "310 miles", ("Madrid", "Spain", "Madrid")),
+                ("To Paris, France in miles?", "Paris, Texas.", "4,600 miles", ("Paris", "the United States", "Texas")),
+            ):
+                with self.subTest(auto=auto, prompt=prompt, reply=reply):
+                    # The two older writers asked for a town instead of stripping "To".
+                    self.voice_chat(auto)
+                    self.spoken_turn("How far is it from Lisbon to")
+                    self.spoken_turn(prompt)
+                    raw = json.loads(self.app.transcript.path.read_text())
+                    raw["turns"][-1]["answer"] = follow.CLARIFY
+                    self.app.transcript.path.write_text(json.dumps(raw))
+                    self.voice_chat(auto, reopen=True)
+                    self.spoken_turn("Which model is loaded?")
+                    answer = self.spoken_turn(reply)
+                    self.assertIn(amount, answer)
+                    for _ in range(2):
+                        self.check_reopened_towns(auto, answer, [lisbon, destination])
+
+    def test_changed_atlas_cannot_silence_a_clarification(self):
+        from .test_follow import FILE
+
+        path = map_file(self.data, FILE)
+        gone = "\n".join(row for row in FILE.split("\n") if not row.startswith("paris\tParis\tFR"))
+        lisbon = ("Lisbon", "Portugal", "Lisbon")
+        texas = ("Paris", "the United States", "Texas")
+        madrid = ("Madrid", "Spain", "Madrid")
+        for auto in (False, True):
+            for request, slot in (
+                (["How far is it from Lisbon to", "Paris in miles?"], 1),
+                (["How far is it from Paris to", "Lisbon in miles?"], 0),
+                (["Is Paris north of Lisbon?"], 0),
+                (["Is Lisbon north of Paris?"], 1),
+            ):
+                path.write_text(FILE)
+                self.voice_chat(auto, reopen=True)
+                self.voice_chat(auto)
+                for words in request:
+                    answer = self.spoken_turn(words)
+                self.assertIn(follow.CLARIFY, answer)
+                raw = self.app.transcript.path.read_bytes()
+                path.write_text(gone)
+                for reply, town in (
+                    ("France.", None),
+                    ("Paris, France.", None),
+                    ("Paris, Texas.", texas),
+                    ("Madrid.", madrid),
+                ):
+                    with self.subTest(auto=auto, request=request, reply=reply):
+                        self.app.transcript.path.write_bytes(raw)
+                        self.voice_chat(auto, reopen=True)
+                        self.spoken_turn("Which model is loaded?")
+                        answer = self.spoken_turn(reply)
+                        if not town:
+                            self.check_towns([])
+                            self.assertIn(follow.CLARIFY, answer)
+                            answer = self.spoken_turn("Paris, Texas.")
+                            town = texas
+                        if len(request) == 2:
+                            self.assertIn("4,600 miles" if town == texas else "310 miles", answer)
+                        else:
+                            self.assertIn(
+                                "south of" if not slot and town == texas or slot and town == madrid else "north of",
+                                answer,
+                            )
+                        self.check_reopened_towns(auto, answer, [lisbon, town] if slot else [town, lisbon])
+
+    def test_where_credit_can_omit_a_region_without_changing_the_lookup(self):
+        from .test_follow import FILE
+
+        path = map_file(self.data, FILE)
+        for auto in (False, True):
+            for name, country, region in (
+                ("Florence", "Italy", "Tuscany"),
+                ("Barcelona", "Spain", "Catalonia"),
+                ("Boston", "the United States", "Massachusetts"),
+            ):
+                path.write_text(FILE)
+                self.voice_chat(auto, reopen=True)
+                app = self.voice_chat(auto)
+                prose = f"{name} is in {country}."
+                app.hermes_reply = mock.Mock(return_value=prose)
+                self.assertEqual(self.spoken_turn(f"Where is {name}?"), prose)
+                app.hermes_reply.assert_called_once()
+                raw = json.loads(app.transcript.path.read_text())
+                for legacy in (True, False):
+                    with self.subTest(auto=auto, name=name, legacy=legacy):
+                        data = dict(turns=raw["turns"]) if legacy else raw
+                        app.transcript.path.write_text(json.dumps(data))
+                        self.voice_chat(auto, reopen=True)
+                        self.assertFalse(self.app.last_map or self.app.mapped_places)
+                        self.spoken_turn("Which model is loaded?")
+                        answer = self.spoken_turn("Show me the map again.")
+                        self.assertEqual(answer, f"{name} is in {country}, in {region}.")
+                        self.check_towns([(name, country, region)])
+                with self.subTest(auto=auto, source="model"):
+                    self.assertEqual(raw.get("map_sources", [[]])[0][:2], [0, "model"])
+
+    def test_reopened_where_lookup_cannot_offer_new_namesakes(self):
+        from .test_follow import FILE
+
+        path = map_file(self.data, FILE)
+        added = FILE.replace(
+            "kansas city\tKansas City\tUS\tKansas",
+            "kansas city\tKansas City\tUS\tOregon\t45.5\t-122.6\t170000\t\nkansas city\tKansas City\tUS\tKansas",
+        )
+        removed = "\n".join(
+            row for row in added.split("\n") if not row.startswith("kansas city\tKansas City\tUS\tMissouri")
+        )
+        for auto in (False, True):
+            path.write_text(FILE)
+            self.voice_chat(auto, reopen=True)
+            self.voice_chat(auto)
+            self.assertIn("Missouri", self.spoken_turn("Where is Kansas City?"))
+            raw = json.loads(self.app.transcript.path.read_text())
+            for legacy in (True, False):
+                for atlas in (added, removed):
+                    with self.subTest(auto=auto, legacy=legacy, removed=atlas == removed):
+                        path.write_text(atlas)
+                        data = dict(turns=raw["turns"]) if legacy else raw
+                        self.app.transcript.path.write_text(json.dumps(data))
+                        self.voice_chat(auto, reopen=True)
+                        self.assertEqual(self.spoken_turn("Show me the map again."), follow.COMPLETE)
+                        self.check_towns([])
+                        self.spoken_turn("Show me that town on the map.")
+                        self.spoken_turn("Oregon.")
+                        self.assertFalse(self.app.last_map)
+                        self.assertIn("Oregon", self.spoken_turn("Show me a map of Kansas City, Oregon."))
+            with self.subTest(auto=auto, source="map"):
+                self.assertEqual(raw.get("map_sources", [[]])[0][:2], [0, "map"])
+
+    def test_repeated_travel_limit_still_requires_a_complete_question(self):
+        from .test_follow import FILE
+
+        map_file(self.data, FILE)
+        for auto in (False, True):
+            self.voice_chat(auto)
+            self.spoken_turn("How far is it from Lisbon to")
+            self.assertEqual(self.spoken_turn("Madrid by train?"), follow.ROUTE_LIMIT)
+            self.spoken_turn("Which model is loaded?")
+            self.voice_chat(auto, reopen=True)
+            for reply in (
+                "Madrid by train?",
+                "Madrid by car?",
+                "Lisbon to Madrid by train?",
+                "Lisbon and Madrid by car?",
+                "How far is it from Lisbon to Madrid by train?",
+            ):
+                with self.subTest(auto=auto, reply=reply):
+                    self.assertEqual(self.spoken_turn(reply), follow.ROUTE_LIMIT)
+                    self.check_towns([])
+            self.assertIn("310 miles", self.spoken_turn("How far is it from Lisbon to Madrid in miles?"))
+            self.spoken_turn("How far is it from Lisbon to")
+            self.spoken_turn("Madrid by train?")
+            self.spoken_turn("Why travel by train?")
+            self.assertTrue(self.asked)
+
     def test_recorded_request_for_a_replacement_pair_survives_reopen(self):
         from .test_follow import FILE
 

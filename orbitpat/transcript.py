@@ -47,6 +47,7 @@ class Turn:
     last_map = ()  # All markers from one successful display, even if they appeared on earlier maps too.
     lookup = None  # The resolved question, even when the picture failed.
     map_depth = 1
+    map_source = None  # Optional indexed metadata, kept outside the legacy turn schema.
     interrupted = False  # Only the gap is saved, never the abandoned question.
 
     @property
@@ -81,6 +82,16 @@ class Transcript:
             if not isinstance(index, int) or not 0 <= index < len(turns):
                 raise ValueError("invalid interruption")
             turns[index].interrupted = True
+        for index, source, value in data.get("map_sources", []):
+            valid = isinstance(index, int) and 0 <= index < len(turns) and isinstance(value, str)
+            if not valid or not (
+                source == "prompt"
+                and value in ("0", "1")
+                or source in ("model", "map")
+                and re.fullmatch("[0-9a-f]{64}", value)
+            ):
+                raise ValueError("invalid map source")
+            turns[index].map_source = (source, value)
         follow.restore_depths(turns)
         self.summary, self.turns = summary, turns
         self.restored = bool(turns)
@@ -95,6 +106,8 @@ class Transcript:
     def save(self):
         """Replaces the file in one step, so that a crash leaves the old one or the new one."""
         data = {"summary": self.summary, "turns": [asdict(turn) for turn in self.turns]}
+        if sources := [[i, *turn.map_source] for i, turn in enumerate(self.turns) if turn.map_source]:
+            data["map_sources"] = sources
         if gaps := [i for i, turn in enumerate(self.turns) if turn.interrupted]:
             data["interruptions"] = gaps
         try:

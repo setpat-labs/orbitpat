@@ -5,6 +5,7 @@ towards None: a question that may be about something else goes to the model as b
 The file is made by tools/map/build.py. Without it, nothing is found.
 """
 
+import hashlib
 import json
 import math
 import re
@@ -170,6 +171,19 @@ class Found:
     pairs: tuple = ()  # All plausible endpoint pairs, even when only the first line is drawn.
     ways: tuple = field(default=("", ""), compare=False)
     miles: bool = False
+    pending: int | None = None  # The open endpoint of an otherwise symmetric clarification prompt.
+
+    @property
+    def map_source(self):
+        """Evidence for replay, independent of whether the window actually drew the lookup."""
+        if self.pending is not None:
+            return "prompt", str(self.pending)
+        if self.kind == "where" and self.places:
+            # Fingerprint only ordered public gazetteer entries. Never include a note, the
+            # question, the model's words, or the user's location or display history.
+            rows = [(p.kind, p.name, p.country, p.region, p.lat, p.lon) for p in self.places]
+            return "map" if self.answer else "model", hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+        return None
 
     def endpoint(self, index):
         """A follow-up can keep an endpoint only if every interpretation agrees."""
@@ -580,17 +594,30 @@ class Atlas:
             return Found(shown, facts, self._spoken(facts, shown), kind=kind)
         return Found(shown, facts, kind=kind)
 
-    def location_answer(self, found, saved):
-        """Recover the one-town fallback from look_up without treating model prose as a map answer."""
-        if found.kind != "where" or len(found.places) != 1:
-            return ""
+    def matches_location(self, found, saved, source):
+        """Validate a map fallback or model-assisted location, never select towns from prose."""
+        if source:
+            author, signature = source
+            if not (current := found.map_source) or signature != current[1]:
+                return False
+            if author == "model":
+                return not found.answer
+            return author == "map" and saved == self.describe(found.places).answer
+
+        # Older files give both authors the same credit. An abbreviated answer may
+        # omit a region, but it cannot contradict one or justify new namesakes.
+        if len(found.places) != 1:
+            return False
         place = found.places[0]
-        # A namesake may have disappeared since the original lookup, so
-        # today's qualifiers cannot tell us whether code answered then.
-        statement = re.fullmatch(rf"{re.escape(place.name)} is in (.+?)(?:, in [^.]+)?[.]", saved)
-        if statement and statement[1] in self.codes.values():
-            return self.describe(found.places).answer
-        return ""
+        if saved == self.describe(found.places).answer:
+            return True
+        if place.kind == "town" and not place.qualifier and self._others(place, ()):
+            return False
+        statement = re.fullmatch(rf"{re.escape(place.name)} is in (.+?)(?:, in ([^.]+))?[.]", saved)
+        if statement:
+            return statement[1] == place.country and (not statement[2] or statement[2] == place.region)
+        # Ordinary model prose carries no usable identity. The request itself must resolve.
+        return True
 
     @staticmethod
     def _missing(name, places):

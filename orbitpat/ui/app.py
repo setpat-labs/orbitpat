@@ -215,8 +215,11 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.turns[-1].found = data
         elif key == "place":
             if self.mode == "hermes":
-                self.turns[-1].lookup = data
-            self.find_map(data)
+                self.turns[-1].map_source = data.map_source
+            if data.places:
+                if self.mode == "hermes":
+                    self.turns[-1].lookup = data
+                self.find_map(data)
         elif key == "map":
             if self.turns and data[0] is self.turns[-1]:
                 self.chart_of, self.chart = data

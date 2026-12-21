@@ -282,7 +282,7 @@ class Talk:
             if about and not place:
                 return about  # No sources contributed to the capability answer.
             self.events.put((turn, "found", credits(snippets)))
-            if place and place.places:
+            if place and (place.places or place.pending is not None):
                 self.events.put((turn, "place", place))
             if place and place.answer:
                 return place.answer

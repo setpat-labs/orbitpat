@@ -11,7 +11,6 @@ from itertools import pairwise
 from . import reckon, safety
 from .context import about_a_person
 from .places import (
-    BOTH,
     CLARIFY,
     LINE,
     MAP,
@@ -57,6 +56,7 @@ CITIES = (
 CHALLENGE = (r"(?:they )?are all in the (?:north|south)",)
 EXPLANATION = "I can show offline maps of countries and larger towns. I need a matching name and sometimes a region."
 REJECTED = f"For a different place, please request a new map by name. {CLARIFY}"
+ORIGIN = f"I need the starting town. {CLARIFY}"
 CHANGED = "The starting town changed. Which two towns should I measure between?"
 COMPLETE = "Please ask in one question, naming each town and its country or region."
 UNAVAILABLE = "The offline map is unavailable on this device."
@@ -284,8 +284,10 @@ def _compatible(turn, found, atlas):
     """Validate after every lookup path, including a direct map or a repeated reference."""
     saved = turn.answer
     expected = found.answer if found else ""
-    if found and not expected and turn.found.startswith(BOTH):
-        expected = atlas.location_answer(found, saved)
+    if turn.map_source and (not found or found.kind != "where"):
+        return False
+    if found and found.kind == "where" and (turn.map_source or not expected):
+        return atlas.matches_location(found, saved, turn.map_source)
     if replay(turn.words):
         return expected == saved
     if found and found.kind == "far":
@@ -534,16 +536,42 @@ class _Endpoint:
         return any(p.name == town.name for p in self.options)
 
 
+def _prompt_slot(ends, clue, prompt, answered, atlas):
+    """Use the recorded slot until answered. Explicit refinements can then name either town."""
+    if prompt is not None and prompt not in answered:
+        return prompt
+    # Older direction prompts lack a slot. An explicit name or region can
+    # address the anchor as well as the subject of the question.
+    proposed = _Endpoint.resolve(clue, atlas)
+    for i, end in enumerate(ends):
+        if proposed.names(end.place) or _matching(end.options, clue, atlas):
+            return i
+    return 0 if prompt is None else prompt
+
+
 def _endpoints(first, second, clues, atlas):
     """Apply a clue to exactly one open slot. Defer shared regions until a later clue decides."""
     ends = [first, second]
     same_name = fold(first.name) == fold(second.name)
+    answered = set()
+    retrying = False
     while clues:
         deferred = []
-        for clue in clues:
+        for clue, prompt in clues:
             pending = [i for i, end in enumerate(ends) if not end.place]
             if not pending:
-                return ends
+                if retrying:
+                    return ends  # Deferred clues are not new answers to a prompt.
+                # The recorded question asked for a reply. A newer parser or
+                # gazetteer may now resolve both names before hearing it.
+                # Reopen the requested slot, preserving its stem and options.
+                prompt = _prompt_slot(ends, clue, prompt, answered, atlas)
+                end = ends[prompt]
+                if fold(clue) == fold(end.place.name):
+                    answered.add(prompt)
+                    continue
+                ends[prompt] = replace(end, place=None)
+                pending = [prompt]
             # A fully named correction can refer to the selected partner.
             # An unknown slot can instead be a second town with the same name.
             if len(pending) == 1 and ends[pending[0]].options:
@@ -557,7 +585,7 @@ def _endpoints(first, second, clues, atlas):
             matches = [_matching(end.options, clue, atlas) for end in ends]
             slots = [i for i in pending if matches[i]]
             if len(slots) > 1 and not same_name:
-                deferred.append(clue)
+                deferred.append((clue, prompt))
                 continue
             if slots:
                 i = slots[0]
@@ -571,7 +599,7 @@ def _endpoints(first, second, clues, atlas):
                 # a region for the other town. A correction can itself be ambiguous.
                 missing = [i for i in pending if not ends[i].options]
                 if not missing and len(pending) > 1:
-                    deferred.append(clue)
+                    deferred.append((clue, prompt))
                     continue
                 # With two unknown names the distance prompt asks for the origin first.
                 i = (missing or pending)[0]
@@ -586,9 +614,11 @@ def _endpoints(first, second, clues, atlas):
             partner = ends[1 - i].place
             if not (partner and candidate.place and candidate.place.identity == partner.identity):
                 ends[i] = candidate
+                if candidate.place:
+                    answered.add(i)
         if len(deferred) == len(clues):
             break
-        clues = deferred
+        clues, retrying = deferred, True
     return ends
 
 
@@ -607,7 +637,7 @@ def direction(words, prior, atlas, replies=(), *, saved=""):
     subject, anchor = _endpoints(
         _Endpoint.resolve(name, atlas),
         _Endpoint.resolve(pair["b"], atlas),
-        [_clue(reply["b"], atlas) for reply in replies],
+        [(_clue(reply["b"], atlas), reply["prompt"]) for reply in replies],
         atlas,
     )
     name, other = subject.name, anchor.name
@@ -623,7 +653,8 @@ def direction(words, prior, atlas, replies=(), *, saved=""):
         return None
     one, two = (end.selected(atlas, historical=bool(saved)) for end in (subject, anchor))
     if not one or not two:
-        return Found((), answer=CLARIFY)
+        pending = int(bool(one)) if one or two else None
+        return Found((), answer=CLARIFY, pending=pending)
     side = "north of" if one.lat > two.lat else "south of" if one.lat < two.lat else "at the same latitude as"
     answer = f"{atlas.spoken_name(one)} is {side} {atlas.spoken_name(two)}."
     return Found((one, two), answer=answer, pairs=((one, two),))
@@ -710,12 +741,13 @@ def confirmed_pair(words, prior, atlas=None, *, tracing=False):
 
 def route_request(words, prior, atlas=None):
     """Do not treat a travel restriction as a misspelled town, even on a retry."""
-    if prior.previous and prior.answer == ROUTE_LIMIT and not question(words)[0]:
-        return bool(destination(words, atlas) or confirmed_pair(words, prior, atlas))
-    if (
-        not prior.awaiting_name
-        or not ROUTE.search(words)
-        or not (prior.answer == CHANGED or split_start(prior.pending()[0].previous))
+    retry = prior.previous and prior.answer == ROUTE_LIMIT
+    if not ROUTE.search(words):
+        return bool(
+            retry and not question(words)[0] and (destination(words, atlas) or confirmed_pair(words, prior, atlas))
+        )
+    if not retry and not (
+        prior.awaiting_name and (prior.answer == CHANGED or split_start(prior.pending()[0].previous))
     ):
         return False
     bare = ROUTE.sub("", words)
@@ -803,7 +835,11 @@ def _intent(words, prior, atlas=None, *, tracing=False):
         else:
             reply = destination(words, atlas) if prior.answer != CHANGED else None
         if reply:
-            return "reply", dict(reply.groupdict(), confirming=prior.answer == CHANGED)
+            source = prior.turns[-1].map_source if prior.turns else None
+            prompt = int(source[1]) if source and source[0] == "prompt" else None
+            if prior.answer == ORIGIN:
+                prompt = 0
+            return "reply", dict(reply.groupdict(), confirming=prior.answer == CHANGED, prompt=prompt)
     return None, None
 
 
@@ -831,7 +867,7 @@ def _distance(start, replies, atlas, saved):
         elif not target:
             target = _Endpoint.resolve(name, atlas)
         else:
-            clues.append(name)
+            clues.append((name, 1 if end["prompt"] is None else end["prompt"]))
     if changed:
         return Found((), answer=CHANGED)
     # Echoing the starting town alone cannot fill the other slot.
@@ -841,12 +877,12 @@ def _distance(start, replies, atlas, saved):
     ways = ("from", "to")
     if first.place and second.place:
         measured = atlas.between(first.place, second.place, unit, ways)
-    elif saved:
+    elif saved and all(end.place or len(end.options) > 1 and not end.rejected for end in (first, second)):
         # Older versions ranked namesakes on a split distance. Only restore
         # that choice when today's gazetteer reproduces the credited answer.
         measured = atlas.between(first.place or first.name, second.place or second.name, unit, ways)
     else:
-        return Found((), answer=CLARIFY if first.place else f"I need the starting town. {CLARIFY}")
+        return Found((), answer=CLARIFY if first.place else ORIGIN)
     return measured or Found((), answer=CLARIFY)
 
 

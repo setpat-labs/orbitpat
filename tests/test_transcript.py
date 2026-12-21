@@ -49,6 +49,24 @@ class TranscriptTest(unittest.TestCase):
         self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600, "nobody else on the device can read it")
         self.assertEqual(os.listdir(self.path.parent), [self.path.name])
 
+    def test_map_sources_follow_retained_turns_without_restoring_a_display(self):
+        self.fill(3)
+        prompt, answer = self.chat.turns[1:]
+        prompt.map_source, answer.map_source = ("prompt", "1"), ("model", "a" * 64)
+        self.chat.remove(self.chat.turns[0])
+        self.chat.save()
+        data = json.loads(self.path.read_text())
+        self.assertEqual(data["map_sources"], [[0, "prompt", "1"], [1, "model", "a" * 64]])
+        for item in data["turns"]:
+            Turn(**item)  # Older readers accept the unchanged per-turn schema.
+        again = Transcript(self.path)
+        self.assertTrue(all(not (t.last_map or t.mapped_places or t.lookup) for t in again.turns))
+        again.fold(again.turns[0], "A prompt.")
+        self.assertEqual(Transcript(self.path).turns[0].map_source, answer.map_source)
+        for invalid in ([2, "prompt", "0"], [0, "prompt", "3"], [0, "model", "Italy"], [0, "unknown", "0"]):
+            self.path.write_text(json.dumps(dict(data, map_sources=[invalid])))
+            self.assertFalse(Transcript(self.path).turns)
+
     def test_a_damaged_file_is_ignored_and_replaced(self):
         self.fill(1)
         whole = self.path.read_bytes()

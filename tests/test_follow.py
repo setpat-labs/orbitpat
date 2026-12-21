@@ -355,6 +355,69 @@ class FollowTest(unittest.TestCase):
                 found = self.look_up(clue, self.chat(prefix))
                 self.assertEqual([p.region for p in found.places], expected)
 
+    def test_location_source_corroborates_only_the_original_lookup(self):
+        words = "Where is Florence?"
+        concise = "Florence is in Italy."
+        original = self.atlas.find(words)
+        local = self.atlas.describe(original.places, "where")
+        added = FILE.replace(
+            "florence\tFlorence\tIT", "florence\tFlorence\tUS\tOregon\t44\t-124\t12000\t\nflorence\tFlorence\tIT"
+        )
+        replaced = FILE.replace("florence\tFlorence\tIT\tTuscany", "florence\tFlorence\tUS\tOregon")
+        for data, source, answer, allowed in (
+            (FILE, None, concise, True),
+            (FILE, None, "Florence is in Italy, in Lombardy.", False),
+            (FILE, None, "Florence is in the United States.", False),
+            (FILE, local.map_source, concise, False),
+            (FILE, local.map_source, local.answer, True),
+            (FILE, original.map_source, "Here is some information about Paris.", True),
+            (added, original.map_source, concise, False),
+            (replaced, original.map_source, "Here is some information about Paris.", False),
+            (replaced, None, concise, False),
+        ):
+            with self.subTest(source=source, answer=answer, allowed=allowed):
+                self.atlas.file.write_text(data)
+                atlas = Atlas(Config(data_dir=self.atlas.file.parent.parent))
+                turn = Turn(words, "Hermes", answer=answer, found="map (test)")
+                turn.map_source = source
+                self.assertEqual(follow._compatible(turn, atlas.find(words), atlas), allowed)
+
+    def test_restating_either_corrected_town_preserves_the_other_answer(self):
+        # An older writer kept asking for the origin even after the speaker
+        # had supplied both missing names and their countries separately.
+        prompt = f"I need the starting town. {follow.CLARIFY}"
+        start = pair("How far is it from Lisbn to", "What is the destination from Lisbn?")
+        for first, last in (("Lisbon, Portugal.", "Madrid, Spain."), ("Madrid, Spain.", "Lisbon, Portugal.")):
+            with self.subTest(first=first):
+                history = start.copy()
+                for clue in ("Madrd?", "Lisbon.", "Madrid.", first, last):
+                    history += pair(clue, prompt)
+                found = self.look_up("Show me the map again.", tuple(history))
+                self.assertIsNotNone(found)
+                self.assertEqual([p.region for p in found.places], ["Lisbon", "Madrid"])
+
+    def test_an_obsolete_prompt_cannot_validate_an_answer_for_the_wrong_town(self):
+        for reply, amount, name, accepted in (
+            ("Oslo.", "1,700", "Oslo", True),
+            ("Oslo.", "310", "Madrid", False),
+            ("Oslo.", "310", "Oslo", False),
+            ("Oslo in kilometres.", "1,700", "Oslo", False),
+        ):
+            with self.subTest(reply=reply, amount=amount, name=name):
+                answer = f"In a straight line, Lisbon is about {amount} miles from {name}. Any real route is longer."
+                turns = [
+                    Turn("How far is it from Lisbon to", "Hermes", answer="What is the destination from Lisbon?"),
+                    Turn("To Madrid in miles?", "Hermes", answer=follow.CLARIFY, found="map (test)"),
+                    Turn(reply, "Hermes", answer=answer, found="map (test)"),
+                ]
+                history = tuple(m for t in turns for m in pair(t.words, t.answer))
+                snippets = follow.look_up(
+                    "Show me the map again.", history, True, self.atlas, notes, lambda *_: [], turns=turns
+                )
+                self.assertEqual(
+                    [p.region for s in snippets for p in s.found.places], ["Lisbon", "Oslo"] if accepted else []
+                )
+
     def test_a_reinterpreted_clue_must_agree_with_the_saved_answer(self):
         for saved, regions in (
             ("Cambridge in England is north of Lisbon.", ["England", "Lisbon"]),
