@@ -369,7 +369,7 @@ def map_reference(words):
 
 def local(words, prior, *, installed=True, atlas=None):
     """Use the same precedence as the lookup, without reading the gazetteer on the UI thread."""
-    kind, parts = _intent(words, prior, atlas)
+    kind, parts = _intent(words, prior, atlas, cold_choice=installed and atlas is None)
     if kind == "ordinary":
         return False
     if (
@@ -423,14 +423,21 @@ def _marker_context(source, atlas, notes):
         # A recap refers to the last actual map, which can precede an
         # ordinary exchange. Never use that exchange as a personal lookup.
         recaps = source.recaps
+        disconnected = False
         while source.previous and source.turns and not (source.turns[-1].map_credit or source.turns[-1].lookup):
             if source.turns[-1].interrupted:
                 break
+            disconnected |= not (interjection(source.words, source.answer) or map_topic(source.words) == "last")
             source = source.earlier()
         if not source.previous or source.turns and source.turns[-1].interrupted:
             return Found((), answer=COMPLETE), ""
         before = _before(replace(source, recaps=()), atlas, notes)
-        if before and before.places and all(atlas.about(words, before.places) == answer for words, answer in recaps):
+        if (
+            before
+            and before.places
+            and (not disconnected or len(before.places) == 1)
+            and all(atlas.about(words, before.places) == answer for words, answer in recaps)
+        ):
             return before, ""
         return Found((), answer=COMPLETE), ""
     credited = not source.turns or source.turns[-1].map_credit or source.turns[-1].lookup
@@ -848,7 +855,7 @@ def destination(words, atlas=None):
     return end if _possible_town(name) else None
 
 
-def _intent(words, prior, atlas=None, *, tracing=False):
+def _intent(words, prior, atlas=None, *, tracing=False, cold_choice=False):
     """Parse fresh requests before considering short answers to a pending clarification.
 
     A clipped distance also fits the longer "how far is it from X" grammar.
@@ -896,12 +903,16 @@ def _intent(words, prior, atlas=None, *, tracing=False):
                     endpoint=int(role[1].lower() == "to"),
                 )
             return "reply", dict(reply.groupdict(), confirming=prior.answer == CHANGED, prompt=prompt)
-    if atlas and not prior.awaiting_name and map_topic(prior.previous) == "show" and not replay(prior.previous):
+    if not prior.awaiting_name and map_topic(prior.previous) == "show" and not replay(prior.previous):
         # A direct choice has the shape of an ordinal or a known geographic
         # qualifier. A sentence mentioning a region remains ordinary.
         qualifier = re.sub(r"^the one in ", "", words, flags=re.I)
         key = fold(qualifier)
-        if (
+        # On a cold start, let the lookup worker check the gazetteer before
+        # committing to a model load, just as it does for other local candidates.
+        if cold_choice:
+            return "choice", qualifier
+        if atlas and (
             words.lower() in ORDINAL
             or atlas.load()
             and (key in atlas.regions or key.removeprefix("the ") in atlas.country_names)

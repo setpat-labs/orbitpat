@@ -5340,12 +5340,30 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
                     self.assertFalse(app.last_map or app.mapped_places)
                     self.assertEqual(self.spoken_turn("Show me the map again."), answer)
             for prefix in ((), (pair, "Tell me a story.", recap), (pair, "How far is it from Hamburg to", recap)):
-                with self.subTest(auto=auto, prefix=prefix):
-                    self.voice_chat(auto)
-                    for words in prefix:
-                        self.spoken_turn(words)
-                    self.assertIn("one question", self.spoken_turn(single))
-                    self.assertIn("Synthetic", self.spoken_turn("Madrid, Spain."))
+                for reopen in (False, True):
+                    with self.subTest(auto=auto, prefix=prefix, reopen=reopen):
+                        self.voice_chat(auto)
+                        for words in prefix:
+                            self.spoken_turn(words)
+                        if reopen:
+                            self.voice_chat(auto, reopen=True)
+                        self.assertIn("one question", self.spoken_turn(single))
+                        self.assertIn("Synthetic", self.spoken_turn("Madrid, Spain."))
+
+    def test_cold_map_choice_does_not_preload_a_model(self):
+        self.conversation_map()
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                self.voice_chat(auto)
+                self.spoken_turn("Show me a map of Paris.")
+                app = self.voice_chat(auto, reopen=True)
+                self.assertFalse(app.atlas.shapes)
+                self.assertIn("Texas", self.spoken_turn("Texas."))
+                self.assertFalse(self.asked or [call for call in app.get_ready.call_args_list if call.args])
+                self.spoken_turn("Show me a map of Paris.")
+                self.voice_chat(auto, reopen=True)
+                self.assertIn("Synthetic", self.spoken_turn("Tell me about Texas's economy."))
+                self.assertFalse(self.app.picture)
 
     def test_repeated_marker_choices_remain_bounded_until_a_new_map(self):
         self.conversation_map()
