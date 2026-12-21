@@ -45,7 +45,8 @@ def device_question(words):
     text = " ".join(re.sub(r"[?.,!]", " ", words.lower()).split())
     current = r"(?:what|which) (?:language )?model (?:are you (?:using|running|on)|is (?:loaded|running))"
     highest = r"are you (?:using|on|running) (?:the |your )?(?:highest|biggest|largest|best) model"
-    if re.fullmatch(rf"{current}(?: (?:and )?{highest})?|{highest}", text):
+    status = rf"{current}(?: (?:and )?{highest})?|{highest}|(?:what|which) model are you"
+    if re.fullmatch(rf"(?:(?:thanks|thank you|please) )*(?:{status})(?: (?:please|thanks|thank you))?", text):
         return "model"
     if text in ("what can you do", "what are your capabilities", "what can you do offline"):
         return "capabilities"

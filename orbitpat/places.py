@@ -25,7 +25,8 @@ GEONAMES, BOTH = "map (GeoNames CC BY 4.0)", "map (GeoNames CC BY 4.0, Natural E
 # Which of several places with one name a distance is about, see Atlas._meant().
 SIMILAR, CLOSER = 10, 5
 
-THANKS = re.compile(r"^(?:(?:thanks|thank you|great|nice|cool)[,.!]* )+", re.IGNORECASE)
+THANKS = re.compile(r"^(?:(?:thanks|thank you)[,.!]* )+", re.IGNORECASE)
+ACKNOWLEDGEMENT = re.compile(r"^(?:(?:great|nice|cool)[,.!]* )+", re.IGNORECASE)
 START = r"(?:(?:ok|okay|so|and|well|hey|hi|please|orbit)[, ]+)*(?:(?:can|could|would) you (?:please )?)?"
 MAP = r"on (?:the|a|your|my) (?:world )?map"
 CLARIFY = "Which town do you mean? Please include the country or region."
@@ -204,7 +205,13 @@ def normalized(words):
 def match(patterns, words):
     """What a question asks about. A pattern has to fit all of it."""
     words = normalized(words)
-    return next((m for p in patterns if (m := re.fullmatch(START + p, words, re.IGNORECASE))), None)
+    # Great Yarmouth and Nice, France are names. Only remove an ambiguous
+    # opening when the remaining words form a recognized request.
+    for text in dict.fromkeys((words, ACKNOWLEDGEMENT.sub("", words))):
+        for pattern in patterns:
+            if found := re.fullmatch(START + pattern, text, re.IGNORECASE):
+                return found
+    return None
 
 
 def question(words):
@@ -590,7 +597,7 @@ class Atlas:
 
     def nearby_city(self, name, side):
         """One example from the gazetteer. Skip nearby districts and places mostly east or west."""
-        towns, doubt = self.named(name)
+        towns, doubt = self.named(name, countries=False)
         if not towns or towns[0].kind != "town":
             return None
         if doubt or len(towns) != 1:

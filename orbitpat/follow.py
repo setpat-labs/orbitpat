@@ -47,6 +47,15 @@ CHALLENGE = (r"(?:they )?are all in the (?:north|south)",)
 CHANGED = "The starting town changed. Which two towns should I measure between?"
 COMPLETE = "Please ask in one question, naming each town and its country or region."
 UNAVAILABLE = "The offline map is unavailable on this device."
+ROUTE = re.compile(rf",? (?:by (?:road|rail|train|car|bus|bike|plane)|on foot|driving|walking|cycling){LINE}$", re.I)
+ROUTE_LIMIT = "I can only measure a straight line. For that estimate, please ask again with both towns in one question."
+# Without the gazetteer, reserve an availability message for explicit geographic
+# wording or familiar city names. Other proper nouns can be dates, planets, etc.
+CITY_HINTS = frozenset(
+    "Amsterdam Athens Auckland Barcelona Beijing Berlin Boston Brussels Cairo Chicago Copenhagen Delhi Dublin "
+    "Hamburg Helsinki Istanbul Jakarta Lagos Lisbon London Madrid Melbourne Moscow Mumbai Munich "
+    "Nairobi Oslo Paris Prague Rome Seoul Singapore Stockholm Sydney Tokyo Toronto Vienna Warsaw Zurich".split()
+)
 # "And Bergen?", "What about Bergen?", "Now show me Bergen." Not "Thanks, Florence."
 NEXT = re.compile(
     r"(?:(?:ok|okay|so|well|please),? )*(?=and|now|then|what|how|show|can|could)(?:(?:and|now|then),? )*"
@@ -102,7 +111,7 @@ class _History:
 
     @property
     def awaiting_name(self):
-        return bool(self.previous and (self.clarifying or self.answer == CHANGED or match(CLIP, self.previous)))
+        return bool(self.previous and (self.clarifying or self.answer == CHANGED or split_start(self.previous)))
 
     def map_source(self):
         """A clipped start followed by the whole question is still one request."""
@@ -112,11 +121,10 @@ class _History:
         """The original request and all the short replies to its clarification prompts."""
         request, replies = self, []
         while request.clarifying:
-            if end := match(CONTINUE, request.previous):
-                replies.append(end)
-                request = request.earlier().relevant()
+            # "North of Hamburg" also has the capitalization of a place name.
+            if match((*DIRECTION, *CITIES), request.previous) or map_reference(request.previous):
                 break
-            town = destination(request.previous)
+            town = match(CONTINUE, request.previous) or destination(request.previous)
             if not town:
                 break
             replies.append(town)
@@ -262,7 +270,8 @@ def local(words, prior):
         replay(words)
         or match((*CLIP, *CONTINUE, *CITIES, *DIRECTION, *CHALLENGE, "why not"), words)
         or APART.fullmatch(words)
-        or (prior.awaiting_name and destination(words))
+        or (prior.awaiting_name and (destination(words) or confirmed_pair(words, prior)))
+        or route_request(words, prior)
     )
 
 
@@ -282,49 +291,89 @@ def _qualified(name, reply, atlas):
     return reply
 
 
+def _matching(options, reply, atlas):
+    """Match a spoken name, alias or region only against these geographic identities."""
+    allowed = {p.identity for p in options}
+    matches = {}
+    for name in (reply, *(f"{p.name}, {reply}" for p in options)):
+        places, doubt = atlas.named(name, countries=False)
+        if not doubt:
+            for place in places:
+                if place.identity in allowed:
+                    matches[place.identity] = name
+    return matches
+
+
 def _choose_town(request, replies, atlas, notes):
-    """Select a marker by name or region. Never substitute the country itself."""
+    """A marker selection stays within the actual lookup, even for a town with namesakes."""
     source = request.earlier().relevant().map_source()
     before = _before(source, atlas, notes) if source.previous else None
+    if before:
+        options = before.places
+        for reply in replies:
+            matches = _matching(options, reply["b"], atlas)
+            if matches:
+                options = tuple(p for p in options if p.identity in matches)
+        if len(options) == 1 and matches:
+            return atlas.describe(options)
+        if not matches:
+            return Found((), answer=f"For a different place, please request a new map by name. {CLARIFY}")
+        return Found((), answer=CLARIFY)
+
     topic = match(ABOUT, source.previous)
-    names = {p.name for p in before.places} if before else {topic["a"] if topic else ""}
+    name = _corrected(topic["a"] if topic else "", replies, atlas)
+    places, doubt = atlas.named(name, countries=False)
+    if not doubt and len(places) == 1 and (places[0].qualifier or not request.personal(name)):
+        return atlas.describe(places)
+    return Found((), answer=CLARIFY)
+
+
+def _corrected(name, replies, atlas):
     for reply in replies:
-        # A region might itself be a town name. Test it as a qualifier first.
-        region = reply["b"]
-        qualified = {_qualified(name, region, atlas) for name in names} - {region}
-        choices = {}
-        for candidate in qualified or {region}:
-            places, doubt = atlas.named(candidate)
-            if doubt:
-                continue
-            for place in places:
-                if place.kind == "town" and (place.qualifier or not request.personal(candidate)):
-                    choices[place.identity] = place
-        if choices:
-            names = {p.name for p in choices.values()}
-    return atlas.describe(tuple(choices.values())) if len(choices) == 1 else Found((), answer=CLARIFY)
+        name = _qualified(name, reply["b"], atlas)
+    return name
 
 
 def _endpoints(names, replies, atlas):
-    """Match each reply to a still unresolved name, in either order."""
-    for reply in replies:
-        unresolved = []
-        for i, name in enumerate(names):
-            options, doubt = atlas.named(name)
-            if len(options) == 1 and not doubt:
+    """Apply unique clues first. A shared region may become decisive after the other answer."""
+    if not replies:
+        return names
+    options = [atlas.named(name, countries=False) for name in names]
+    pending = {i for i, (places, doubt) in enumerate(options) if doubt or len(places) != 1}
+    same_name = fold(names[0]) == fold(names[1])
+    clues = [reply["b"] for reply in replies]
+    while pending and clues:
+        deferred = []
+        for clue in clues:
+            matches = [_matching(places, clue, atlas) for places, _ in options]
+            slots = [i for i in sorted(pending) if matches[i]]
+            if len(slots) > 1 and not same_name:
+                deferred.append(clue)
                 continue
-            unresolved.append(i)
-            candidate = _qualified(name, reply["b"], atlas)
-            places, doubt = atlas.named(candidate)
-            if not doubt and len(places) == 1 and places[0].identity in {p.identity for p in options}:
-                names[i] = candidate
-                break
-        else:
-            # One uncertain name can also be a transcription error.
-            if len(unresolved) == 1:
-                replacement, _ = atlas.named(reply["b"])
-                if replacement and replacement[0].kind == "town":
-                    names[unresolved[0]] = reply["b"]
+            if slots:
+                i = slots[0]
+                if len(matches[i]) != 1:
+                    continue
+                identity, candidate = next(iter(matches[i].items()))
+                if 1 - i not in pending and any(identity == p.identity for p in atlas.named(names[1 - i])[0]):
+                    continue
+            elif len(pending) == 1 and not any(matches):
+                # Allow a misheard or missing town to be supplied. A repeated
+                # answer about an existing endpoint cannot replace its partner.
+                i = next(iter(pending))
+                replacements, doubt = atlas.named(clue, countries=False)
+                if doubt or len(replacements) != 1:
+                    continue
+                if any(p.name == replacements[0].name for p in options[1 - i][0]):
+                    continue
+                candidate = clue
+            else:
+                continue
+            names[i] = candidate
+            pending.remove(i)
+        if len(deferred) == len(clues):
+            break
+        clues = deferred
     return names
 
 
@@ -335,16 +384,16 @@ def direction(words, prior, atlas, replies=()):
         return None
     name = pair["a"] if pair["a"] and pair["a"].lower() != "in the" else ""
     name, other = _endpoints([name, pair["b"]], replies, atlas)
-    anchor, unclear_anchor = atlas.named(other)
+    anchor, unclear_anchor = atlas.named(other, countries=False)
     if not anchor or anchor[0].kind != "town":
         return None
     if not anchor[0].qualifier and prior.personal(other):
         return None
     if not name:
         return Found((), answer=CLARIFY)
-    subject, unclear_subject = atlas.named(name)
+    subject, unclear_subject = atlas.named(name, countries=False)
     if not subject:
-        if (pair["map"] or pair["comma"]) and looks_like_name(name):
+        if (pair["map"] or pair["comma"]) and map_subject(name):
             return Found((), answer=f"I can't identify {name} reliably on my offline map. {CLARIFY}")
         return None
     if subject[0].kind != "town" or not subject[0].qualifier and prior.personal(name):
@@ -357,16 +406,58 @@ def direction(words, prior, atlas, replies=()):
     return Found((one, two), answer=answer, pairs=((one, two),))
 
 
+def _city_hint(name):
+    town = re.split(", | in ", name, maxsplit=1)[0]
+    return town in CITY_HINTS or bool(re.match(r"^(?:the )?(?:town|city) of [A-Z]", name))
+
+
 def named_distance(kind, parts):
-    return kind == "far" and map_subject(parts["a"]) and map_subject(parts["b"])
+    return kind == "far" and all(_city_hint(parts[key]) for key in ("a", "b"))
+
+
+def split_start(words):
+    start = match(CLIP, words)
+    if not start or not map_subject(start["a"]):
+        return None
+    # A clipped astronomy question can have a capitalized subject too.
+    if re.fullmatch(
+        r"(?:the )?(?:Sun|Moon|Mercury|Venus|Earth|Mars|Jupiter|Saturn|Uranus|Neptune|Pluto)", start["a"], re.I
+    ):
+        return None
+    return start
+
+
+def confirmed_pair(words, prior):
+    if not prior.previous or prior.answer != CHANGED:
+        return None
+    kind, pair = question(f"How far is it from {words}")
+    if kind == "far" and all(map_subject(pair[key]) for key in ("a", "b")):
+        return pair
+    return None
+
+
+def route_request(words, prior):
+    """Do not treat a travel restriction as a misspelled town, even on a retry."""
+    if prior.previous and prior.answer == ROUTE_LIMIT and destination(words):
+        return True
+    if (
+        not prior.awaiting_name
+        or not ROUTE.search(words)
+        or not (prior.answer == CHANGED or split_start(prior.pending()[0].previous))
+    ):
+        return False
+    bare = ROUTE.sub("", words)
+    return bool(destination(bare) or match(CONTINUE, bare) or question(bare)[0] == "far" or confirmed_pair(bare, prior))
 
 
 def explain(words, prior, atlas, *, once):
     """Map replies which need no source credit. Never give these to an unrelated 'why not?'."""
     words, previous = normalized(words), prior.previous
-    if (start := match(CLIP, words)) and looks_like_name(start["a"]):
+    if route_request(words, prior):
+        return ROUTE_LIMIT
+    if start := split_start(words):
         if not atlas.load():
-            return UNAVAILABLE
+            return UNAVAILABLE if _city_hint(start["a"]) else ""
         if once:
             return "Please give both the starting town and destination in one question."
         return f"What is the destination from {start['a']}?"
@@ -378,7 +469,12 @@ def explain(words, prior, atlas, *, once):
         if not atlas.load():
             return UNAVAILABLE
         return "I can show offline maps of countries and larger towns. I need a matching name and sometimes a region."
-    if match(CLIP, previous) and (match(CONTINUE, words) or destination(words)) and not atlas.load():
+    if (
+        previous
+        and prior.answer == UNAVAILABLE
+        and split_start(previous)
+        and (match(CONTINUE, words) or destination(words))
+    ):
         return UNAVAILABLE
     if named_distance(*question(words)) and not atlas.load():
         return UNAVAILABLE
@@ -397,58 +493,82 @@ def destination(words):
 def _same_origin(first, second, atlas):
     if fold(first) == fold(second):
         return True
-    a, doubt = atlas.named(first)
-    b, other = atlas.named(second)
+    a, doubt = atlas.named(first, countries=False)
+    b, other = atlas.named(second, countries=False)
     return not (doubt or other) and len(a) == len(b) == 1 and a[0].identity == b[0].identity
 
 
 def _distance(start, replies, atlas):
-    """A full continuation can itself need several corrections. Keep the agreed origin and units."""
-    name, unit = "", None
+    """Retain the resolved endpoint when a destination or the origin needs correction."""
+    origin, target, unit = start["a"], "", None
+    first, second = _town(origin, atlas), None
     for end in replies:
-        name = _qualified(name, end["b"], atlas)
         unit = end["unit"] or unit
-    places, doubt = atlas.named(name)
-    if doubt or len(places) != 1 or places[0].kind != "town":
+        if repeated := end.groupdict().get("a"):
+            if not _same_origin(origin, repeated, atlas):
+                return Found((), answer=CHANGED)
+            target = end["b"]
+        elif not target:
+            target = end["b"]
+        elif not first and second:
+            origin = _qualified(origin, end["b"], atlas)
+            first = _town(origin, atlas)
+        else:
+            target = _qualified(target, end["b"], atlas)
+        second = _town(target, atlas)
+    if not first and not second:
+        return Found((), answer=COMPLETE)
+    if not first:
+        return Found((), answer=f"I need the starting town. {CLARIFY}")
+    if not second:
         return Found((), answer=CLARIFY)
-    return atlas.between(start["a"], places[0], unit, ("from", "to")) or Found((), answer=CLARIFY)
+    return atlas.between(first, second, unit, ("from", "to")) or Found((), answer=CLARIFY)
+
+
+def _town(name, atlas):
+    places, doubt = atlas.named(name, countries=False)
+    return places[0] if not doubt and len(places) == 1 else None
 
 
 def _geography(words, prior, atlas, notes):
     """Resume only the most recent uninterrupted request. Status questions consume history too."""
     words, previous = normalized(words), prior.previous
-    if (start := match(CLIP, previous)) and (end := match(CONTINUE, words)):
-        if not _same_origin(start["a"], end["a"], atlas):
-            return Found((), answer=CHANGED)
-        return _distance(start, [end], atlas)
-    if prior.awaiting_name and (reply := destination(words)):
-        if prior.answer == CHANGED and (end := match(CONTINUE, previous)):
-            unit = reply["unit"] or end["unit"]
-            suffix = f" in {unit}" if unit else ""
-            return atlas.find(f"How far apart are {reply['b']}{suffix}")
+    if pair := confirmed_pair(words, prior):
+        end = match(CONTINUE, previous)
+        suffix = f" in {end['unit']}" if end and end["unit"] and not pair["unit"] else ""
+        return atlas.find(f"{pair.string}{suffix}")
+    if prior.awaiting_name and (reply := match(CONTINUE, words) or destination(words)):
         request, replies = prior.pending()
         replies.append(reply)
-        if start := match(CLIP, request.previous):
-            return _distance(start, replies, atlas)
+        if start := split_start(request.previous):
+            return _distance(start, replies, atlas) if atlas.load() else None
         if map_reference(request.previous):
             return _choose_town(request, replies, atlas, notes)
         if cities := match(CITIES, request.previous):
-            name = _qualified(cities["b"], reply["b"], atlas)
-            return atlas.nearby_city(name, cities["side"].lower())
+            name = _corrected(cities["b"], replies, atlas)
+            return _nearby(name, cities, prior, atlas)
         return direction(request.previous, prior, atlas, replies)
     if match(CHALLENGE, words) and match(CITIES, previous):
         words = previous
     if cities := match(CITIES, words):
-        if prior.personal(cities["b"]) and not any(p.qualifier for p in atlas.named(cities["b"])[0]):
-            return None
-        return atlas.nearby_city(cities["b"], cities["side"].lower())
+        return _nearby(cities["b"], cities, prior, atlas)
     return direction(words, prior, atlas)
+
+
+def _nearby(name, cities, prior, atlas):
+    if prior.personal(name) and not any(p.qualifier for p in atlas.named(name)[0]):
+        return None
+    return atlas.nearby_city(name, cities["side"].lower())
 
 
 def _it(text, history, atlas, notes):
     reference = replay(text)
     if reference:
         history = history.map_source()
+        if reference == "whole" and history.clarifying:
+            request, _ = history.pending()
+            if map_reference(request.previous):
+                history = request.earlier().relevant().map_source()
         if not history.previous:
             return None
         text = "Show me a map of it"
