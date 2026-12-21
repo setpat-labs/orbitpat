@@ -162,12 +162,15 @@ class HandsFree:
     def cut_off(self):
         """Ends whatever is going on, and forgets an answer that is not complete."""
         writing = self.writing
-        self.hush()
+        # Only an explicit stop restores the displaced question. Failure or
+        # closing during a correction leaves a gap in the saved conversation.
+        restore = bool(self.taken and self.turns and self.turns[-1] is self.fixed and not self.answering_note)
+        self.hush(restoring=restore)
         # A cut-off answer is not remembered, so its turn does not stay on screen. A note request does: the
         # note may be saved by now.
         if writing and self.turns and not self.answering_note:
-            cut = self.turns.pop()
-            if self.taken and cut is self.fixed:
+            self.turns.pop()
+            if restore:
                 self.bring_back()  # The corrected question goes, so the earlier one stands again.
         if writing:
             self.get_ready()

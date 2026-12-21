@@ -11,7 +11,7 @@ import re
 import textwrap
 from dataclasses import asdict, dataclass
 
-from . import follow, processes, safety
+from . import follow, processes
 from .models import SideModel, tidy
 
 RECENT = 4  # Exchanges that stay word for word when older ones are summed up.
@@ -81,22 +81,7 @@ class Transcript:
             if not isinstance(index, int) or not 0 <= index < len(turns):
                 raise ValueError("invalid interruption")
             turns[index].interrupted = True
-        # A source credit restores lookup context, never a display. Status questions
-        # consume a turn of history but keep the same subject as in a live conversation.
-        for i, turn in enumerate(turns[1:], 1):
-            previous = turns[i - 1]
-            if previous.interrupted or safety.given(previous.answer):
-                continue
-            if follow.continues(turn):
-                turn.map_depth = previous.map_depth + 1
-                if (
-                    i >= 2
-                    and turn.map_credit
-                    and follow.clipped(previous.words)
-                    and follow.retry_request(turn.words)
-                    and not turns[i - 2].interrupted
-                ):
-                    turn.map_depth = turns[i - 2].map_depth + 2
+        follow.restore_depths(turns)
         self.summary, self.turns = summary, turns
         self.restored = bool(turns)
         self.skipped = max(0, len(turns) - WINDOW)

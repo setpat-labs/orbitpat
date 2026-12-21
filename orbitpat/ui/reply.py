@@ -148,12 +148,12 @@ class Reply:
             self.player.stop()
         self.sentences = self.player = None
 
-    def hush(self):
+    def hush(self, *, restoring=False):
         """Ends the reply at once, whatever it is doing."""
         if self.state in ("recording", "hearing"):
             self.speech_engine.cancel_hearing()
         self.next_request()
         self.silence()
-        if self.writing and self.mode == "hermes" and not self.taken:
+        if self.writing and self.mode == "hermes" and not restoring:
             self.transcript.interrupt()
         self.writing, self.draft = False, ""

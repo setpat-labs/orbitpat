@@ -213,7 +213,8 @@ class Talk:
 
     def by_code(self, words, recent, depth):
         """Whether code most likely answers this. If not after all, the model loads when the question gets there."""
-        a_map = question(words)[0] in ("far", "show") and self.config.map_file.is_file()
+        kind, parts = question(words)
+        a_map = kind in ("far", "show") and (self.config.map_file.is_file() or follow.named_distance(kind, parts))
         return bool(
             a_map
             or map_topic(words)
@@ -273,7 +274,9 @@ class Talk:
                 raise RuntimeError("nobody waits for it any more")
             place = next((snippet.found for snippet in snippets if isinstance(snippet, OnTheMap)), None)
             if use_map and not place and follow.map_reference(words):
-                return follow.unresolved(prior, self.atlas, about)
+                return follow.unresolved(prior, self.atlas, about, once=once)
+            if once and place and place.answer.endswith(follow.CLARIFY):
+                return follow.COMPLETE
             if about and not place:
                 return about  # No sources contributed to the capability answer.
             self.events.put((turn, "found", credits(snippets)))

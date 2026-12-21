@@ -25,8 +25,10 @@ GEONAMES, BOTH = "map (GeoNames CC BY 4.0)", "map (GeoNames CC BY 4.0, Natural E
 # Which of several places with one name a distance is about, see Atlas._meant().
 SIMILAR, CLOSER = 10, 5
 
+THANKS = re.compile(r"^(?:(?:thanks|thank you|great|nice|cool)[,.!]* )+", re.IGNORECASE)
 START = r"(?:(?:ok|okay|so|and|well|hey|hi|please|orbit)[, ]+)*(?:(?:can|could|would) you (?:please )?)?"
 MAP = r"on (?:the|a|your|my) (?:world )?map"
+CLARIFY = "Which town do you mean? Please include the country or region."
 END = rf"(?:,? (?:exactly|located|situated|{MAP}|please|orbit))*"
 WHERE = (
     rf"where(?:abouts)?(?: exactly| in the world| {MAP})?(?: is| are|'s) (?P<a>.+?){END}",
@@ -195,15 +197,20 @@ def rounded(number):
     return f"{round(number / step) * step:,}"
 
 
+def normalized(words):
+    return THANKS.sub("", " ".join(words.replace("’", "'").split())).rstrip(" ?!.")
+
+
 def match(patterns, words):
     """What a question asks about. A pattern has to fit all of it."""
-    words = " ".join(words.replace("’", "'").split()).rstrip(" ?!.")
+    words = normalized(words)
     return next((m for p in patterns if (m := re.fullmatch(START + p, words, re.IGNORECASE))), None)
 
 
 def question(words):
     """The kind of question about places and its parts, or (None, None)."""
-    kinds = ("far", FAR), ("show", SHOW), ("where", WHERE)
+    # "Show me where it is on the map" has subject "it", not "where it is".
+    kinds = ("far", FAR), ("where", WHERE), ("show", SHOW)
     return next(((kind, parts) for kind, patterns in kinds if (parts := match(patterns, words))), (None, None))
 
 
@@ -254,7 +261,7 @@ def map_topic(words):
     if match(CAPABILITY, words):
         return "capability"
     kind, parts = question(words)
-    if kind == "show" or kind == "where" and re.search(MAP, words, re.I):
+    if kind == "show" or kind == "where" and re.search(MAP, parts.string, re.I):
         return "show" if map_subject(parts["a"]) else ""
     return ""
 
@@ -507,7 +514,7 @@ class Atlas:
                 names = parts.string[parts.start("a") : parts.end("b")]
                 return self._joined(names, parts["unit"], direction)
             return self.between(parts["a"], parts["b"], parts["unit"], direction)
-        name, on_map = parts["a"], kind == "show" or re.search(MAP, words, re.IGNORECASE)
+        name, on_map = parts["a"], kind == "show" or re.search(MAP, parts.string, re.IGNORECASE)
         places, doubt = self.named(name)
         if on_map and not places and " and " in name:
             return self._both(name)
@@ -586,8 +593,10 @@ class Atlas:
         towns, doubt = self.named(name)
         if not towns or towns[0].kind != "town":
             return None
-        if doubt or len(towns) != 1 or not towns[0].country:
-            return self._missing(name, towns)
+        if doubt or len(towns) != 1:
+            return Found((), answer=CLARIFY)
+        if not towns[0].country:
+            return Found((), answer="I need a town with a known country to search for nearby cities.")
         origin = towns[0]
         nearest, limit = None, 200
         for rows in self.towns.values():
