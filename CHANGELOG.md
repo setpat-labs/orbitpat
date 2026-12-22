@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to Orbitpat. Nothing below is released yet.
+
+Orbitpat has been tested only on the maintainer's own Steam Deck, in Desktop Mode. It understands and speaks English only. Steam Deck is a trademark of Valve Corporation; this project is not affiliated with or endorsed by Valve.
+
+## Unreleased
+
+### Maps (#135)
+
+- Follow-ups such as "How far is it from Madrid?" keep the place, its identity and the unit across clarifications, corrections and saved replays.
+- When a follow-up needs a place Orbit cannot establish, it asks you to name the place instead of letting a model guess.
+- After a restart, answers that may have come from your notes stay in the window but are no longer passed to a model as context, recalled or summarised.
+- Asking which model is in use no longer changes the model.
+
+### Runtime, installer and safety (#136)
+
+- Closing the window, or stopping during startup, leaves no program, speech detector or recorder running.
+- Interrupted installs and setup attempts can be repaired by running `./install.sh` again, keeping your own files.
+- Emergency and medicine answers: quoted examples and stories stay ordinary questions, more follow-ups about pills are recognised, and "goodbye" right after "I want to die" gets an answer before a second "goodbye" ends the conversation.
+- The installer lists ARM64 builds, but they await review and are untested. ARM64 is not supported.
+
+### Notes (#137)
+
+- If a note changes in another app while Orbit is answering or saving, Orbit drops the outdated answer and asks you to check the note.
+- "Forget that" compares whole statements, asks before removing a weak match, reports copies it leaves behind, and never deletes everything at once.
+- A missing notes folder or an incomplete search is reported instead of answered as "nothing found".
+
+### In progress
+
+- Timers, reminders and storing the last answer ("Store that for me") are still being repaired and are not available yet (#138).
+
+### Documentation (#139)
+
+- The README and guide state what has been tested, and that timers and reminders are in progress.

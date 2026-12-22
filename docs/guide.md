@@ -90,7 +90,7 @@ In a noisy room, Orbit cannot tell where your sentence ends. Open **Settings** a
 
 This works in Desktop Mode. The button with the ring and the letter **A** is the one that A presses: once to start or stop a conversation, or hold it to talk with push to talk. The D-pad moves the ring. Up leads to **Earlier chat**, and right from there to **Settings**. The line at the bottom says what the D-pad and **B** do at the moment. B goes back, ends the conversation, or stops a recording or an answer. It closes the window only when Orbit rests. An answer that Orbit was still writing is dropped. One that it was only reading out stays on the screen.
 
-On a keyboard these are the arrow keys, Enter or Space, and Escape. The screen shows their names when Orbitpat finds no gamepad. A finger or a mouse can press everything too. The mouse pointer hides after two seconds without movement, and as soon as you press a key.
+On a keyboard these are the arrow keys, Enter or Space, and Escape. The screen shows their names when Orbitpat finds no gamepad. A mouse can press everything too. Touch input has not been tested. The mouse pointer hides after two seconds without movement, and as soon as you press a key.
 
 In **Settings**, up and down choose a line, and left and right change it. The right side says what it does.
 
@@ -202,7 +202,7 @@ Two shorter tables follow. **Hermes** has the same times for a conversation, whi
 
 Say "Remember that my locker is number 42", "Take a note: call Ana" or "Note the gate code is 7". In a conversation Orbit saves it without asking. With push to talk, check the words, then choose **Save note**.
 
-Later, ask: "What is the number of my locker?" **Looked at**, below the answer, names the notes that were found for your question. One question, one answer does not use notes, only Wikipedia.
+Later, ask: "What is the number of my locker?" **Looked at**, below the answer, names the notes that were found for your question. One question, one answer looks up Wikipedia without searching your notes.
 
 ![An answer with the note it looked at](guide/notes.png)
 
@@ -210,14 +210,28 @@ Notes are Markdown files in `~/Documents/Orbitpat Vault`. **Advanced**, in **Set
 
 If Orbit cannot confirm a save or deletion, check the note before repeating the request. The change may already be on disk, even if you pressed **Stop**.
 
+### Timers and reminders
+
+**In progress.** Timers, reminders and storing the last answer are not available yet.
+
 ## Facts about you
 
 Orbit remembers lasting facts that you tell it about yourself, without being asked: your name, family, pets, home, job, diet, likes and plans. Say "My name is Ana and I'm vegetarian", and about fifteen seconds later, if you do not go on talking, you see **I'll remember this about you**.
 
 - **Undo** removes it again. It stays until you talk again.
 - "What do you know about me?" reads the facts to you, together with what you asked Orbit to remember about yourself.
-- "Forget that", right after you said it or right after Orbit remembered it, removes just that. If Orbit just saved a daily note and showed a different fact, it asks which one you mean and keeps both.
+- "Forget that" applies to the note just saved or the fact just shown. If both are in view, Orbit asks which one you mean and keeps both. With neither, it applies to the facts in what you just said, even if some still await saving. If you said “I like tea and I like coffee,” it removes both facts. Name tea to keep coffee. Coffee from a different turn stays.
 - "Forget that I'm vegetarian" removes the fact you name. Say the whole sentence. If Orbit is not sure which one you mean, it asks and removes nothing. With push to talk, check the words, then choose **Forget it**.
+
+"Forget that" after a repeated statement leaves an earlier daily save in place. Orbit tells you about the surviving copy. For example, if you saved tea earlier and then said you liked tea and coffee, taking back that statement leaves the daily tea entry. Name the complete tea fact to include the saved copy.
+
+A loose match such as "Forget tea" asks you to say the whole sentence. "Forget my address" does not remove a note about your address book. If another entry appears before removal, check the notes and say the exact fact again. To decline, simply move on. Neither "Forget everything about me" nor "Forget all about me" deletes anything. You can edit the files directly. Removing a note leaves your conversation and its summary intact. Use **Clear chat** to clear those too.
+
+If Orbit finds identical entries it cannot tell apart, edit the copies in your notes. Removing the last saved entry can leave an earlier one. The save only identifies that entry. A matching statement from an earlier turn may still be waiting to be learned. Name the whole fact to include that pending statement. If Orbit cannot read all the relevant files, check them before trying again. If a save is uncertain, check today’s file in `Orbitpat` for missing, partial or repeated text before trying again.
+
+An editor can change a note after Orbit writes it. If the file changes before confirmation, Orbit can withhold the message or Undo offer. Check the current file before repeating a command.
+
+When you switch to a one-question tab, pending learning pauses. Return to the conversation to resume it and see an ordinary **Undo** again. Say the whole sentence to remove an earlier fact. A change to a Markdown file can succeed while the search index is busy. Orbit skips outdated search results. If the index is busy, Orbit can check a small folder in memory. If a question needs your notes and Orbit cannot finish checking them, it asks you to try again. Independent questions can still use the map or Wikipedia. Large notes can exceed the search limits. A search can miss a note even when it finishes. Check the original files for anything important.
 
 If the facts do not fit on screen, **Undo** and "Forget that" ask you to say the whole sentence. Nothing is removed until you name the fact.
 
@@ -229,7 +243,13 @@ The facts are in `Orbitpat/About me.md` in your notes folder, one line each with
 
 If **Undo** fails, check the note before choosing **Retry Undo**. Close other editors first. **Retry Undo** still applies to the original fact. If you then save a new daily note, Orbit shows that "Forget that" applies to the new note.
 
-If Orbit cannot verify the entry, it asks you to check your notes. If a removal or correction was interrupted or another editor changed the file, open the `Orbitpat` folder and show hidden files. Look for `.orbitpat-copy` and any names starting with `.orbitpat-copy-`. These files may contain an earlier version or a change from another editor. Keep all versions until you have compared them with the affected note and copied over any missing edits. The recovery reminder stays in the chat until you clear it or turn notes off.
+Orbit checks the notes again just before removing a named entry. Another editor can still save a different file during the replacement. If Orbit detects that change after a removal, the removal may already have happened. Check the notes before asking again. Orbit never repeats the removal on its own.
+
+If Orbit cannot verify the entry, it asks you to check your notes. If a removal or correction was interrupted or another editor changed the file, open the `Orbitpat` folder and show hidden files. Look for `.orbitpat-copy` and any names starting with `.orbitpat-copy-`. Look inside any `.orbitpat-copy-private-*` directories too. If `.orbitpat-empty` contains anything, check it as well. Wait for other editors to finish saving. A late save can land in a hidden file. Compare each version with the affected note and copy over missing edits before deleting any recovery files yourself. After a restart, check even if no reminder appeared. A reminder in the chat stays until you clear it or turn notes off.
+
+Orbit exchanges files on Linux. It checks and exclusively leases even a newly created work file before writing. If an editor got there first, look for its changes in the hidden files above. Before cleanup it moves the old file into a fresh private directory beside the note and checks its identity. Orbit clears the verified file through an exclusive file handle. Ordinary success leaves only an empty work file called `.orbitpat-empty` for reuse, with no backup of the removed text. An interruption can leave an empty directory, a partial file or a complete copy, possibly with the original permissions and the fact you removed. Orbit skips hidden copies in searches. Exclude them from sync and backups if needed. This is not secure erasure.
+
+Close other editors and pause syncing before a removal. Orbit can refuse if private staging, file exchange or exclusive file leases are unavailable, or if the file is in use, has multiple links or has extended attributes. A program running as you can still enter the private directory, replace its contents during cleanup or destroy a file itself. No guarantee covers those changes, disk failure or power loss.
 
 ## Wikipedia
 
@@ -256,6 +276,7 @@ Ask where a country or a town is, and a small map appears next to Orbit. It goes
 - You can say "Show me a map of Vigo Spain" or ask for the map and some context about the city together. Orbit gives the country and region when it knows them. "How many towns are on the map?" checks the file on this device.
 - After a map of two towns, try "How far apart are they?" To ask about just one of them, say its name again. After "How far is Paris from Madrid?", you can also ask "Can you find out where it is?" for the Paris in that answer.
 - In a conversation, ask "Which city did you just show me?" to hear the name of the place on the last map. If it showed two places, Orbit names both. You can also ask "Can you show me the map again?" right after a map.
+- If Orbit cannot tell which place a follow-up such as "Where is it?" means, it asks you to name the place instead of guessing. This happens, for example, when the place came from an answer that used your notes: such exchanges stay on this device and are not passed to a model later.
 - "What maps did you show me?" lists up to six recent places from maps that appeared during this session. Orbit distinguishes towns with the same name by country or region, adding coordinates if they share a region too. Correcting a question replaces its entry. Ask once keeps no list.
 - Clearing the chat or closing Orbit forgets the display list. When you reopen a saved conversation, you can still follow up on a distance question. After "Show me Lisbon on the map" and "How far is it from Madrid?", try "And from Porto?"
 

@@ -15,6 +15,10 @@ docker run --rm -it --privileged -v "$PWD":/src -w /src debian:trixie-slim \
 
 Format and check Python with `ruff format .` and `ruff check .`.
 
+The second CI job runs `tests/run-handheld.sh` from the checkout on every pull request and push to main. It builds the [tour's Debian image](tools/tour/Dockerfile) with Docker. To reuse an existing build offline, run `HANDHELD_IMAGE=orbitpat-tour tests/run-handheld.sh`. Append a test name such as `tests.handheld.HandheldTest.test_missing_programs_stop_before_install` to run just that case.
+
+This is a **Debian proxy for SteamOS**. The test container has no external network, a read-only system and checkout, a temporary home and a regular user. It runs the real `install.sh`, generated command and Tk window on Xvfb. A tiny manifest, local curl stand-in and simulated audio tools replace downloads and hardware. The test checks a mapped window and Escape, then terminates it. It cannot certify SteamOS packages, a desktop menu, gamepad, real models, audio or a clean shutdown. Use the [physical release checks](RELEASING.md#2-smoke-test-on-a-steam-deck) for those.
+
 If you change speech, models or Hermes, also run `orbitpat --check` and `orbitpat --check-hermes` on a real installation. `python3 -m tests.offline /tmp/offline.log` uses every part of it once and reports each attempt to reach a network. It needs `strace`, a screen and sound.
 
 Every release also needs a test on a Steam Deck. [RELEASING.md](RELEASING.md) has the steps.
