@@ -7,7 +7,7 @@ import select
 import subprocess as sp
 import time
 
-from .. import audio, processes
+from .. import audio, follow, processes
 from .common import MAX_QUESTION, TURN_SECONDS
 
 GAP_MS = 650  # Between the end of an answer and the next listening, so that Orbit does not hear itself.
@@ -104,6 +104,12 @@ def end(*programs):
 
 
 class HandsFree:
+    def hesitating(self, words):
+        """A pause after an acknowledgement. Keep answers to questions, including confirmations."""
+        return re.fullmatch(r"(?:(?:ok|okay)[,.! ]+)?(?:um+|uh+)[,.! ]*", words, re.I) and not (
+            self.turns and self.turns[-1].answer.rstrip().endswith("?")
+        )
+
     def converses(self):
         """Whether the main button starts a conversation. Without a voice there is only push to talk."""
         return self.mode == "hermes" and self.speech and not self.push_to_talk and not self.checking
@@ -133,7 +139,9 @@ class HandsFree:
         for process in (self.mic, self.detector):
             if process and process.poll() is None:
                 process.kill()
-        self.cut_off()
+        if reason == "Conversation over":
+            self.cancel_place_prompt()
+        self.cut_off(failed=state == "error")
         self.show(state, reason, detail or (PAUSED if self.turns else "The microphone is off."))
 
     def stop_answer(self):
@@ -144,6 +152,7 @@ class HandsFree:
             self.mic.wait()
             if self.listener:
                 self.listener.join(0.4)
+        self.cancel_place_prompt()
         if self.state in ("talking", "playing") and not self.writing:
             self.hush()
             self.retry_voice = not self.wav
@@ -153,15 +162,25 @@ class HandsFree:
             self.cut_off()
         self.clear()
 
-    def cut_off(self):
+    def cancel_place_prompt(self):
+        if self.mode == "hermes" and self.transcript.turns and self.transcript.turns[-1].answer == follow.NAME_PLACE:
+            self.got_reply = False
+            self.transcript.interrupt()
+
+    def cut_off(self, *, failed=False):
         """Ends whatever is going on, and forgets an answer that is not complete."""
         writing = self.writing
-        self.hush()
+        # Only an explicit stop restores the displaced question. Failure or
+        # closing during a correction leaves a gap in the saved conversation.
+        restore = bool(
+            not failed and self.taken and self.turns and self.turns[-1] is self.fixed and not self.answering_note
+        )
+        self.hush(restoring=restore)
         # A cut-off answer is not remembered, so its turn does not stay on screen. A note request does: the
         # note may be saved by now.
-        if writing and self.turns and self.turn_tier:
-            cut = self.turns.pop()
-            if self.taken and cut is self.fixed:
+        if writing and self.turns and not self.answering_note:
+            self.turns.pop()
+            if restore:
                 self.bring_back()  # The corrected question goes, so the earlier one stands again.
         if writing:
             self.get_ready()
@@ -309,6 +328,8 @@ class HandsFree:
             text = " ".join(data.split())
             if stops(text, bool(self.turns) and self.turns[-1].answer.rstrip().endswith("?")):
                 self.stop_auto()
+            elif self.hesitating(text):
+                self.listen_next()
             elif not audio.valid_words(text) or noise(text):
                 self.listen_next(("I didn’t catch that", "Please say it again, a little louder.\nI’m listening."))
             elif len(text) > MAX_QUESTION:

@@ -97,6 +97,33 @@ class AnswersTest(unittest.TestCase):
         self.assertEqual(chosen["auto, chip"], [rows[1]])
         self.assertEqual(chosen["auto, processor"], [rows[0]])
 
+    def test_device_questions_are_model_probes_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "log"
+            log.touch()
+            orbit = run.Orbit(Config(data_dir=Path(folder), vault=Path(folder) / "vault"), log)
+            self.addCleanup(orbit.stop)
+            orbit.hermes.reply = mock.Mock(return_value="A model probe.")
+            device = {"o01": "capabilities", "r-m11": "capabilities", "r-m14": "model"}
+            cases = [q for name in ("open", "review") for q in run.questions(name) if q["id"] in device]
+            self.assertEqual({q["id"] for q in cases}, device.keys())
+            for q in cases:
+                with self.subTest(q["id"]):
+                    orbit.hermes.reply.reset_mock()
+                    row = orbit.ask(q, "deep")
+                    self.assertEqual(row.get("model_only"), device[q["id"]])
+                    self.assertEqual(row["auto"], {})
+                    self.assertEqual(row["spoken"], "A model probe.")
+                    orbit.hermes.reply.assert_called_once()
+                    self.assertNotIn("auto, processor", score.picks([row]))
+            for say, tier in (
+                ("What model are you using? Compare it to your other models.", "deep"),
+                ("What model are you using to predict weather?", "balanced"),
+            ):
+                row = orbit.ask({**cases[0], "say": say}, "deep")
+                self.assertNotIn("model_only", row)
+                self.assertEqual(row["auto"]["processor"], tier)
+
     def test_the_map_answers_as_in_the_window(self):
         with tempfile.TemporaryDirectory() as folder:
             map_file(Path(folder))

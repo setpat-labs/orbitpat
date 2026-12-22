@@ -23,21 +23,38 @@ RECALL = (
     r"asked|discussed|agreed|choose|chose)|repeat (?:that|it)|previous (?:answer|question)|"
     r"last (?:answer|question)|remind me|what was (?:it|that|the name)"
 )
+# Bare instructions can also arrive while a map is waiting for a town.
+CONTINUATION = r"again|continue|expand|elaborate|shorter|longer|simpler|more detail"
+INSTRUCTION = r"explain|summari[sz]e|describe|outline|plan|brainstorm|recommend|suggest|help|rewrite|draft"
+COMMAND = re.compile(rf"(?:{CONTINUATION}|{INSTRUCTION}|go on|repeat|resume|next|stop|cancel|please)", re.I)
 DEPENDENT = (
-    r"it|its|that|those|them|these|they|there|this|the other|the first|the second|same|again|continue|"
-    r"expand|elaborate|shorter|longer|simpler|the above|what about|how about|why so|more detail"
+    r"it|its|that|those|them|these|they|there|this|the other|the first|the second|same|"
+    rf"the above|what about|how about|why so|{CONTINUATION}"
 )
 OPEN = (
-    r"explain|summari[sz]e|describe|outline|plan|brainstorm|why|advice|"
-    r"how (?:can|could|does|do|should|would)|recommend|suggest|help|rewrite|draft|story|poem|medical|"
+    rf"{INSTRUCTION}|why|advice|how (?:can|could|does|do|should|would)|story|poem|medical|"
     r"legal|investment|security|password|medication|symptoms"
 )
+GREETING = r"hello|hi|good morning|thanks|thank you"
 DIRECT = (
     r"capital of|spell|translate|define|synonym|antonym|opposite of|what is|what are|what's|who is|"
     r"who was|who wrote|when (?:is|was|did)|where (?:is|are|was)|how many|how much|how far|how old|"
     r"how tall|how long|what (?:city|country|color|colour|year|language|number)|convert|"
-    r"name (?:a|one|the)|say (?:hello|hi)|hello|hi|good morning|thanks|thank you"
+    rf"name (?:a|one|the)|say (?:hello|hi)|{GREETING}"
 )
+
+
+def device_question(words):
+    """Only whole questions about Orbit itself. A comparison or task still needs routing."""
+    text = " ".join(re.sub(r"[?.,!]", " ", words.lower()).split())
+    current = r"(?:what|which) (?:language )?model (?:are you (?:using|running|on)|is (?:loaded|running))"
+    highest = r"are you (?:using|on|running) (?:the |your )?(?:highest|biggest|largest|best) model"
+    status = rf"{current}(?: (?:and )?{highest})?|{highest}|(?:what|which) model are you"
+    if re.fullmatch(rf"(?:(?:thanks|thank you|please) )*(?:{status})(?: (?:please|thanks|thank you))?", text):
+        return "model"
+    if text in ("what can you do", "what are your capabilities", "what can you do offline"):
+        return "capabilities"
+    return ""
 
 
 def pick_tier(text, history=(), previous=None, choice="auto"):

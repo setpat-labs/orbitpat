@@ -37,12 +37,12 @@ class Recap:
         saved = self.transcript.remove(wrong)
         if saved:
             self.transcript.save()
-        self.taken = (wrong, saved)
+        self.taken = (wrong, saved, self.got_reply)
         return sentence, wrong
 
     def bring_back(self):
         """The corrected question was cut off before its answer. The earlier one stands again, instead of nothing."""
-        wrong, saved = self.taken
+        wrong, saved, self.got_reply = self.taken
         for owners in self.said_in.values():
             owners[:] = [wrong if turn is self.fixed else turn for turn in owners]
         self.taken = self.fixed = None

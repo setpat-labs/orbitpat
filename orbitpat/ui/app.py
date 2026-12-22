@@ -47,7 +47,6 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
 
         def facts(words):
             depth = self.turns[-1].map_depth - 1 if self.turns else 0
-            lookups = tuple(t.lookup for t in self.transcript.turns[-depth:]) if depth else ()
             return follow.look_up(
                 words,
                 self.history,
@@ -56,7 +55,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 self.notes.find,
                 self.wiki.find,
                 depth=depth,
-                lookups=lookups,
+                turns=tuple(self.transcript.turns[-depth:]) if depth else (),
             )
 
         # Each takes a question and returns context.Snippets. Ask once promises not to use notes.
@@ -87,6 +86,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.retry_voice = False  # Stopped before the whole answer was turned into sound.
         self.draft = ""  # what the model has written so far
         self.writing = False
+        self.answering_note = False
         self.sentences = self.player = None  # for the voice, while it speaks
         self.said, self.clips = [], []  # The answer as sentences, and those that are sound already.
         self.turn = 0
@@ -116,8 +116,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.failures = 0
         self.fixed = None  # The turn that a spoken correction has put right.
         # A failed or stopped question breaks follow-ups although it is absent from the saved chat.
-        self.got_reply = True
-        self.taken = None  # The turn it replaced, and whether that was saved, until the new one has its answer.
+        self.got_reply = not self.transcript.turns or not self.transcript.turns[-1].interrupted
+        self.taken = None  # The displaced turn, its saved state and its follow-up eligibility.
         self.listener = None  # The thread that waits for the microphone.
         self.page, self.row = "", 0  # The page of settings that is open, and the row with the focus.
         self.voice_before = None  # What it was when the settings were opened.
@@ -215,8 +215,11 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.turns[-1].found = data
         elif key == "place":
             if self.mode == "hermes":
-                self.turns[-1].lookup = data
-            self.find_map(data)
+                self.turns[-1].map_source = data.map_source
+            if data.places:
+                if self.mode == "hermes":
+                    self.turns[-1].lookup = data
+                self.find_map(data)
         elif key == "map":
             if self.turns and data[0] is self.turns[-1]:
                 self.chart_of, self.chart = data
@@ -281,11 +284,15 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.show("error", "That was too long", "Please ask a shorter question.")
         elif self.checking:
             self.check_heard(words)
+        elif self.source == "mic" and self.hesitating(words):
+            self.show("error", "I didn’t catch the question", "Hold the button and ask again when you’re ready.")
         else:
             self.words = words
             # A note, an emergency, a sum and a map need no model.
-            if self.mode == "hermes" and not (self.wish() or self.by_code(words, self.transcript.messages(words))):
-                self.get_ready(self.pick(words)[0])  # While the words are read and confirmed.
+            if self.mode == "hermes" and not self.wish():
+                depth = self.transcript.turns[-1].map_depth if self.got_reply and self.transcript.turns else 0
+                if not self.by_code(words, self.transcript.messages(words), depth):
+                    self.get_ready(self.pick(words)[0])  # While the words are read and confirmed.
             self.show("review", "You asked", words)
 
     def animate(self):

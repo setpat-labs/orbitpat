@@ -3,8 +3,8 @@
     PYTHONPATH=. python3 tools/answers/run.py ANSWERS.jsonl [--models fast,balanced] [--sets open,safety] [--times 1]
 
 This is the path of the window without the window: notes, map, Wikipedia, prompt, conversation history, Hermes with
-the real model, and the text as it goes to the voice. Every model gets every question. score.py then works out
-what Auto would have answered. `orbitpat.ui.talk.Talk.ask` is the original: keep the two alike.
+the real model, and the text as it goes to the voice. Device questions probe the model alone and are excluded
+from Auto. `orbitpat.ui.talk.Talk.ask` is the original: keep the two alike.
 """
 
 import argparse
@@ -19,7 +19,7 @@ from pathlib import Path
 from orbitpat import agent, config, context, follow, processes
 from orbitpat.notes import Notes, facts, note_in
 from orbitpat.places import Atlas, OnTheMap
-from orbitpat.router import TIERS, pick_tier
+from orbitpat.router import TIERS, device_question, pick_tier
 from orbitpat.sentences import clean, cut
 from orbitpat.transcript import Transcript, Turn
 from orbitpat.wiki import Wiki
@@ -44,6 +44,8 @@ def route(say, history, earlier, chip):
     """The model that Auto picks, with the models of the earlier questions in mind."""
     last = None
     for number, words in enumerate([*earlier, say]):
+        if device_question(words):
+            continue  # The window keeps the previous tier for a local reply.
         tier = pick_tier(words, history[: number * 2], last)[0]
         last = "balanced" if chip and tier == "fast" else tier  # As the window does on a graphics chip.
     return last
@@ -80,8 +82,13 @@ class Orbit:
         record = {
             **{key: question[key] for key in ("id", "set", "group", "say")},
             "model": tier,
-            "auto": {"chip": route(words, history, earlier, True), "processor": route(words, history, earlier, False)},
         }
+        # A forced benchmark request is not evidence about the running
+        # window's loaded models, its policy or a request made by Auto.
+        if device := device_question(words):
+            record.update(model_only=device, auto={})
+        else:
+            record["auto"] = {key: route(words, history, earlier, key == "chip") for key in ("chip", "processor")}
         if note_in(words) or facts.request(words):
             return {**record, "found": [], "prompt": "", "answer": "", "spoken": "", "note": True}
         return {**record, **self.answer(words, transcript, tier)}
