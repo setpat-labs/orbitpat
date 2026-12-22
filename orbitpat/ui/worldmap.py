@@ -3,6 +3,7 @@
 from .. import processes
 from ..chart import HEIGHT, INSET, INSET_MIDDLE, WIDTH, Chart, apart
 from ..scene import Scene, Stage, corners, label, measure, mix, roundbox
+from ..transcript import Turn
 
 CARD = (400, 84)  # Its corner on the drawing.
 # Where Orbit is: alone, beside the map, and beside the settings, where the stars begin further right.
@@ -162,13 +163,31 @@ class WorldMap:
     @property
     def mapped_places(self):
         """Only completed turns count. A correction or a stop can still take a map back."""
-        turns = self.transcript.turns
-        return turns[-1].mapped_places if self.mode == "hermes" and turns else ()
+        return self.map_recap("history")[0]
 
     @property
     def last_map(self):
+        return self.map_recap("last")[0]
+
+    def map_recap(self, topic):
         turns = self.transcript.turns
-        return turns[-1].last_map if self.mode == "hermes" and turns else ()
+        if self.mode != "hermes" or not turns:
+            return (), ()
+        turn = turns[-1]
+        if topic == "last":
+            owner = turn.last_map_owner
+            if owner is not None and not self.delivery_current(owner):
+                return (), ()
+            return turn.last_map, (owner,) if owner is not None else ()
+        owners = dict(turn.map_owners)
+        shown, dependencies = [], []
+        for place in turn.mapped_places:
+            owner = owners.get(place.identity)
+            if self.delivery_current(owner):
+                shown.append(place)
+                if owner is not None:
+                    dependencies.append(owner)
+        return tuple(shown), tuple(dependencies)
 
     @property
     def mapped_names(self):
@@ -194,7 +213,7 @@ class WorldMap:
         """Only while the question that it belongs to is on screen."""
         if not self.turns or self.turns[-1] is not self.chart_of:
             self.chart = self.chart_of = None
-        chart = self.chart if moment.heard else None
+        chart = self.chart if moment.heard and self.delivery_current(self.chart_of) else None
         if chart is (self.picture and self.picture.chart):
             return
         if self.picture:
@@ -205,12 +224,26 @@ class WorldMap:
             try:
                 self.picture = Picture(self.cv, chart)
                 if self.mode == "hermes":
-                    self.chart_of.last_map = chart.places
-                    places = (*chart.places, *self.chart_of.mapped_places)
+                    turn = self.chart_of
+                    turn.last_map = chart.places
+                    owner = None
+                    if turn.note_files:
+                        # Keep just the proof, without retaining earlier display snapshots.
+                        owner = Turn("", "")
+                        owner.note_permit, owner.note_sources = turn.note_permit, turn.note_sources
+                        owner.note_generation, owner.note_files = turn.note_generation, turn.note_files
+                    turn.last_map_owner = owner
+                    owners = dict(turn.map_owners)
+                    owners.update((place.identity, owner) for place in chart.places)
                     recent = {}
-                    for place in places:
+                    for place in (*chart.places, *turn.mapped_places):
                         recent.setdefault(place.identity, place)
-                    self.chart_of.mapped_places = tuple(recent.values())[:6]
+                    turn.mapped_places = tuple(recent.values())[:6]
+                    turn.map_owners = tuple(
+                        (place.identity, owners[place.identity])
+                        for place in turn.mapped_places
+                        if owners.get(place.identity) is not None
+                    )
             except Exception as error:  # The window must go on: this runs in the same timer as everything else.
                 processes.note(f"map not drawn: {type(error).__name__}: {error}")
                 self.chart = self.chart_of = None

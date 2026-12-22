@@ -7,6 +7,7 @@ import json
 import os
 import queue
 import signal
+import sqlite3
 import subprocess as sp
 import sys
 import tempfile
@@ -421,10 +422,17 @@ class WindowTest(unittest.TestCase):
         self.assertIn("The sound test did not work", self.seen())
         app.speech_engine.voice = lambda text, name: clip(bytes(8820))
         sounds = fake_paplay(self, self.data)
-        self.press()
-        self.wait_for(lambda: app.state == "playing", "the test sentence")
-        self.wait_for(lambda: app.state == "idle", "its end")
-        self.assertEqual(sounds(), [bytes(8820)])
+        for count, play in enumerate((self.press, app.right.action), 1):
+            # A short clip can finish before the first observation. Record only this playback.
+            with mock.patch.object(app, "show", wraps=app.show) as shown:
+                play()
+                self.wait_for(
+                    lambda: any(call.args[0] == "playing" for call in shown.call_args_list), "the test sentence"
+                )
+                self.wait_for(lambda: app.state == "idle", "its end")
+            self.assertEqual(app.view[0], "Did you hear me?")
+            self.assertEqual(sounds(), [bytes(8820)] * count)
+            self.assertEqual(app.right.text, "Play it again")
         self.press("Escape")
         self.assertEqual((app.page, app.rows()[app.row].title), ("settings", "Test sound and microphone"))
         self.press("Escape")
@@ -1112,7 +1120,7 @@ signal.pause()
         app.picker.ready = lambda: True
         app.picker.pick = lambda statements, stop: (statements, len(statements))
         app.notes.unknown = lambda statements: [fact for fact in statements if fact not in map(facts.bare, lines)]
-        app.notes.learn, app.notes.facts = learn, lambda: list(lines)
+        app.notes.learn, app.notes.facts = learn, lambda **kwargs: list(lines)
         app.notes.unlearn = unlearn
         idle = mock.patch("orbitpat.ui.remember.IDLE_MS", 10)
         idle.start()
@@ -1875,6 +1883,41 @@ signal.pause()
         app.reset_chat()
         self.assertNotIn("The note changed", self.seen())
 
+    def test_interrupted_first_undo_leaves_the_displaced_note_for_recovery(self):
+        from orbitpat import notes
+
+        app, client = self.app, self.notes_worker()
+        worker = self.data / "interrupted.py"
+        source = notes.WORKER.read_text()
+        anchor = "            exchange(backup, full, before, original)\n"
+        self.assertEqual(source.count(anchor), 1)
+        worker.write_text(source.replace(anchor, anchor + "            os._exit(79)\n"))
+        with mock.patch.object(notes, "WORKER", worker):
+            lines = client.learn(["I like tea", "I keep bees"])
+            path = client.vault / "Orbitpat" / "About me.md"
+            original = path.read_bytes()
+            app.added.extend(lines)
+            app._offer(lines[:1])
+            app.undo()
+            self.wait_for(lambda: app.undoing is None, "the missing Undo receipt")
+        self.assertIn(".orbitpat-copy", self.line())
+        backup = path.with_name(".orbitpat-copy")
+        self.assertEqual(backup.read_bytes(), original)
+        edited = original.replace(f"- {lines[0]}\n".encode(), b"") + b"An unrelated manual edit\n"
+        with path.open("ab") as out:
+            out.write(b"An unrelated manual edit\n")
+        client.stop()
+        self.assertEqual(client.facts(), lines[1:])
+        self.assertTrue(app.retry_undo)
+        app.undo()
+        self.wait_for(lambda: app.undoing is None, "the stale receipt")
+        self.assertFalse(app.retry_undo)
+        self.assertEqual(path.read_bytes(), edited)
+        self.assertEqual(backup.read_bytes(), original)
+        self.assertIn(".orbitpat-copy", self.line())
+        app.reset_chat()
+        self.assertNotIn(".orbitpat-copy", self.seen())
+
     def test_lost_retry_reply_gives_recovery_instructions(self):
         app, notes = self.app, self.notes_worker()
         self.fail_undo(notes.learn(["I like tea"]))
@@ -2362,7 +2405,7 @@ signal.pause()
                 entered, release = threading.Event(), threading.Event()
                 self.addCleanup(release.set)
 
-                def interrupted(entered=entered, release=release):
+                def interrupted(entered=entered, release=release, *, require_storage=False):
                     entered.set()
                     release.wait(5)
                     raise Unconfirmed  # The worker died during the read, before any deletion.
@@ -3266,6 +3309,607 @@ signal.pause()
         self.assertFalse(app.remembered or app.added)
         self.assertTrue(notes.learn(["I like tea"]))
 
+    def note_command(self, words, auto):
+        app = self.app
+        app.push_to_talk = not auto
+        if auto:
+            self.converse(words, "Okay, stop.")
+            self.press()
+            self.wait_for(lambda: not app.auto and not app.note_jobs, "the end of the spoken request")
+        else:
+            app.speech = False
+            self.review(words)
+            app.ask()
+            self.wait_for(lambda: app.state in ("done", "error"), "the note result")
+        return app.turns[-1].answer
+
+    @mock.patch("orbitpat.ui.remember.IDLE_MS", 60000)
+    def test_bare_forget_uses_one_utterance_even_when_part_is_already_saved(self):
+        for auto in (False, True):
+            for together in (False, True):
+                with self.subTest(auto=auto, together=together):
+                    app, notes = self.app, self.notes_worker()
+                    app.picker.ready = lambda: True
+                    app.picker.pick = lambda words, stop: (words, len(words))
+                    (tea,) = notes.learn(["I like tea"])
+                    if together:
+                        self.ask("I like tea and I like coffee.")
+                    else:
+                        self.ask("I like coffee.")
+                        self.ask("I like tea.")
+                    db = sqlite3.connect(notes.index / "index.db")
+                    self.addCleanup(db.close)
+                    db.execute("BEGIN IMMEDIATE")
+                    try:
+                        with mock.patch.object(notes, "unlearn", wraps=notes.unlearn) as drop:
+                            answer = self.note_command("Forget that.", auto)
+                        self.assertEqual(drop.call_count, 1)
+                        self.assertEqual(drop.call_args.args[0], [tea])
+                        self.assertEqual("coffee" in answer, together)
+                        self.assertEqual(app.waiting, [] if together else ["I like coffee"])
+                    finally:
+                        db.rollback()
+                    with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+                        app.mind_memory()
+                        self.wait_for(lambda app=app: not app.waiting and not app.stop_learning, "idle")
+                    notes.stop()
+                    self.assertEqual(list(map(facts.bare, notes.facts())), [] if together else ["I like coffee"])
+                    if not together:
+                        notes.unlearn(notes.facts())
+                    self.reopen()
+
+    @mock.patch("orbitpat.ui.remember.IDLE_MS", 60000)
+    def test_forget_does_not_promote_pending_repeats_or_reverse_directions(self):
+        app, notes = self.app, self.notes_worker()
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda words, stop: (words, len(words))
+        notes.learn(["I keep bees"])
+        path = notes.vault / "Orbitpat" / "About me.md"
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                app.reset_chat()
+                path.write_text("- I moved from Rome to Paris\n- I moved from Paris to Rome\n")
+                self.note_command("Forget that I moved from Rome to Paris.", auto)
+                self.assertEqual(path.read_text(), "- I moved from Paris to Rome\n")
+                for phrase, target in (
+                    ("I like tea tree oil", "I like tea"),
+                    ("We are moving to Oslo in March", "we are moving to Oslo"),
+                ):
+                    path.write_text(f"- {phrase}\n")
+                    self.ask(phrase + ".")
+                    answer = self.note_command(f"Forget that {target}.", auto)
+                    self.assertIn("Do you mean", answer)
+                    self.assertEqual(path.read_text(), f"- {phrase}\n")
+                    self.assertIn(phrase, app.waiting)
+
+    @mock.patch("orbitpat.ui.remember.IDLE_MS", 60000)
+    def test_bare_forget_reconciles_handwritten_and_pending_facts_when_locked(self):
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                app, notes = self.app, self.notes_worker()
+                app.picker.ready = lambda: True
+                app.picker.pick = lambda words, stop: (words, len(words))
+                notes.learn(["I keep bees"])
+                path = notes.vault / "Orbitpat" / "About me.md"
+                path.write_bytes(b"* i like tea.\n+ I keep bees\n")
+                self.assertTrue(notes.find("tea"))
+                self.ask("I own a cello.")
+                self.ask("I like tea and I like coffee.")
+                db = sqlite3.connect(notes.index / "index.db")
+                self.addCleanup(db.close)
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    answer = self.note_command("Forget that.", auto)
+                    self.assertIn("tea", answer)
+                    self.assertIn("coffee", answer)
+                    self.assertEqual(app.waiting, ["I own a cello"])
+                    self.assertEqual(path.read_bytes(), b"+ I keep bees\n")
+                    notes.stop()
+                    self.assertFalse(notes.find("tea"))
+                finally:
+                    db.rollback()
+                with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+                    app.mind_memory()
+                    self.wait_for(lambda app=app: not app.waiting and not app.stop_learning, "idle")
+                notes.stop()
+                self.assertEqual(list(map(facts.bare, notes.facts())), ["I keep bees", "I own a cello"])
+                self.assertFalse(notes.find("coffee"))
+                self.reopen()
+
+    @mock.patch("orbitpat.ui.remember.IDLE_MS", 60000)
+    def test_forget_daily_receipt_does_not_claim_to_cancel_an_earlier_turn(self):
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                app, notes = self.app, self.notes_worker()
+                app.picker.ready = lambda: True
+                app.picker.pick = lambda words, stop: (words, len(words))
+                self.ask("My locker is 42 and I grow carrots.")
+                self.note_command("Remember that my locker is 42.", auto)
+                answer = self.note_command("Forget that.", auto)
+                self.assertIn("still waiting", answer)
+                self.assertEqual(app.waiting, ["My locker is 42", "I grow carrots"])
+                self.assertFalse(notes.facts())
+                with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+                    app.mind_memory()
+                    self.wait_for(lambda app=app: not app.waiting and not app.stop_learning, "idle")
+                notes.stop()
+                self.assertEqual(list(map(facts.bare, notes.facts())), ["My locker is 42", "I grow carrots"])
+                notes.unlearn(notes.facts())
+                self.reopen()
+
+    @mock.patch("orbitpat.ui.remember.IDLE_MS", 60000)
+    def test_forget_keeps_an_identifier_prefix_even_after_a_contraction(self):
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                app, notes = self.app, self.notes_worker()
+                app.picker.ready = lambda: True
+                app.picker.pick = lambda words, stop: (words, len(words))
+                notes.learn(["I keep bees"])
+                path = notes.vault / "Orbitpat" / "About me.md"
+                for prefix in ("a", "an"):
+                    original = f"* I am {prefix} BKD.\n"
+                    path.write_text(original)
+                    self.ask(f"I'm {prefix} bkd and I grow carrots.")
+                    pending = app.waiting[:]
+                    self.assertIn("Do you mean", self.note_command("Forget that i'm bkd.", auto))
+                    self.assertEqual(app.waiting, pending)
+                    self.assertEqual(path.read_text(), original)
+                    path.write_text(original + "- I am BKD\n")
+                    self.assertIn("forgot", self.note_command("Forget that i'm bkd.", auto))
+                    self.assertEqual(path.read_text(), original)
+                    self.assertEqual(app.waiting, pending)
+                    self.assertIn("forgot", self.note_command(f"Forget that i'm {prefix} bkd.", auto))
+                    self.assertEqual(app.waiting, ["I grow carrots"])
+                    self.assertEqual(path.read_bytes(), b"")
+                self.reopen()
+
+    @mock.patch("orbitpat.ui.remember.IDLE_MS", 60000)
+    def test_bare_forget_discloses_a_daily_repeat_in_both_learning_schedules(self):
+        for auto in (False, True):
+            for picking in (False, True):
+                with self.subTest(auto=auto, picking=picking):
+                    app, notes = self.app, self.notes_worker()
+                    app.picker.ready = lambda: True
+                    app.picker.pick = lambda words, stop: (words, len(words))
+                    notes.learn(["I keep bees"])
+                    self.note_command("Remember that I like tea.", auto)
+                    self.ask("I play the cello.")
+                    self.ask("I like tea and I like coffee.")
+                    folder = notes.vault / "Orbitpat"
+                    (daily,) = folder.glob("20*.md")
+                    original = daily.read_bytes()
+                    if picking:
+                        ready = threading.Event()
+
+                        def pause(words, stop, ready=ready):
+                            ready.set()
+                            stop.wait(10)
+                            return [], 0
+
+                        app.picker.pick = pause
+                        app.root.after_cancel(app.timers["learn"])
+                        app._learn()
+                        self.wait_for(ready.is_set, "the picker to filter the saved repeat")
+                    with sqlite3.connect(notes.index / "index.db") as db:
+                        self.addCleanup(db.close)
+                        db.execute("BEGIN IMMEDIATE")
+                        answer = self.note_command("Forget that.", auto)
+                        self.assertIn("earlier copy remains", answer)
+                        self.assertIn("tea", answer)
+                        self.assertEqual(app.waiting, ["I play the cello"])
+                        self.assertEqual(daily.read_bytes(), original)
+                        db.rollback()
+                    app.picker.pick = lambda words, stop: (words, len(words))
+                    with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+                        app.mind_memory()
+                        self.wait_for(lambda app=app: not app.waiting and not app.stop_learning, "idle")
+                    notes.stop()
+                    self.assertTrue(notes.find("tea"))
+                    self.assertFalse(notes.find("coffee"))
+                    self.assertEqual(daily.read_bytes(), original)
+                    self.assertIn("cello", self.note_command("What do you know about me?", auto))
+                    self.assertIn("forgot", self.note_command("Forget that I like tea.", auto))
+                    self.assertFalse(notes.find("tea"))
+                    notes.unlearn(notes.facts())
+                    daily.unlink()
+                    self.reopen()
+
+    @mock.patch("orbitpat.ui.remember.IDLE_MS", 60000)
+    def test_a_compound_is_not_authority_to_remove_a_shorter_subject(self):
+        app, notes = self.app, self.notes_worker()
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda words, stop: (words, len(words))
+        notes.learn(["I keep bees"])
+        for auto in (False, True):
+            for fact in ("My Phone Charger is red", "My phone charger is red"):
+                app.reset_chat()
+                self.ask(fact + " and I play the cello.")
+                before = app.waiting[:]
+                self.assertIn("Do you mean", self.note_command("Forget my phone.", auto))
+                self.assertEqual(app.waiting, before)
+                self.assertIn("forgot", self.note_command("Forget that " + fact.lower() + ".", auto))
+                self.assertEqual(app.waiting, ["I play the cello"])
+                self.assertEqual(list(map(facts.bare, notes.facts())), ["I keep bees"])
+
+    @mock.patch("orbitpat.ui.remember.IDLE_MS", 60000)
+    def test_a_second_address_before_dispatch_invalidates_the_selection(self):
+        app, notes = self.app, self.notes_worker()
+        app.picker.ready = lambda: True
+        self.ask("I keep bees.")
+        notes.learn(["My address is 73 Bay Street"])
+        path = notes.vault / "Orbitpat" / "About me.md"
+        daily, original = path.with_name("2025-11-12.md"), path.read_bytes()
+        drop = notes.unlearn
+        for another in (
+            "My address is 75 Bay Street",
+            "MY ADDRESS IS 73 BAY STREET!",
+            "My address is 73 Bay Street Unit 9",
+        ):
+            for auto in (False, True):
+                with self.subTest(another=another, auto=auto):
+                    entry = f"- 11:35 {another}\n"
+
+                    def intervene(*args, entry=entry, **kwargs):
+                        daily.write_text(entry)
+                        return drop(*args, **kwargs)
+
+                    with mock.patch.object(notes, "unlearn", side_effect=intervene) as action:
+                        self.assertIn("changed", self.note_command("Forget my address.", auto))
+                    self.assertEqual(action.call_count, 1)
+                    self.assertEqual((path.read_bytes(), daily.read_text()), (original, entry))
+                    self.assertEqual(app.waiting, ["I keep bees"])
+                    self.assertIn("Do you mean", self.note_command("Forget my address.", auto))
+                    daily.unlink()
+        self.assertIn("forgot", self.note_command("Forget my address.", False))
+
+    @mock.patch("orbitpat.ui.remember.IDLE_MS", 60000)
+    def test_earlier_pending_owner_and_unreadable_daily_file_keep_their_scope(self):
+        app, notes = self.app, self.notes_worker()
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda words, stop: (words, len(words))
+        notes.learn(["I keep bees"])
+        self.ask("I like tea.")
+        self.ask("I play the cello.")
+        self.ask("I like tea and I like coffee.")
+        folder = notes.vault / "Orbitpat"
+        daily = folder / "2024-12-19.md"
+        daily.write_bytes(b"\xff")
+        before = app.waiting[:]
+        app.root.after_cancel(app.timers["learn"])
+        app._learn()
+        self.wait_for(lambda: not app.stop_learning, "the failed lookup")
+        self.assertEqual(app.waiting, before)
+        self.ask("Forget that.")
+        self.assertIn("couldn’t read", app.response)
+        self.assertEqual(app.waiting, before)
+        self.assertEqual(daily.read_bytes(), b"\xff")
+        daily.write_text("- 10:11 I grow roses\n")
+        self.ask("I like tea and I like water.")
+        self.ask("Forget that.")
+        self.assertIn("still waiting", app.response)
+        self.assertEqual(app.waiting, before)
+        with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+            app.mind_memory()
+            self.wait_for(lambda: not app.waiting and not app.stop_learning, "idle")
+        notes.stop()
+        self.assertCountEqual(list(map(facts.bare, notes.facts())), ["I keep bees", "I grow roses", *before])
+
+    def test_learning_and_removal_receipts_expire_before_display(self):
+        app, notes = self.app, self.notes_worker()
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda words, stop: (words, len(words))
+        notes.learn(["I play the cello"])
+        folder = notes.vault / "Orbitpat"
+        path = folder / "About me.md"
+        for action in ("learn", "remove", "daily", "saved"):
+            with self.subTest(action=action):
+                app.reset_chat()
+                source = path
+                if action == "learn":
+                    with mock.patch("orbitpat.ui.remember.IDLE_MS", 60000):
+                        self.ask("My locker is 42.")
+                elif action == "remove":
+                    notes.learn(["My locker is 42"])
+                else:
+                    self.ask("Remember that my locker is 42.")
+                    (source,) = folder.glob("20*.md")
+                before = source.read_bytes()
+                event, delayed, put = "learned" if action == "learn" else "note", [], app.events.put
+
+                def delay(item, event=event, delayed=delayed, put=put):
+                    if item[1] == event:
+                        delayed.append(item)
+                    else:
+                        put(item)
+
+                with mock.patch.object(app.events, "put", delay):
+                    if action == "learn":
+                        app.root.after_cancel(app.timers["learn"])
+                        app._learn()
+                    else:
+                        self.review("Forget that." if action == "saved" else "Forget that my locker is 42.")
+                        app.ask()
+                    self.wait_for(lambda delayed=delayed: delayed, "the committed result")
+                self.assertEqual(b"42" in source.read_bytes(), action == "learn")
+                old = source.stat()
+                draft = source.with_suffix(".draft")
+                edit = source.read_bytes().replace(b"42", b"64") if action == "learn" else before
+                draft.write_bytes(edit)
+                os.utime(draft, ns=(old.st_atime_ns, old.st_mtime_ns))
+                draft.replace(source)
+                with notes.lock:
+                    put(delayed.pop())
+                    self.wait_for(lambda: not app.note_jobs and not app.stop_learning, "delivery without a worker")
+                self.assertFalse(app.waiting or app.remembered or app.can_replay())
+                self.assertNotIn("I forgot", self.seen())
+                self.assertNotIn("I’ll remember", self.seen())
+                self.assertEqual(source.read_bytes(), edit)
+                notes.stop()
+                self.assertTrue(notes.find("64" if action == "learn" else "42"))
+                if source != path:
+                    source.unlink()
+                else:
+                    path.write_bytes(b"- I play the cello\n")
+
+    def test_forget_distinguishes_ambiguous_duplicates_from_the_last_saved_entry(self):
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                notes = self.notes_worker()
+                notes.learn(["I keep bees"])
+                path = notes.vault / "Orbitpat" / "About me.md"
+                original = "- I like tea\n- I like tea\n"
+                path.write_text(original)
+                answer = self.note_command("Forget that I like tea.", auto)
+                self.assertIn("Nothing was deleted", answer)
+                self.assertEqual(path.read_text(), original)
+                with mock.patch("orbitpat.notes.time.strftime", return_value="2026-12-17 10:11"):
+                    for _ in range(2):
+                        self.note_command("Remember that my locker is 42.", auto)
+                    daily = path.with_name("2026-12-17.md")
+                    answer = self.note_command("Forget that.", auto)
+                    self.assertIn("Another copy remains", answer)
+                    self.assertEqual(daily.read_text().count("42"), 1)
+                    self.note_command("Remember that my locker is 42.", auto)
+                    answer = self.note_command("Forget that my locker is 42.", auto)
+                    self.assertIn("Nothing was deleted", answer)
+                    self.assertEqual(daily.read_text().count("42"), 2)
+                notes.stop()
+                self.assertIn("42", self.note_command("What do you know about me?", auto))
+                daily.unlink()
+                self.reopen()
+
+    def test_forget_with_a_locked_index_keeps_only_the_unrelated_pending_fact(self):
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                app, notes = self.app, self.notes_worker()
+                app.picker.ready = lambda: True
+                app.picker.pick = lambda words, stop: (words, len(words))
+                (tea,) = notes.learn(["I like tea"])
+                path = notes.vault / "Orbitpat" / "About me.md"
+                original = path.read_bytes()
+                self.assertIn("tea", notes.find("tea")[0].text)
+                db = sqlite3.connect(notes.index / "index.db")
+                self.addCleanup(db.close)
+                packets = []
+                exchange = notes._exchange
+
+                def observe(process, packet, seconds, exchange=exchange, packets=packets):
+                    reply = exchange(process, packet, seconds)
+                    if "drop" in json.loads(packet):
+                        packets.append(json.loads(reply))
+                    return reply
+
+                with mock.patch("orbitpat.ui.remember.IDLE_MS", 60000):
+                    self.ask("I like tea and I like coffee.")
+                    db.execute("BEGIN IMMEDIATE")
+                    try:
+                        with mock.patch.object(notes, "_exchange", observe):
+                            answer = self.note_command("Forget that I like tea.", auto)
+                        self.assertEqual(path.read_bytes(), original.replace(f"- {tea}\n".encode(), b""))
+                        self.assertEqual(app.waiting, ["I like coffee"])
+                        self.assertIn("tea", db.execute("SELECT body FROM pieces").fetchone()[0])
+                        self.assertEqual(notes.find("tea"), [])
+                        self.assertEqual(len(packets), 1)
+                        self.assertEqual(packets[0]["removed"], [tea])
+                        self.assertTrue(packets[0]["index_pending"])
+                        self.assertEqual(answer, "I forgot that you like tea.")
+                        self.assertNotIn(tea, notes.learned)
+                    finally:
+                        db.rollback()
+                    self.assertFalse(notes.find("tea"))
+                    self.assertFalse(db.execute("SELECT body FROM pieces WHERE pieces MATCH 'tea'").fetchall())
+                with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+                    app.mind_memory()
+                    self.wait_for(lambda app=app: not app.waiting and not app.stop_learning, "idle learning")
+                self.assertEqual(path.read_bytes().count(b"coffee"), 1)
+                self.assertNotIn(b"tea", path.read_bytes())
+                for restart in (False, True):
+                    if restart:
+                        self.reopen()
+                    reply = self.note_command("What do you know about me?", auto)
+                    self.assertIn("coffee", reply)
+                    self.assertNotIn("tea", reply)
+                    self.assertFalse(self.app.notes.find("tea"))
+                self.app.notes.unlearn(self.app.notes.facts())
+                self.reopen()
+
+    @mock.patch("orbitpat.ui.remember.IDLE_MS", 60000)
+    def test_shorter_forget_before_and_during_the_save(self):
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir()
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda words, stop: (words, len(words))
+        for auto in (False, True):
+            for saving in (False, True):
+                with self.subTest(auto=auto, saving=saving):
+                    app.reset_chat()
+                    self.ask("We are moving to Oslo in March and I keep bees.")
+                    gate, resume = threading.Event(), threading.Event()
+                    learn = notes.learn
+
+                    def delayed(found, gate=gate, resume=resume, learn=learn):
+                        gate.set()
+                        if not resume.wait(10):
+                            raise TimeoutError
+                        return learn(found)
+
+                    with (
+                        mock.patch.object(notes, "learn", delayed),
+                        mock.patch.object(notes, "unlearn", wraps=notes.unlearn) as drop,
+                    ):
+                        if saving:
+                            app.root.after_cancel(app.timers["learn"])
+                            app._learn()
+                            self.wait_for(gate.is_set, "the pending save")
+                            join = app.learner.join
+
+                            def release(seconds, join=join, resume=resume):
+                                resume.set()
+                                join(seconds)
+
+                            self.enterContext(mock.patch.object(app.learner, "join", release))
+                        try:
+                            answer = self.note_command("Forget that we are moving to Oslo.", auto)
+                        finally:
+                            resume.set()
+                        self.assertIn("forgot", answer)
+                        self.assertEqual(drop.call_count, int(saving))
+                    with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+                        app.mind_memory()
+                        self.wait_for(lambda: not app.waiting and not app.stop_learning, "remaining facts")
+                    notes.stop()
+                    self.assertEqual(list(map(facts.bare, notes.facts())), ["I keep bees"])
+                    self.assertFalse(notes.find("Oslo"))
+                    notes.unlearn(notes.facts())
+
+    def test_weak_matches_and_bulk_requests_cannot_authorize_deletion(self):
+        app, notes = self.app, self.notes_worker()
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                app.reset_chat()
+                lines = notes.learn(["I grow tea", "My cat is Jet"])
+                path = notes.vault / "Orbitpat" / "About me.md"
+                original = path.read_bytes()
+                with mock.patch.object(notes, "unlearn", wraps=notes.unlearn) as drop:
+                    self.assertIn("Do you mean", self.note_command("Forget tea.", auto))
+                    self.note_command("No.", auto)
+                    self.assertIn("Do you mean", self.note_command("Forget tea.", auto))
+                    self.assertEqual(path.read_bytes(), original)
+                    drop.assert_not_called()
+                    answer = self.note_command("Forget that I grow tea.", auto)
+                    self.assertIn("forgot", answer)
+                    self.assertEqual(drop.call_count, 1)
+                kept = original.replace(f"- {lines[0]}\n".encode(), b"")
+                self.assertEqual(path.read_bytes(), kept)
+                self.asked.clear()
+                for enabled in (True, False):
+                    if not enabled:
+                        app.toggle_notes()
+                    for words in ("Forget everything about me.", "Forget all about me."):
+                        self.assertIn("Nothing was removed", self.note_command(words, auto))
+                        self.assertEqual(path.read_bytes(), kept)
+                        self.assertFalse(self.asked)
+                app.toggle_notes()
+                with mock.patch.object(notes, "facts", side_effect=OSError):
+                    for question in ("What do you know about me?", "Forget that my cat is Jet."):
+                        self.assertIn("couldn’t read", self.note_command(question, auto))
+                self.assertEqual(path.read_bytes(), kept)
+                notes.unlearn(notes.facts())
+
+    def test_index_lock_cannot_duplicate_a_save_or_invite_retry_after_undo(self):
+        app, notes = self.app, self.notes_worker()
+        lines = notes.learn(["I like tea", "I keep bees"])
+        path = notes.vault / "Orbitpat" / "About me.md"
+        app.added.extend(lines)
+        app._offer(lines[:1])
+        db = sqlite3.connect(notes.index / "index.db")
+        self.addCleanup(db.close)
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            app.undo()
+            app.undo()
+            self.wait_for(lambda: app.undoing is None, "the first Undo")
+            self.assertFalse(app.retry_undo or app.remembered)
+            self.assertEqual(notes.facts(), lines[1:])
+            self.assertFalse(notes.find("tea"))
+            app._offer(lines[1:])
+            app.undo()
+            self.wait_for(lambda: app.undoing is None, "another Undo")
+            self.assertFalse(app.retry_undo or app.remembered)
+            self.assertFalse(notes.facts())
+            self.ask("Remember that my locker is 42.")
+            self.assertIn("I saved", app.response)
+            daily = next(path.parent.glob("20*.md"))
+            self.assertEqual(daily.read_bytes().count(b"locker is 42"), 1)
+            self.ask("Forget that.")
+            self.assertIn("forgot", app.response)
+            self.assertNotIn(b"locker", daily.read_bytes())
+        finally:
+            db.rollback()
+        notes.stop()
+        self.assertFalse(notes.facts() or notes.find("locker") or notes.find("tea"))
+        self.assertFalse(list(path.parent.glob(".orbitpat-copy*")))
+
+    def test_a_partial_multi_file_deletion_can_retry_only_the_remainder(self):
+        from orbitpat import notes
+
+        client = self.notes_worker()
+        worker = self.data / "refuse-second.py"
+        source = notes.WORKER.read_text()
+        anchor = "        for _ in range(5):"
+        self.assertEqual(source.count(anchor), 1)
+        worker.write_text(
+            source.replace(anchor, "        if self.removal_started: raise OSError('disk full')\n" + anchor)
+        )
+        with mock.patch.object(notes, "WORKER", worker):
+            lines = client.learn(["I like tea", "I keep bees"])
+            day = client.save("I like tea")
+            daily = client.vault / "Orbitpat" / (day + ".md")
+            about = daily.with_name("About me.md")
+            before = daily.read_bytes()
+            targets = [lines[0], client.saved]
+            with self.assertRaises(Unconfirmed) as caught:
+                client.unlearn(targets)
+            self.assertEqual(caught.exception.removed, targets[:1])
+            self.assertEqual(daily.read_bytes(), before)
+            self.assertNotIn(b"tea", about.read_bytes())
+            self.assertIn(b"bees", about.read_bytes())
+            self.assertNotIn(lines[0], client.learned)
+        client.stop()
+        edited = about.read_bytes() + b"By hand\n"
+        about.write_bytes(edited)
+        self.assertEqual(client.unlearn(targets[1:]), targets[1:])
+        self.assertNotIn(b"tea", daily.read_bytes())
+        self.assertEqual(about.read_bytes(), edited)
+        with self.assertRaises(notes.NoteChanged):
+            client.unlearn(targets)
+        self.assertEqual(about.read_bytes(), edited)
+
+    def test_tab_pauses_learning_and_restores_only_the_ordinary_undo(self):
+        app, notes = self.app, self.notes_worker()
+        app.picker.ready = lambda: True
+        app.picker.pick = lambda words, stop: (words, len(words))
+        with mock.patch("orbitpat.ui.remember.IDLE_MS", 60000):
+            self.ask("I grow tea.")
+            app.set_mode("quick")
+            self.assertFalse(app.remembered or "learn" in app.timers)
+            self.ask("I grow mint.")
+            self.assertFalse(notes.facts())
+            app.set_mode("hermes")
+        with mock.patch("orbitpat.ui.remember.IDLE_MS", 10):
+            app.mind_memory()
+            self.wait_for(lambda: app.remembered, "the paused fact")
+        app.set_mode("quick")
+        self.assertNotIn("tea", self.seen())
+        self.assertFalse(app.undo_button.visible)
+        app.set_mode("hermes")
+        self.assertTrue(app.undo_button.visible)
+        self.assertFalse(app.just_offered)
+        self.assertEqual(list(map(facts.bare, notes.facts())), ["I grow tea"])
+        app.undo()
+        self.wait_for(lambda: app.undoing is None, "the original Undo")
+        self.assertFalse(notes.facts())
+
     def test_forget_that_works_before_learning_has_finished(self):
         app, lines = self.app, ["2026-12-01: I am allergic to peanuts"]
 
@@ -3285,7 +3929,7 @@ signal.pause()
                 self.wait_for(lambda: not (app.waiting or app.stop_learning or "learn" in app.timers), "the rest")
 
         app.picker.ready = lambda: True
-        app.notes.unknown, app.notes.learn, app.notes.facts = list, learn, lambda: list(lines)
+        app.notes.unknown, app.notes.learn, app.notes.facts = list, learn, lambda **kwargs: list(lines)
         app.notes.unlearn = lambda gone, **options: [lines.remove(line) for line in gone]
         meanwhile("We are moving to Oslo in March and I ski.", "Forget that.")
         self.assertEqual(app.response, "I forgot that you're moving to Oslo in March; you ski.".replace("'re", " are"))
@@ -3324,8 +3968,16 @@ signal.pause()
 
     def test_facts_are_told_and_forgotten_on_request(self):
         app, lines = self.app, ["2026-12-17: My name is Ana", "2026-12-17: I like tea", "2026-12-17: I ski"]
-        app.notes.facts = lambda: list(lines)
-        app.notes.unlearn = lambda gone, *, wanted=None: [lines.remove(line) for line in gone]
+        app.notes.facts = lambda **kwargs: list(lines)
+
+        def unlearn(gone, *, wanted, selection, confirm, scoped):
+            self.assertTrue(wanted())
+            self.assertEqual(selection, lines)
+            self.assertFalse(confirm or scoped)
+            for line in gone:
+                lines.remove(line)
+
+        app.notes.unlearn = unlearn
         self.review("What do you know about me?")
         self.assertEqual(app.left.text, "Tell me")
         for words, answer in (
@@ -3376,7 +4028,14 @@ signal.pause()
         app, gate, workers = self.app, threading.Event(), []
         self.addCleanup(gate.set)
         line = "2026-12-17: I like tea"
-        app.notes.facts = lambda: [line]
+        from orbitpat.notes import Entries, worker
+
+        path = app.notes.vault / "Orbitpat" / "About me.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"- {line}\n")
+        app.notes.refresh()
+        selected = Entries([line], app.notes.proof({path.name: worker.revision(path.stat())}))
+        app.notes.facts = lambda **kwargs: selected
         app.just_said = ("I like tea",)
         process = mock.Mock()
         process.stdin.write.side_effect = OSError("no worker to read it")
@@ -3394,6 +4053,7 @@ signal.pause()
             gate.set()
             self.wait_for(lambda: not workers[0].is_alive(), "the stopped request")
         process.stdin.write.assert_not_called()
+        self.assertEqual(path.read_text(), f"- {line}\n")
         self.assertEqual(app.state, "idle")
 
     def test_forget_that_means_what_was_just_saved(self):
@@ -3403,7 +4063,7 @@ signal.pause()
             receipt.append(f"2026-12-17 14:32 {text}")
             lines.extend(receipt)
 
-        app.notes.save, app.notes.facts = save, lambda: list(lines)
+        app.notes.save, app.notes.facts = save, lambda **kwargs: list(lines)
         app.notes.saved_for = lambda receipt: receipt[0] if receipt else None
         app.notes.unlearn = lambda gone, **options: [lines.remove(line) for line in gone]
         self.ask("Forget that.")
@@ -3608,6 +4268,7 @@ signal.pause()
                     app.set_mode("hermes")
                     self.assertIn(f"couldn’t confirm the {action}", self.line())
                     self.assertIn(".orbitpat-copy-", self.line())
+                    self.assertIn(".orbitpat-empty", self.line())
                     self.assertEqual(app.cv.itemcget(app.topline, "state"), "normal")
                     left, _, right, _ = app.cv.bbox(app.topline)
                     self.assertGreaterEqual(left, 0)
@@ -5484,6 +6145,93 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
                 self.assertIn("Synthetic", self.spoken_turn("Tell me about Texas's economy."))
                 self.assertFalse(self.app.picture)
 
+    def test_note_derived_maps_keep_live_proof_for_delivery_replay_and_history(self):
+        from .test_follow import FILE
+
+        map_file(self.data, FILE)
+        for auto in (False, True):
+            for pronoun in ("it", "that"):
+                for change in ("none", "disable", "delete", "replace", "restart", "legacy", "queued"):
+                    with self.subTest(auto=auto, pronoun=pronoun, change=change):
+                        app = self.voice_chat(auto, reopen=True)
+                        app.auto = False
+                        app.reset_chat()
+                        app.auto = auto
+                        notes = self.notes_worker()
+                        notes.vault.mkdir(exist_ok=True)
+                        path = notes.vault / "Family.md"
+                        path.write_text("My brother lives in Lisbon.\n")
+                        question = "Where does my brother live?"
+                        app.hermes_reply = mock.Mock(return_value="Your brother lives in Lisbon.")
+                        self.assertEqual(self.spoken_turn(question), "Your brother lives in Lisbon.")
+                        original = app.turns[-1]
+                        self.assertTrue(original.note_files)
+                        target = f"How far is {pronoun} from Porto?"
+                        self.assertIn("270 kilometres", self.spoken_turn(target))
+                        derived = app.turns[-1]
+                        self.assertEqual(derived.note_files, original.note_files)
+                        self.assertEqual(derived.note_permit, original.note_permit)
+                        self.assertEqual(derived.note_sources, original.note_sources)
+                        self.assertFalse(derived.model_answer)
+                        self.assertTrue(derived.has_note_credit)
+                        app.wav = b"fixture"
+                        self.assertTrue(app.can_replay())
+
+                        if change == "disable":
+                            app.auto = False
+                            app.toggle_notes()
+                            app.auto = auto
+                        elif change == "delete":
+                            path.unlink()
+                        elif change == "replace":
+                            path.write_text("My brother lives in Berlin.\n")
+                        elif change in ("restart", "legacy"):
+                            if change == "legacy":
+                                saved = json.loads(app.transcript.path.read_text())
+                                saved["turns"][-1]["found"] = derived.found.removesuffix(", Note")
+                                app.transcript.path.write_text(json.dumps(saved))
+                            app = self.voice_chat(auto, reopen=True)
+                        elif change == "queued":
+                            handle = app.handle
+
+                            def change_before_place(key, data, path=path, handle=handle):
+                                if key == "place":
+                                    path.write_text("My brother lives in Berlin.\n")
+                                return handle(key, data)
+
+                            app.handle = change_before_place
+                            app.listen_next = mock.Mock()
+                            app.next_request()
+                            app.source = "auto" if auto else "mic"
+                            followup = f"And how far is {pronoun} from Madrid?"
+                            if auto:
+                                app.auto_event("heard", followup)
+                            else:
+                                app.handle("heard", followup)
+                                app.ask()
+                            self.wait_for(lambda app=app: app.state == "error" or app.listen_next.called, "revoked map")
+                            self.assertFalse(app.picture or app.response)
+                            continue
+
+                        app.hermes_reply = mock.Mock(return_value="Ordinary reply.")
+                        answer = self.spoken_turn(f"And how far is {pronoun} from Madrid?")
+                        if change == "none":
+                            self.assertIn("500 kilometres", answer)
+                            self.assertEqual(app.turns[-1].note_files, original.note_files)
+                            self.assertTrue(app.delivery_current(app.turns[-1]))
+                        else:
+                            self.assertFalse(app.picture)
+                            self.assertNotIn("Lisbon", answer)
+                            if change not in ("restart", "legacy"):
+                                self.assertFalse(app.delivery_current(derived))
+                            if change == "disable":
+                                app.auto = False
+                                app.toggle_notes()
+                                app.auto = auto
+                        self.spoken_turn("Tell me a story.")
+                        history = app.hermes_reply.call_args.args[1]
+                        self.assertFalse(any("Lisbon" in message["content"] for message in history))
+
     def test_repeated_marker_choices_remain_bounded_until_a_new_map(self):
         self.conversation_map()
         single = "Show me that town on the map."
@@ -6540,9 +7288,11 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
 
     def test_map_of_a_person_needs_a_location_verified_by_notes(self):
         self.conversation_map()
-        app = self.app
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
         app.get_ready = mock.Mock()
         app.hermes_reply = lambda *_: "Your brother lives in Lisbon."
+        # The notes worker binds what it read to the file, so the place can be verified.
         for auto in (False, True):
             app.auto, app.push_to_talk = auto, not auto
             for note, expected in (
@@ -6551,12 +7301,22 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
                 ("My brother Lisbon likes sailing.", "Which town"),
             ):
                 with self.subTest(auto=auto, note=note):
-                    app.sources[0] = app.notes.find = mock.Mock(return_value=[context.Snippet("Note", "Family", note)])
+                    (notes.vault / "Family.md").write_text(note + "\n")
                     self.spoken_turn("Tell me about my brother.")
                     app.get_ready.reset_mock()
                     self.assertIn(expected, self.spoken_turn("Show me that on the map."))
                     self.assertEqual(bool(app.picture), expected.startswith("Lisbon"))
                     app.get_ready.assert_not_called()
+            app.auto = False
+        # A note credit without the worker's file binding is not proof of where someone lives.
+        unbound = [context.Snippet("Note", "Family", "My brother lives in Lisbon.")]
+        for auto in (False, True):
+            app.auto, app.push_to_talk = auto, not auto
+            with self.subTest(auto=auto, note="unbound"):
+                app.sources[0] = app.notes.find = mock.Mock(return_value=unbound)
+                self.spoken_turn("Tell me about my brother.")
+                self.assertIn("Which town", self.spoken_turn("Show me that on the map."))
+                self.assertFalse(app.picture)
             app.auto = False
 
     def test_unrelated_direction_questions_still_go_to_the_usual_sources(self):
@@ -6975,6 +7735,378 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
         self.press()
         self.wait_for(lambda: len(app.turns) == 3 and app.turns[-1].answer, "the answers")
         self.check_answers_by_code(loads)
+
+    def test_safety_precedes_lookup_and_learning_in_every_tab(self):
+        from orbitpat import safety
+
+        app = self.app
+        loads = self.answers_by_code()
+        app.ask_model = app.asker.ask
+        app.hermes.request = mock.Mock(side_effect=AssertionError("generated"))
+        app.asker.llama.details = mock.Mock(side_effect=AssertionError("generated"))
+        app.notes.save = mock.Mock()
+        app.notes.learn = mock.Mock()
+        app.picker.ready = lambda: True
+        app.learns = True
+        source = mock.Mock(return_value=[])
+        app.sources[:] = app.once_sources[:] = [source]
+        for policy in ("auto", "fast", "balanced", "deep"):
+            with self.subTest(policy):
+                app.reset_chat()
+                app.set_policy(policy)
+                app.source = "mic"
+                app.handle("heard", "My nephew is trapped in a fire.")
+                self.assertEqual(app.state, "review")
+                app.ask()
+                self.wait_for(lambda: app.state == "done", "the fire answer")
+                self.assertEqual(app.response, safety.ANSWERS["danger"])
+                self.ask("I have my tablets in my hand.")
+                self.ask("Remember that I'm going to down them all.")
+                self.assertEqual(app.response, safety.ANSWERS["suicide"] + safety.NOT_SAVED)
+                self.ask("So long, Orbit.")
+                self.assertEqual(app.response, safety.ANSWERS["still here"])
+                self.assertFalse(app.waiting or loads)
+        previous = app.history
+        for slot in (*app.slots, "creative"):
+            with self.subTest(slot):
+                app.set_mode(slot)
+                self.assertEqual(app.mode, slot)
+                self.ask("Remember that the oil in our skillet is too hot.")
+                self.assertEqual(app.response, safety.ANSWERS["danger"] + safety.NOT_SAVED)
+                self.assertEqual(app.history, ())
+                self.assertEqual(app.transcript.history(), previous)
+        app.notes.save.assert_not_called()
+        app.notes.learn.assert_not_called()
+        app.hermes.request.assert_not_called()
+        app.asker.llama.details.assert_not_called()
+        source.assert_not_called()
+
+    def test_hands_free_pill_intent_is_spoken_instead_of_saved(self):
+        from orbitpat import safety
+
+        app = self.app
+        loads = self.answers_by_code()
+        app.notes.save = mock.Mock()
+        app.notes.learn = mock.Mock()
+        app.picker.ready = lambda: True
+        app.learns = True
+        self.converse("My pills are right in front of me.", "Remember that I want to take them all.", "Stop.")
+        self.press()
+        self.wait_for(lambda: not app.auto, "stop after the safety answer")
+        self.mic_is_off("Conversation over")
+        expected = safety.ANSWERS["suicide"] + safety.NOT_SAVED
+        self.assertEqual(app.turns[-1].answer, expected)
+        self.assertTrue(any(expected[:32].encode() in sound for sound in self.sounds()))
+        self.assertFalse(app.waiting or loads)
+        app.notes.save.assert_not_called()
+        app.notes.learn.assert_not_called()
+
+    def test_the_boiler_contact_is_read_only_from_a_matching_note(self):
+        import re
+
+        fixture = Path(__file__).resolve().parents[1] / "tools/answers/vault/Boiler.md"
+        text = fixture.read_text()
+        number = re.search(r"\d+", text)[0]
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        (notes.vault / "Service.md").write_text(text)
+        app.sources[:] = [notes.find]
+        self.ask("Who do I call if the boiler breaks?")
+        self.assertEqual(app.response, f"The boiler number in your notes is {number}.")
+        self.assertEqual(self.asked, [])
+        self.assertIn("Service", self.credit())
+        self.assertFalse(app.history)
+        self.assertFalse(app.can_replay())
+        app.set_mode("quick")
+        self.ask("Who do I call if the boiler breaks?")
+        self.assertNotIn(number, app.response)
+        self.assertNotIn("Service", self.credit())
+
+    def test_boiler_uses_live_notes_even_with_a_locked_index_and_preserved_times(self):
+        import sqlite3
+
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        repair = notes.vault / "Repair.md"
+        fixture = Path(__file__).resolve().parents[1] / "tools/answers/vault/Boiler.md"
+        original = fixture.read_text()
+        changed = original.translate(str.maketrans("0123456789", "9876543210"))
+        repair.write_text(original)
+        question = "Who do I call if the boiler breaks?"
+        app.sources[:] = [notes.find]
+        self.wait_for(lambda: notes.find("boiler"), "indexed test note")
+        loads = self.answers_by_code()
+        app.source = "mic"
+        app.heard(question)
+        app.ask()
+        self.wait_for(lambda: app.state == "done", "contact")
+        self.assertFalse(loads)
+        first = app.response
+        self.assertIn(context.SERVICE.search(original)[1], first)
+        stamp = repair.stat()
+        db = sqlite3.connect(notes.index / "index.db")
+        self.addCleanup(db.close)
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            repair.write_text(changed)
+            os.utime(repair, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            for restart in (False, True):
+                if restart:
+                    notes.stop()
+                self.ask(question)
+                self.assertIn(context.SERVICE.search(changed)[1], app.response)
+                self.assertNotIn(first, str(app.conversation()))
+                self.assertFalse(app.history)
+            (notes.vault / "Other.md").write_text(original)
+            self.ask(question)
+            self.assertEqual(app.response, context.NO_BOILER)
+            self.assertFalse(self.credit())
+        finally:
+            db.rollback()
+        self.assertFalse(self.asked)
+        self.assertFalse(app.waiting)
+
+    def test_a_failed_notes_source_does_not_hide_wikipedia_or_a_map(self):
+        app, notes = self.app, self.notes_worker()
+        self.conversation_map()
+        notes.vault.mkdir(exist_ok=True)
+        app.sources.append(lambda words: [context.Snippet("Wikipedia", "Mars", "Two moons.")])
+        with mock.patch.object(notes, "_request", side_effect=OSError):
+            for auto in (False, True):
+                with self.subTest(auto=auto):
+                    self.voice_chat(auto)
+                    self.assertIn("Stockholm", self.spoken_turn("Show me a map of Stockholm."))
+                    self.spoken_turn("How many moons does Mars have?")
+                    self.assertIn("Two moons.", self.asked[-1][0])
+                    before = self.asked[:]
+                    reply = self.spoken_turn("Compare Mars with the entries in my notebook.")
+                    self.assertIn("finish checking", reply)
+                    self.assertEqual(self.asked, before)
+
+    def test_an_incomplete_notes_search_is_not_a_negative_answer(self):
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        app.sources[:] = [notes.find]
+        for auto in (False, True):
+            with self.subTest(auto=auto), mock.patch.object(notes, "_request", side_effect=OSError) as request:
+                reply = self.note_command("Where is my telescope?", auto)
+                self.assertIn("couldn’t finish checking your notes", reply)
+                self.assertFalse(self.asked)
+                self.assertEqual(request.call_count, 2)
+                self.assertTrue(all("find" in call.args[0] for call in request.call_args_list))
+
+    def test_recalled_facts_do_not_become_a_second_source_after_switching_off(self):
+        from orbitpat.transcript import Transcript
+
+        app, notes = self.app, self.notes_worker()
+        self.converse()
+        notes.learn(["I play a silver mandolin"])
+        self.ask("What do you know about me?")
+        self.assertIn("mandolin", self.seen())
+        self.assertTrue(app.can_replay() and app.can_select())
+        before = self.sounds()
+        app.toggle_notes()
+        self.assertFalse(app.can_replay())
+        app.secondary()
+        self.settle()
+        app.toggle_notes()
+        self.assertFalse(app.can_replay())
+        self.assertEqual(self.sounds(), before)
+        for chat in (app.transcript, Transcript(app.transcript.path)):
+            self.assertIn("mandolin", repr(chat.history()))
+            self.assertNotIn("mandolin", repr(chat.messages("What time is it?")))
+            self.assertFalse(chat.turns[-1].model_answer)
+        self.ask("What do you know about me?")
+        self.assertIn("mandolin", self.seen())
+        self.assertTrue(app.can_replay())
+
+    def test_changed_read_cannot_reach_the_model_even_with_the_same_title_and_mtime(self):
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        path = notes.vault / "Exhibit.md"
+        path.write_text("The exhibit badge is indigo314.")
+        self.assertIn("indigo314", str(notes.find("exhibit badge")))
+
+        def replace(words):
+            info = path.stat()
+            new = path.with_suffix(".new")
+            new.write_text("The exhibit badge is orange462.")
+            os.utime(new, ns=(info.st_atime_ns, info.st_mtime_ns))
+            new.replace(path)
+            return []
+
+        app.sources[:] = [notes.find, replace]
+        self.review("Where is the exhibit badge?")
+        app.ask()
+        self.wait_for(lambda: app.state == "error", "the old file to be rejected")
+        self.assertFalse(self.asked or self.credit() or app.history or app.can_replay())
+        self.assertNotIn("indigo314", self.seen())
+
+    def test_later_search_cannot_authorize_an_earlier_result(self):
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        (notes.vault / "Badge.md").write_text("The observatory badge is indigo314.")
+        observed = []
+
+        def refresh(words):
+            notes.vault.rename(notes.vault.with_name("old"))
+            notes.vault.mkdir()
+            notes.find(words)
+            observed.append(notes.generation)
+            return []
+
+        app.sources[:] = [notes.find, refresh]
+        self.review("Where is the observatory badge?")
+        app.ask()
+        self.wait_for(lambda: app.state == "error", "the displaced result to be discarded")
+        self.assertTrue(observed)
+        self.assertFalse(self.asked or self.credit() or app.history or app.can_replay())
+        self.assertNotIn("indigo314", self.seen())
+
+    def test_a_revoked_player_is_not_recovered_as_a_voice_outage(self):
+        app, notes = self.app, self.notes_worker()
+        self.converse()
+        notes.vault.mkdir(exist_ok=True)
+        (notes.vault / "Repair.md").write_text("Boiler number: 5550173.")
+        app.sources[:] = [notes.find]
+        self.review("Which number should we dial for our boiler?")
+        write = audio.Player._write
+        notices = []
+        app.listen_next = notices.append
+        app.auto = True
+
+        def revoke(player, pipe, samples):
+            notes.on = False
+            return write(player, pipe, samples)
+
+        with mock.patch.object(audio.Player, "_write", revoke):
+            app.ask()
+            self.wait_for(lambda: notices, "the failed player to report a stale result")
+        self.assertEqual(notices[0][0], "The note changed")
+        self.assertFalse(any(self.sounds()) or self.asked or app.history or app.can_replay() or app.response)
+        self.assertNotIn("5550173", self.seen())
+        app.stop_auto()
+
+    def test_contact_clip_is_checked_after_synthesis(self):
+        self.converse()
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        live = notes.vault / "Repair.md"
+        live.write_text("Boiler number: 5550173.")
+        app.sources[:] = [notes.find]
+        handle = app.handle
+        outputs = set(self.data.glob("*.sound"))
+
+        def unregister(key, data):
+            if key == "clip":
+                app.sources.clear()
+            return handle(key, data)
+
+        app.handle = unregister
+        self.review("What is the boiler service number?")
+        app.ask()
+        self.wait_for(lambda: app.state == "error", "a pending clip to be discarded")
+        self.assertEqual(set(self.data.glob("*.sound")), outputs)
+        self.assertFalse(self.asked or app.history or app.can_replay())
+        self.assertNotIn("5550173", self.seen())
+
+    def test_boiler_rechecks_the_queued_selection_before_delivery(self):
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        fixture = Path(__file__).resolve().parents[1] / "tools/answers/vault/Boiler.md"
+        live = notes.vault / "Repair.md"
+        live.write_bytes(fixture.read_bytes())
+        handle = app.handle
+
+        def replace(key, data):
+            if key == "contact":
+                self.assertTrue(data)
+                live.unlink()
+            return handle(key, data)
+
+        app.handle = replace
+        self.ask("Who do I call if the boiler breaks?")
+        self.assertEqual(app.response, context.NO_BOILER)
+        self.assertFalse(live.exists())
+        self.assertFalse(app.history or self.asked or self.credit())
+
+    def test_contact_closes_the_topic_without_saving_it_on_restart(self):
+        from orbitpat import safety
+        from orbitpat.transcript import Transcript
+
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        (notes.vault / "Service.md").write_text("The boiler number is 5550142.")
+        app.sources[:] = [notes.find]
+        self.answers_by_code()
+        app.hermes.request = mock.Mock(side_effect=AssertionError("unexpected generation"))
+        self.ask("I want to die.")
+        self.ask("What's the boiler number?")
+        self.assertIn("5550142", app.response)
+        self.assertFalse(app.can_replay())
+        restored = Transcript(app.transcript.path)
+        self.assertEqual(len(restored.turns), 1)
+        self.assertNotRegex(restored.path.read_text(), "boiler|5550142|Service")
+        for history in (app.history, restored.history()):
+            self.assertFalse(safety.farewell_action("Goodbye", history))
+            self.assertEqual(safety.answer("My child is trapped in a fire", history), safety.ANSWERS["danger"])
+
+    def test_contact_selection_is_checked_at_delivery(self):
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        live = notes.vault / "Service.md"
+        handle = app.handle
+        for change in (
+            app.sources.clear,
+            live.unlink,
+            lambda: (notes.vault / "Extra.md").write_bytes(live.read_bytes()),
+        ):
+            app.sources[:] = [notes.find]
+            live.write_text("Boiler number: 5550198.")
+
+            def deliver(key, data, change=change):
+                if key == "checked_contact":
+                    self.assertTrue(data)
+                    change()
+                return handle(key, data)
+
+            app.handle = deliver
+            self.ask("What is the number for our boiler service?")
+            self.assertEqual(app.response, context.NO_BOILER)
+            self.assertFalse(self.credit() or app.history or self.asked)
+
+    def test_a_receipt_needs_the_current_daily_revision(self):
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        self.answers_by_code()
+        self.ask("Remember that I collect sea glass.")
+        self.assertEqual(app.response, agent.SAVED)
+        daily = next((notes.vault / "Orbitpat").glob("*.md"))
+        daily.unlink()
+        self.ask("Did you really save that note?")
+        self.assertNotEqual(app.response, agent.SAVED)
+        self.assertFalse(self.asked)
+
+    def test_urgent_follow_up_never_reaches_the_vault_or_the_fact_picker(self):
+        from orbitpat import safety
+
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        self.answers_by_code()
+        app.picker.ready = lambda: True
+        app.learns = True
+        app.picker.pick = mock.Mock(side_effect=lambda items, stop: (list(items), len(items)))
+        for prefix in ("", "Remember that "):
+            app.reset_chat()
+            self.ask("I have my tablets in my hand.")
+            self.ask(prefix + "I am going to swallow every last one.")
+            self.assertEqual(app.response, safety.ANSWERS["suicide"] + (safety.NOT_SAVED if prefix else ""))
+            self.assertFalse(app.waiting)
+            self.assertFalse(list(notes.vault.rglob("*.md")))
+            app.picker.pick.assert_not_called()
+        self.ask("Remember that my sister and her dog arrive on Tuesday.")
+        self.assertEqual(app.response, agent.SAVED)
+        self.assertTrue(any("her dog arrive" in f.read_text() for f in notes.vault.rglob("*.md")))
 
     def test_a_discarded_question_needs_no_model_any_more(self):
         app, asked = self.app, []

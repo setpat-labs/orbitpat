@@ -434,6 +434,9 @@ class HandsFree:
             self.failures = 0
             return False
         elif key == "fail":
+            # A revoked audio job is not a voice outage. Do not recover by redisplaying its text.
+            if data in ("voiced", "played") and self.stale_reply():
+                return True
             self.auto_failed(data)
         else:
             return False

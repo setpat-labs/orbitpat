@@ -8,18 +8,20 @@ on is dropped.
 import queue
 import threading
 import tkinter as tk
+from dataclasses import replace
 from pathlib import Path
 
-from .. import APP_NAME, APP_SLUG, SCREEN_NAME, agent, audio, follow, models, processes
+from .. import APP_NAME, APP_SLUG, SCREEN_NAME, agent, audio, context, follow, models, processes
+from ..asking import RECEIPT
 from ..notes import Notes
-from ..places import Atlas
+from ..places import Atlas, OnTheMap
 from ..scene import Stage, true_size
 from ..sentences import clean
 from ..speech import Speech
 from ..wiki import Wiki
 from .audio_check import AudioCheck
 from .chat import MOST_TURNS
-from .common import MAX_QUESTION
+from .common import MAX_QUESTION, credits
 from .hands_free import HandsFree
 from .keys import Keys, names
 from .layout import Layout
@@ -48,7 +50,18 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
 
         def facts(words):
             depth = self.turns[-1].map_depth - 1 if self.turns else 0
-            return follow.look_up(
+            reads, inherited = [], []
+
+            def use_turn(turn):
+                if turn.has_note_credit and not turn.note_files:
+                    return False
+                if turn.note_files:
+                    if not self.delivery_current(turn):
+                        return False
+                    inherited.append(turn)
+                return True
+
+            snippets = follow.look_up(
                 words,
                 self.history,
                 bool(depth),
@@ -57,7 +70,15 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 self.wiki.find,
                 depth=depth,
                 turns=tuple(self.transcript.turns[-depth:]) if depth else (),
+                use_turn=use_turn,
+                use_note=reads.append,
             )
+            return [
+                replace(item, note_reads=tuple(reads), note_turns=tuple(inherited))
+                if isinstance(item, OnTheMap)
+                else item
+                for item in snippets
+            ]
 
         # Each takes a question and returns context.Snippets. Ask once promises not to use notes.
         self.sources = [self.notes.find, facts]
@@ -213,6 +234,11 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
     def handle(self, key, data):
         if self.checking and self.check_event(key, data):
             return
+        if key in ("part", "found", "place", "answer", "clip", "voiced", "played") or (
+            key == "fail" and data in ("voiced", "played")
+        ):
+            if self.stale_reply():
+                return
         if key == "pcm":
             if len(data) < 9600 or max(memoryview(data).cast("h"), default=0) < 140:
                 self.show(
@@ -246,11 +272,54 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 self.listen_next((title, detail))
             else:
                 self.show("error", title, detail)
-        elif key in ("answer", "note") and not self.checking:
+        elif key == "contact" and data:
+            # Recheck after the first result has reached the UI queue. A concurrent change
+            # (including a newly conflicting source) invalidates the entire selection.
+            words = self.words
+
+            pending = self.turns[-1]
+
+            def check_contact():
+                if not self.delivery_current(pending) or not self.notes.verified_contacts(data):
+                    return []
+                current = self.notes.collect(pending.note_permit, self.notes.find, words)
+                return current if current == data and self.notes.verified_contacts(data) else []
+
+            self.work("checked_contact", check_contact)
+        elif key in ("answer", "note", "contact", "checked_contact") and not self.checking:
+            if key == "note" and self.turns[-1].note_generation is not None and data != agent.SAVED:
+                if not self.notes.current(self.turns[-1].note_generation):
+                    self.turns[-1].note_generation = None  # The refusal contains no private result.
+                    self.turns[-1].note_changes = None
+                    data = "The note changed. Please check the note."
+            if key == "note" and self.vault_changed:
+                self.memory_generation = self.notes.generation
+            if key == "note" and data == agent.SAVED:
+                receipt = self.that.receipt if RECEIPT.fullmatch(self.words) else self.just_saved
+                if not self.notes.current(self.memory_generation) or not self.notes.confirms(receipt):
+                    self.turns[-1].note_generation = self.turns[-1].store_source = self.turns[-1].save_receipt = None
+                    data = "I couldn’t confirm that save. Please check the note."
+                else:
+                    self.turns[-1].note_generation = self.memory_generation
+                    self.turns[-1].save_receipt = receipt
+            contact = self.turns[-1].contact
+            if contact:
+                pending = self.turns[-1]
+                active = pending.note_permit and self.delivery_current(pending)
+                snippets = data if active and self.notes.verified_contacts(data) else []
+                data = context.boiler_contact(self.words, snippets)
+                if data == context.NO_BOILER:
+                    pending.note_permit, pending.note_sources = None, ()
+                else:
+                    pending.contact_snapshot = snippets
+                    pending.found = credits(snippets)
             self.woken |= key == "answer"
+            turn = self.turn
             self.write(clean(data), finished=True)
+            if turn != self.turn or self.stale_reply():
+                return
             del self.turns[:-MOST_TURNS]
-            if self.mode == "hermes":
+            if self.mode == "hermes" and not contact:
                 self.last_tier, self.taken, self.got_reply = self.turn_tier, None, True
                 self.transcript.add(self.turns[-1])
                 if key == "answer":
@@ -261,7 +330,11 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 self.text_only()
             elif self.state == "thinking":
                 self.show("talking", self.speaker_name(), self.response)
-            if self.mode == "hermes":
+            if self.mode == "hermes" and contact:
+                self.transcript.break_topic()
+            if self.mode == "hermes" and not contact:
+                if self.stale_reply():
+                    return
                 self.transcript.save()  # Last, because it waits for the disk.
                 if self.transcript.failed:
                     self.refresh()

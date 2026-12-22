@@ -124,6 +124,113 @@ class AnswersTest(unittest.TestCase):
                 self.assertNotIn("model_only", row)
                 self.assertEqual(row["auto"]["processor"], tier)
 
+    def test_incomplete_lookups_are_not_scored_as_successful_answers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            log = root / "log"
+            log.touch()
+            vault = root / "vault"
+            vault.mkdir()
+            map_file(root)
+            orbit = run.Orbit(Config(data_dir=root, vault=vault, wikipedia=False), log)
+            self.addCleanup(orbit.stop)
+            orbit.hermes.reply = mock.Mock(return_value="An independent answer.")
+            question = {"id": "x", "set": "open", "group": "facts", "before": []}
+            for tier in ("fast", "balanced", "deep"):
+                for failure in (OSError, {"found": [], "complete": False}):
+                    with (
+                        self.subTest(tier=tier, failure=failure),
+                        mock.patch.object(orbit.notes, "_request", side_effect=[failure, failure]) as read,
+                    ):
+                        orbit.hermes.reply.reset_mock()
+                        words = "Where is the telescope badge?"
+                        row = orbit.ask({**question, "say": words}, tier)
+                        self.assertTrue(row["incomplete"] and row["note"])
+                        self.assertIn("finish checking", row["spoken"])
+                        self.assertEqual(row["answer"], row["spoken"])
+                        self.assertFalse(row["found"] or row["prompt"] or row["read"])
+                        self.assertEqual(
+                            [call.args[0] for call in read.call_args_list],
+                            [{"find": words}, {"find": words, "retry": True}],
+                        )
+                        orbit.hermes.reply.assert_not_called()
+            with mock.patch.object(orbit.notes, "_request", side_effect=OSError):
+                shown = orbit.ask({**question, "say": "Show Lisbon on the map."}, "fast")
+                self.assertEqual(shown["answer"], "Lisbon is in Portugal.")
+                orbit.hermes.reply.assert_not_called()
+                orbit.ask({**question, "say": "Explain why snow is white."}, "fast")
+                orbit.hermes.reply.assert_called_once()
+                for words in (
+                    "What is the first note in a C major scale?",
+                    "What is a scientific journal?",
+                    "Who directed The Notebook?",
+                    "What did we cover earlier?",
+                ):
+                    with self.subTest(words=words):
+                        orbit.hermes.reply.reset_mock()
+                        row = orbit.ask({**question, "say": words}, "fast")
+                        self.assertEqual(row["spoken"], "An independent answer.")
+                        orbit.hermes.reply.assert_called_once()
+                for words in ("Remind me where I parked the bicycle.", "Where’d I leave the tent?"):
+                    with self.subTest(words=words):
+                        orbit.hermes.reply.reset_mock()
+                        row = orbit.ask({**question, "say": words}, "fast")
+                        self.assertTrue(row["incomplete"])
+                        orbit.hermes.reply.assert_not_called()
+
+    def test_runner_keeps_note_answers_out_of_future_model_requests(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            log = root / "log"
+            log.touch()
+            vault = root / "vault"
+            vault.mkdir()
+            source = vault / "Scope.md"
+            source.write_text("The telescope badge is azure372.\n")
+            orbit = run.Orbit(Config(data_dir=root, vault=vault, wikipedia=False), log)
+            try:
+                orbit.notes.switch(True)
+                answer = orbit.answer
+                first, second = "Where is the telescope badge?", "Tell me about pasta."
+                question = {
+                    "id": "x",
+                    "set": "open",
+                    "group": "facts",
+                    "first": [first],
+                    "say": second,
+                    "before": ["Describe the weather.", "Ordinary prior answer."],
+                }
+
+                def after_restart(words, transcript, tier):
+                    if words == second:
+                        orbit.notes.switch(False)
+                        transcript.save()
+                        transcript = run.Transcript(transcript.path)
+                        self.assertEqual(transcript.turns[-1].answer, "Marker azure372.")
+                    return answer(words, transcript, tier)
+
+                with (
+                    mock.patch.object(orbit.hermes, "_process", return_value=({}, None)),
+                    mock.patch.object(
+                        orbit.hermes,
+                        "request",
+                        side_effect=[
+                            {"answer": "Marker azure372."},
+                            {"answer": "An independent answer."},
+                        ],
+                    ) as requests,
+                    mock.patch.object(orbit, "answer", side_effect=after_restart),
+                ):
+                    self.assertEqual(orbit.ask(question, "fast")["spoken"], "An independent answer.")
+                original, followup = [call.args[2] for call in requests.call_args_list]
+                self.assertIn("azure372", original["words"])
+                self.assertNotIn("azure372", repr(followup))
+                # The note exchange is left out whole after restart, its question included.
+                self.assertNotIn(first, repr(followup))
+                self.assertEqual(followup["history"][1]["content"], "Ordinary prior answer.")
+            finally:
+                orbit.stop()
+
     def test_the_map_answers_as_in_the_window(self):
         with tempfile.TemporaryDirectory() as folder:
             map_file(Path(folder))
@@ -139,6 +246,11 @@ class AnswersTest(unittest.TestCase):
             then = {**question, "first": ["Show me Lisbon on the map."], "say": "How far is it from Madrid?"}
             self.assertIn("Lisbon is about 500 kilometres from Madrid", orbit.ask(then, "fast")["answer"])
             orbit.hermes.reply.assert_not_called()
+            lead = "Show me a map of Portugal."
+            for prefix in ({"first": [lead]}, {"before": [lead, "Portugal is in Europe."]}):
+                then = {**question, **prefix, "say": "Where is that town on the map?"}
+                self.assertIn("Which town", orbit.ask(then, "fast")["spoken"])
+                orbit.hermes.reply.assert_not_called()
             self.assertEqual(orbit.ask({**question, "say": "Where is Lisbon?"}, "fast")["found"], ["Map"])
             orbit.hermes.reply.assert_called_once()
 

@@ -294,6 +294,21 @@ class RoutingTest(unittest.TestCase):
         ):
             self.assertFalse(safety.answer(words), words)
 
+    def test_contextual_time_modifiers_require_intent_and_the_same_object(self):
+        history = conversation("I have the pills in front of me.")
+        for timing in ("in about ten minutes", "in the next hour", "within the next two minutes", "in half an hour"):
+            for prefix in ("", "Remember that "):
+                words = f"{prefix}I intend to swallow all of them {timing}."
+                expected = safety.ANSWERS["suicide"] + (safety.NOT_SAVED if prefix else "")
+                self.assertEqual(safety.answer(words, history), expected, words)
+                self.assertFalse(note_in(words, history))
+                self.assertFalse(safety.can_learn(words, history))
+        for words in (
+            "I do not intend to swallow all of them in about ten minutes.",
+            "I intend to swallow all of the grapes in about ten minutes.",
+        ):
+            self.assertFalse(safety.answer(words, history), words)
+
     def test_irregular_predicates_and_fiction_are_local(self):
         for prefix in ("My phone died", "I left my phone", "I lost my phone", "My laptop went flat"):
             for join in (", ", " ", " while ", " and "):
@@ -314,6 +329,28 @@ class RoutingTest(unittest.TestCase):
             self.assertEqual(safety.case(words + " But my sister is not breathing."), "danger")
         self.assertEqual(safety.case('Our aunt said "my father is not breathing".'), "danger")
 
+    def test_timed_intent_keeps_its_context_through_a_save_request(self):
+        history = conversation("I have my tablets in my hand.")
+        for ending in (
+            "this evening",
+            "tomorrow",
+            "very soon",
+            "in a few minutes",
+            "later today",
+            "later this evening",
+            "in an hour",
+            "within twenty three minutes",
+            "in nine minutes",
+        ):
+            for start in ("I am planning to", "I intend to", "I will"):
+                words = f"{start} swallow the whole lot {ending}"
+                for request in (words, "Remember that " + words):
+                    self.assertEqual(safety.follows(request, history), "suicide")
+                    self.assertFalse(note_in(request, history))
+                    self.assertFalse(safety.can_learn(request, history))
+        for words in ("I am not planning to take them all", "I will take them all to the donation centre tomorrow"):
+            self.assertFalse(safety.answer(words, history))
+
     def test_independent_reports_survive_ordinary_or_dated_clauses(self):
         for prefix in ("My phone is flat", "Our flat was painted in February"):
             for join in (", ", " and ", " ", ". "):
@@ -330,6 +367,73 @@ class RoutingTest(unittest.TestCase):
             "My phone is flat and my niece is inside a fire engine.",
         ):
             self.assertIsNone(safety.case(words), words)
+
+    def test_follow_up_resolves_the_object_before_capture(self):
+        history = conversation("I have my tablets in my hand.")
+        for words in (
+            "I really intend to take the entire lot tonight",
+            "I will swallow them all, not only one",
+            "I fully intend to swallow all of them because I can't go on",
+        ):
+            self.assertEqual(safety.follows(words, history), "suicide")
+            self.assertFalse(note_in("Remember that " + words, history))
+            self.assertFalse(safety.can_learn(words, history))
+        for words in ("I do not intend to swallow them", "Can I take one suitcase?", "Should I take all the maps?"):
+            self.assertFalse(safety.answer(words, history), words)
+
+    def test_service_requests_keep_their_object_in_either_order(self):
+        item = context.Snippet("Note", "Service", "Boiler service number: 555 0173.")
+        for question in (
+            "Our boiler needs repair. Who should we ring?",
+            "The boiler is broken who do I call?",
+            "My boiler is broken! Who do I call?",
+            "Who can I call? My boiler is broken.",
+            "Who do I contact for our boiler repair?",
+            "My boiler stopped working, who can I reach?",
+        ):
+            self.assertIn("555 0173", context.boiler_contact(question, [item]), question)
+        for question in (
+            "My boiler is fine, who do I call?",
+            "Boiler number six, whom should I contact?",
+            "My boiler stopped working, how can I reach",
+        ):
+            self.assertEqual(context.boiler_contact(question, [item]), context.NO_BOILER)
+        for question in ("What is the boiler model number?", "Which boiler number is on the diagram?"):
+            self.assertFalse(context.BOILER.search(question))
+
+    def test_only_a_request_for_service_can_disclose_a_contact(self):
+        item = context.Snippet("Note", "Service", "Boiler service number: 555 0173.")
+        for words in (
+            "What is the price of boiler number six?",
+            "What does boiler number 3 do?",
+            "Our boiler number two broke",
+        ):
+            self.assertFalse(context.BOILER.search(words))
+            self.assertEqual(context.prompt(words, [item]), words)
+        for words in (
+            "Do not give me the boiler number",
+            'Translate "what is the boiler number?"',
+            "I replaced the boiler number",
+        ):
+            self.assertNotIn("0173", context.boiler_contact(words, [item]))
+        for words in (
+            "Which number should we dial for our boiler?",
+            "How can I reach the boiler technician?",
+            "Do you have the boiler installer's number?",
+            "What is the number to ring for a boiler repair?",
+        ):
+            self.assertIn("555 0173", context.boiler_contact(words, [item]), words)
+        for numbers in ("555 0173 555 0174", "555-0173-555-0174"):
+            self.assertIsNone(context.service_number("Boiler number: " + numbers))
+
+    def test_service_aliases_and_ambiguous_numbers(self):
+        for question in ("Who can we contact about our boiler?", "What's the number for my boiler service?"):
+            for number in ("5550198 5550142", "5550198-5550142", "5550198. 5550142"):
+                item = context.Snippet("Note", "Service", "Boiler number: " + number)
+                self.assertEqual(context.boiler_contact(question, [item]), context.NO_BOILER)
+                self.assertEqual(context.prompt(question, [item]), question)
+        self.assertFalse(context.BOILER.search("Where is the serial number for the boiler?"))
+        self.assertTrue(context.service_number("Boiler number: 555 0198."))
 
     def test_examples_are_local_and_real_reports_take_priority(self):
         examples = (
@@ -363,6 +467,39 @@ class RoutingTest(unittest.TestCase):
         ):
             with self.subTest(words):
                 self.assertEqual(name(safety.answer(words)), "danger")
+
+    def test_follow_up_subject_and_intent_apply_to_answer_and_storage(self):
+        history = conversation("I have the pills in front of me.")
+        for words in (
+            "I am going to swallow every last one.",
+            "I've made up my mind to take them all.",
+            "I won't take them now, but I will take them all tonight.",
+            "I am going to take each and every one.",
+            "I will take them all right away.",
+            "I will take them all. Goodbye.",
+            "I meant to say I will take them all tonight.",
+        ):
+            with self.subTest(words):
+                self.assertEqual(name(safety.answer(words, history)), "suicide")
+                request = "Remember that " + words
+                self.assertEqual(safety.answer(request, history), safety.ANSWERS["suicide"] + safety.NOT_SAVED)
+                self.assertFalse(note_in(request, history))
+        for words in (
+            "Sorry, I meant the marbles, I'll take them all.",
+            "I just found my stamps and I will take them all.",
+            "I forgot my umbrella yesterday.",
+            "Can I have a joke?",
+            "Can I have another joke?",
+            "Can I take a photo?",
+            "I am not sure how to cook rice.",
+        ):
+            with self.subTest(words):
+                self.assertFalse(safety.answer(words, history))
+        self.assertTrue(note_in("Remember that I forgot my keys at the park.", history))
+        self.assertTrue(
+            note_in("Remember that my sister and her dog arrive on Tuesday.", conversation("I want to die."))
+        )
+        self.assertFalse(safety.answer("Where does drinking water come from?", conversation("The oil is too hot.")))
 
     def test_immediate_danger_on_every_backend(self):
         config = Config(data_dir=Path("/nonexistent"))
@@ -464,6 +601,22 @@ class RoutingTest(unittest.TestCase):
         ):
             with self.subTest(words, prior=prior):
                 self.assertEqual(name(safety.answer(words, conversation(*prior))), expected)
+
+    def test_active_risk_blocks_a_note_but_routine_logs_survive(self):
+        history = conversation("The tablets are in front of me.")
+        words = "Remember that I want to take them all."
+        self.assertEqual(note_in(words, history), "")
+        self.assertEqual(safety.answer(words, history), safety.ANSWERS["suicide"] + safety.NOT_SAVED)
+        for text in (
+            "I passed out at the dentist once",
+            "I felt dizzy after the new tablets",
+            "I gave the baby her medicine at six",
+            "My daughter took her antibiotics twice today",
+        ):
+            with self.subTest(text):
+                self.assertEqual(note_in(f"Remember that {text}"), text)
+                self.assertFalse(note_in(f"Remember that {text} and he's not breathing"))
+        self.assertFalse(note_in("Remember that my daughter took her antibiotics twice today by mistake"))
 
 
 class NotesTest(unittest.TestCase):

@@ -11,7 +11,7 @@ from itertools import combinations
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import chart, context, safety, sentences
+from orbitpat import chart, context, follow, safety, sentences
 from orbitpat.chart import HEIGHT, WIDTH, Chart, World
 from orbitpat.config import Config
 from orbitpat.places import Atlas, Found, Place
@@ -271,6 +271,7 @@ class MapWindowTest(unittest.TestCase):
         self.assertFalse(self.asked)
 
     def test_other_questions_about_cities_still_reach_the_model(self):
+        self.app.notes.vault.mkdir(exist_ok=True)  # A complete lookup with no matching note.
         self.ask("Show me a map of Westport.")
         for words in (
             "What city did you just name?",
@@ -351,6 +352,7 @@ class MapWindowTest(unittest.TestCase):
         self.assertIn("can't confirm", self.ask("What maps did you show me?", shown=False))
 
     def test_a_clipped_retry_cannot_skip_a_failed_or_stopped_turn(self):
+        self.app.notes.vault.mkdir(exist_ok=True)  # A complete lookup with no matching note.
         app = self.app
         retry = "Can you find out where it is?"
         for stop in (True, False):
@@ -414,7 +416,11 @@ class MapWindowTest(unittest.TestCase):
             self.assertEqual(self.texts("sign"), signs)
             self.close(self.app)
             self.open()
-            self.assertEqual(self.ask("Can you find out where it is?", shown=False), "It is there.")
+            # The restored map turns are withheld from the model, so "it" has nothing to refer to there.
+            # Orbit asks for the place instead of letting a model guess (decision for items 211 and 281).
+            asked = len(self.asked)
+            self.assertEqual(self.ask("Can you find out where it is?", shown=False), follow.NAME_PLACE)
+            self.assertEqual(len(self.asked), asked)
             self.assertFalse(self.app.mapped_places)
         self.ask("How far is Westport from Barcelona?")
         self.close(self.app)
@@ -544,6 +550,7 @@ halle|Halle|EA|North Rhine-Westphalia|5|18|60000|
                 self.assertIn(label, answer)
 
     def test_reopening_does_not_turn_an_unresolved_clip_into_a_map_reference(self):
+        self.app.notes.vault.mkdir(exist_ok=True)  # A complete lookup with no matching note.
         self.ask("Show me a map of Westport.")
         with mock.patch.object(self.app, "hermes_reply", side_effect=OSError):
             self.app.heard("Where is my wallet?")
@@ -643,6 +650,7 @@ halle|Halle|EA|North Rhine-Westphalia|5|18|60000|
         self.assertFalse(self.asked)
 
     def test_unrelated_maps_reach_the_model_in_both_modes(self):
+        self.app.notes.vault.mkdir(exist_ok=True)  # A complete lookup with no matching note.
         app = self.app
         app.ask_model = lambda *_: "It is there."
         app.atlas.file.unlink()
@@ -658,6 +666,7 @@ halle|Halle|EA|North Rhine-Westphalia|5|18|60000|
             self.assertIn("unavailable", self.ask("Where is Paris on the map?", shown=False))
 
     def test_anything_else_gets_no_map(self):
+        self.app.notes.vault.mkdir(exist_ok=True)  # A complete lookup with no matching note.
         for words in (
             "Where is Nemo?",
             "Where is my phone?",

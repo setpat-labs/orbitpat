@@ -91,6 +91,8 @@ class _History:
     messages: tuple
     depth: int
     turns: tuple = ()
+    use_turn: object = None
+    use_note: object = None
     restoring: bool = False
     recaps: tuple = ()  # Must agree with the original markers before a selection can use them.
 
@@ -227,15 +229,15 @@ def restore_depths(turns):
         before_clip = previous.map_depth if clipped(turn.words) else 0
 
 
-def recent(history, depth=None, turns=()):
+def recent(history, depth=None, turns=(), *, use_turn=None, use_note=None):
     """The same uninterrupted exchange for preloading, explanations and map references."""
     count = len(history) // 2
-    return _History(history, count if depth is None else min(depth, count), turns).relevant()
+    return _History(history, count if depth is None else min(depth, count), turns, use_turn, use_note).relevant()
 
 
-def look_up(words, history, right_after, atlas, notes, wiki, *, depth=None, turns=()):
+def look_up(words, history, right_after, atlas, notes, wiki, *, depth=None, turns=(), use_turn=None, use_note=None):
     """Use the resolved places for the map. Only a text source needs an expanded question."""
-    prior = recent(history, depth if right_after else 0, turns)
+    prior = recent(history, depth if right_after else 0, turns, use_turn=use_turn, use_note=use_note)
     intent = _intent(words, prior, atlas)
     if intent[0] == "ordinary":
         return wiki(words, history)
@@ -282,6 +284,8 @@ def _complete(words, history, atlas, notes):
 def _before(history, atlas, notes):
     """Actual lookup, independent of whether the window managed to draw it."""
     turn = history.turns[-1] if history.turns else None
+    if turn and turn.map_credit and history.use_turn and not history.use_turn(turn):
+        return Found((), answer=COMPLETE)
     if turn and turn.lookup:
         return turn.lookup
     # Old writers sometimes repeated a prompt after receiving a sequence
@@ -345,10 +349,18 @@ def _place(history, atlas, notes, before):
     (name,) = names
     town = f" {fold(name.partition(',')[0])} "
     places, _ = atlas.named(name)
-    if len(places) == 1 and any(
-        town in f" {fold(snippet.text)} " and not about_a_person(name, snippet.text) for snippet in notes(asked)
-    ):
-        return places[0]
+    if len(places) != 1:
+        return None
+    if history.turns and history.use_turn and not history.use_turn(history.turns[-1]):
+        return None
+    evidence = notes(asked)
+    if not getattr(evidence, "complete", True):
+        return None
+    for snippet in evidence:
+        if town in f" {fold(snippet.text)} " and not about_a_person(name, snippet.text):
+            if history.use_note:
+                history.use_note(snippet)
+            return places[0]
     return None
 
 
