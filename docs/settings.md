@@ -24,6 +24,10 @@ Requirements, installer options, settings and troubleshooting. The [user guide](
 
 The installer checks for the programs and names what is missing. It never asks for root.
 
+### ARM64 Linux (not supported)
+
+The installer lists ARM64 downloads, but their reviews are pending and ARM64 has not been tested on any device. Use a 64-bit x86 system. See the [builds awaiting review](../THIRD_PARTY.md#linux-builds).
+
 ## Installer
 
 The repository contains only Orbitpat's own code. `./install.sh` downloads the models, voices and programs from their publishers. Before each one it shows the licence and a link, and continues only if you type `yes`. Every download has a fixed version and a SHA-256 checksum.
@@ -124,6 +128,24 @@ Set `wikipedia = false` to switch it off, or use `--skip wiki-simple --skip libz
 ## Emergencies and medicine
 
 In an emergency, and when you ask how much medicine to take, Orbit does not ask a model. It gives a fixed answer and tells you to call for help, because it cannot call anybody itself. [This page](safety-answers.md) has every answer with its source. No medical professional has checked them, and Orbit does not recognise every emergency. There is no setting for this.
+
+### Retrying speech or Hermes setup
+
+Run `./install.sh` again after an interruption. If a setup process is still running, wait for it to finish first. Each attempt uses its own folder under `data_dir`. The app switches to the completed folder without moving it, since installed scripts use absolute paths. Existing installations still work in their original folders.
+
+Previous attempts can take up disk space. The installer leaves them in place because a worker or installer may still be using them. To reclaim space, first stop the app and all setup processes. Keep the folders named in `.speech-current` and `.hermes-current`. Only remove unused `.speech-build-*` and `.hermes-build-*` folders.
+
+If a selector path is itself a directory, move it out of the data folder before rerunning the component installer. Keep the moved directory and its contents.
+
+### Retrying an archive installation
+
+Rerun the same installer command. A Colibri or eSpeak NG repair publishes its archive files and verified companion files together. When the archive files are still valid, the installer stages from the installed copy. It can reuse verified companion files, adjacent partials and downloads held by checksum. A hard stop before publication leaves the old tree live. A hard stop after publication leaves the complete staged tree live. Either can leave a hidden staging directory such as `.colibri-stage-…` with prepared or formerly live files and verified inputs under `downloads`. Retry checks the published files and leaves abandoned staging in place. To reclaim space, stop Orbitpat and all installers, verify the live installation, and move only staging directories you can identify as abandoned to a backup location outside the data folder.
+
+Native archives with an older or incomplete `.installed` inventory need a verified archive once. For llama.cpp (CPU and Vulkan), libzim, Colibri and eSpeak NG, the installer compares untracked entries with the extracted files, including permissions and link targets. It keeps additions and rebuilds the inventory when overlapping entries match. A valid inventory allows repair of damaged managed files and removal of unchanged archive entries that a new release retires. If a retired file has been edited, move it to a backup before retrying. Personal files inside retired directories are kept. Copies can have new inodes, so a preserved file may no longer share changes with a hard link outside the component. The inventory checksum detects accidental edits. It cannot authenticate a store modified by another person.
+
+An older digest alone cannot distinguish a modified program from a personal file with the same name. This can also happen when a new release adds a file. If the installer reports a conflict and you have the original verified archive, first retry with its matching version to rebuild the inventory. Otherwise, stop the app and move the conflicting file or the entire old component folder to a backup outside the data folder. Retry and compare the backup before restoring personal files. Keep the backup until you have checked the new installation.
+
+An unreadable notice `.part` file can stay in place during repair from a verified cache. The installer uses a hard link to preserve its contents and permissions. If the component folder is read-only, restore write access before retrying. If the filesystem refuses hard links, move that partial to a backup outside the data folder and retry.
 
 ## A separate test copy
 

@@ -4,7 +4,28 @@ This repository contains none of these files. `install.sh` downloads them from t
 
 **Cleared** means a person checked the licence for this use. Decisions were recorded in a licence report dated 2026-12-16, except for the offline Wikipedia and llama.cpp for Vulkan, which a maintainer cleared on 2026-12-17, Parakeet, which Ben cleared on 2026-12-18, and the map, which a maintainer cleared on 2026-12-19. That is a careful reading, not legal advice. The `cleared` value in `components.toml` is what the installer shows.
 
+## Linux builds
+
+ARM64 is not supported yet. These builds await review and have not been tested on a device.
+
+The program and wheel versions below are the same on both CPUs. The existing clearance decisions for the five native archives cover x86-64. The installer shows the ARM64 build review for each exact SHA-256. The pinned URLs, byte counts, digests and review fields are in the `build.aarch64` tables in [components.toml](components.toml). Review a changed digest separately.
+
+| Component and use | ARM64 download | Licence | Review status | Reviewer | Date |
+|---|---|---|---|---|---|
+| `llama-cpp` | [b13361 Ubuntu ARM64 CPU archive](https://github.com/ggml-org/llama.cpp/releases/tag/b13361) | MIT | Pending | | |
+| `llama-vulkan` | [b13361 Ubuntu ARM64 Vulkan archive](https://github.com/ggml-org/llama.cpp/releases/tag/b13361) | MIT | Pending | | |
+| `colibri` | [v2.4.0 Linux aarch64, CPU only](https://github.com/JustVugg/colibri/releases/tag/v2.4.0) | Apache-2.0 and accompanying notices | Pending | | |
+| `espeak-ng` | [espeakng-loader 0.2.4 manylinux 2.28 aarch64](https://pypi.org/project/espeakng-loader/0.2.4/#files) | GPL-3.0 for the library and data | Pending | | |
+| `libzim`, local installation | [libzim 4.1.0 cp311-abi3 manylinux aarch64](https://pypi.org/project/libzim/4.1.0/#files) | GPL-3.0-or-later and bundled libraries listed below | Pending | | |
+| `libzim`, hosted test use | Same pinned ARM64 wheel | Same wheel and bundled libraries | Pending | | |
+
+Hosted Debian tests run on x86-64. Debian test setup requires the separate hosted-use decision before fetching the ARM64 wheel. Local strict ARM64 tests can use a verified copy of the wheel's extracted files at `/opt/orbitpat-test/libzim`.
+
+The speech environment uses the existing hashed NumPy, sherpa-onnx and sherpa-onnx-core wheels. Hermes selects its own Linux ARM64 tools from the [upstream lock](https://github.com/NousResearch/hermes-agent/blob/3158e0779add50282a6fa69e16e4eb2a26a9a623/pm/lock.json). The model, voice, map and Wikipedia data files are identical on both architectures.
+
 ## Programs
+
+For llama.cpp, llama.cpp for Vulkan, Colibri, eSpeak NG and libzim, “Cleared” in the general tables records the x86-64 decision. See the Linux builds table for each local ARM64 artifact and the separate hosted libzim use. An ARM64 approval record identifies the exact SHA-256 and use and includes a reviewer and calendar date.
 
 | Component | Used for | Version | Licence | Credit | Status |
 |---|---|---|---|---|---|
