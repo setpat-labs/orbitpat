@@ -9,6 +9,8 @@ import threading
 import time
 
 from .. import audio, context, follow, processes
+from ..asking import ModelPrompt
+from ..notes import Search, incomplete_answer
 from ..places import BOTH, OnTheMap, map_topic
 from ..router import TIERS, device_question, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
@@ -144,6 +146,8 @@ class Talk:
             return
         self.taken = None
         fixed = self.put_right()
+        if self.turns and self.turns[-1].contact:
+            self.turns.pop()
         words = self.words = fixed[0] if fixed else self.words
         turn = Turn(words, self.speaker_name(), self.source == "sample")
         self.fixed = turn if fixed else None
@@ -151,8 +155,10 @@ class Talk:
             self.unlearn(fixed[1], turn)
         self.turns.append(turn)
         if self.mode == "hermes":
-            turn.mapped_places = self.mapped_places
-            turn.last_map = self.last_map
+            if self.transcript.turns:
+                previous = self.transcript.turns[-1]
+                turn.mapped_places, turn.last_map = previous.mapped_places, previous.last_map
+                turn.map_owners, turn.last_map_owner = previous.map_owners, previous.last_map_owner
             if self.got_reply and self.transcript.turns:
                 turn.map_depth = self.transcript.turns[-1].map_depth + 1
             if fixed:
@@ -160,18 +166,36 @@ class Talk:
             self.got_reply = False
         self.start_reply()
         self.new_exchange()
-        wish = self.wish()
+        wish = self.wish(turn)
         self.answering_note = bool(wish)
         if wish:
             job = self.track_forget(wish.job) if wish.forget else wish.job
             self.turn_tier = None
             self.show("thinking", wish.title, words)
-            self.work("note", job)
+            if not self.vault_changed:
+                turn.note_generation = self.notes.generation
+            self.work("note", job if self.vault_changed else self.notes.bound(job))
             return
         asked = self.turn
 
         def wanted():
-            return asked == self.turn
+            return asked == self.turn and self.delivery_current(turn)
+
+        if context.BOILER.search(words) and not self.hermes.known(words, self.history):
+            # Only the live note worker may supply a contact. No map, model, preloading or Ask Once notes.
+            turn.contact = True
+            self.turn_tier = "contact"
+            self.show("thinking", "", words)
+            if self.mode == "hermes" and self.notes.find in self.sources:
+                turn.note_permit = self.notes.permit()
+                turn.note_sources = tuple(self.sources)
+            self.work(
+                "contact",
+                lambda: self.notes.collect(turn.note_permit, self.notes.find, words)
+                if wanted() and turn.note_permit
+                else [],
+            )
+            return
 
         device = device_question(words)
         if map_topic(words) in ("count", "capability") and not follow.retry_request(words):
@@ -194,7 +218,7 @@ class Talk:
             self.look_up(
                 self.once_sources,
                 words,
-                lambda q, part: self.ask_model(slot, f"{q} {style}", temperature, part, wanted),
+                lambda q, part: self.ask_model(slot, ModelPrompt(f"{q} {style}", q), temperature, part, wanted),
             )
             return
         tier, self.route_reason = self.pick(words)
@@ -214,6 +238,8 @@ class Talk:
 
     def by_code(self, words, recent, depth):
         """Whether code most likely answers this. If not after all, the model loads when the question gets there."""
+        if context.BOILER.search(words):
+            return True
         return bool(
             map_topic(words)
             or device_question(words)
@@ -257,10 +283,12 @@ class Talk:
         """Asks with whatever the sources found. The chat history keeps only the words themselves."""
         turn, pending = self.turn, self.turns[-1]
         topic = map_topic(words)
-        shown = self.last_map if topic == "last" else self.mapped_places
+        shown, owners = self.map_recap(topic) if topic in ("last", "history") else ((), ())
         depth = pending.map_depth - 1
         prior = follow.recent(self.history, depth, tuple(self.transcript.turns[-depth:]) if depth else ())
         once = self.mode != "hermes"
+        registered = tuple(sources)
+        permit = None if once or self.hermes.known(words, history) else self.notes.permit()
 
         def answer():
             # A request to show the map again may resolve to an actual lookup.
@@ -274,29 +302,56 @@ class Talk:
                 # "Show me the map again" replays an earlier turn. Locally answered turns are withheld from
                 # the model's history, but they are still part of this conversation and can be replayed.
                 if about and not ((history or self.history) and follow.retry_request(words)):
+                    if owners:
+                        self.bind_notes(pending, permit, registered, inherited=owners)
+                        self.events.put((turn, "found", "Note"))
                     if shown:
-                        pending.map_answer_scope = "public"
-                        pending.public_map_answer = True
+                        pending.map_answer_scope = "local" if owners else "public"
+                        pending.public_map_answer = not owners
                     return about
             explicit = follow.resume_place(words, prior, self.atlas) if use_map and not once else None
             if explicit:
                 snippets = [OnTheMap(BOTH, "", explicit.answer, explicit)]
             else:
-                snippets = context.gather(sources, words, history)
+                if permit and (tuple(self.sources) != registered or not self.notes.authorized(permit)):
+                    raise RuntimeError("notes source changed")
+                snippets = self.notes.collect(
+                    permit,
+                    context.gather,
+                    registered,
+                    words,
+                    history,
+                    current=lambda: turn == self.turn and self.mode == "hermes" and tuple(self.sources) == registered,
+                )
+                if permit and (tuple(self.sources) != registered or not self.notes.authorized(permit)):
+                    raise RuntimeError("notes source changed")
             mapped = next((snippet for snippet in snippets if isinstance(snippet, OnTheMap)), None)
             place = mapped.found if mapped else None
             if use_map and not once and (not place or not place.places):
                 if clarification := follow.missing_private_place(words, prior, self.atlas):
                     return clarification
+            reads = (*snippets, *(mapped.note_reads if mapped else ()))
+            inherited = mapped.note_turns if mapped else ()
+            derived = inherited or any(item.binding is not None for item in (mapped.note_reads if mapped else ()))
+            if (
+                derived
+                or (isinstance(snippets, Search) and not snippets.complete and permit)
+                or any(item.source == "Note" for item in snippets)
+            ):
+                self.bind_notes(pending, permit, registered, reads, inherited)
             if turn != self.turn:
                 raise RuntimeError("nobody waits for it any more")
             if use_map and not place and follow.map_reference(words):
                 return follow.unresolved(prior, self.atlas, about, once=once, words=words)
+            if not once and (notice := incomplete_answer(words, snippets)):
+                return notice
             if once and place and place.answer.endswith(follow.CLARIFY):
                 return follow.COMPLETE
             if about and not place:
                 return about  # No sources contributed to the capability answer.
             credit = credits(snippets)
+            if derived and not any(item.source == "Note" for item in snippets):
+                credit += ", Note"
             self.events.put((turn, "found", credit))
             if place and place.places and credit.startswith("map (") and pending.note_generation is None:
                 pending.public_map_answer = True
@@ -304,10 +359,25 @@ class Talk:
                 self.events.put((turn, "place", place))
             if place and place.answer:
                 return place.answer
-            asked = context.prompt(for_model(words) if snippets else words, snippets)
+            asked = context.prompt(ModelPrompt(for_model(words), words), snippets) if snippets else words
+            if turn != self.turn or not self.delivery_current(pending):
+                raise RuntimeError("request changed")
             return ask(asked, lambda text: self.events.put((turn, "part", text)))
 
         self.work("answer", answer)
+
+    def bind_notes(self, pending, permit, sources, snippets=(), inherited=()):
+        """Carry the original file revisions, even when the map has no note text in its snippets."""
+        if any(turn.note_permit != permit or not self.delivery_current(turn) for turn in inherited):
+            raise RuntimeError("notes source changed")
+        pending.note_generation = self.notes.checked_read(permit, snippets)
+        files = [item.file for item in snippets if item.binding is not None]
+        for turn in inherited:
+            files.extend(file for file in turn.note_files if file not in files)
+        pending.note_files = tuple(files)
+        pending.note_permit, pending.note_sources = permit, sources
+        if not self.delivery_current(pending):
+            raise RuntimeError("notes source changed")
 
     def get_ready(self, needed=None):
         """Loads the model that the next question most likely needs, and the voice, while nobody waits for them.
@@ -352,9 +422,15 @@ class Talk:
         self.write(self.response, finished=True)
 
     def can_replay(self):
+        if self.turns and not self.delivery_current(self.turns[-1]):
+            return False
+        if self.turns and self.turns[-1].contact:
+            return False  # A recording cannot be revalidated. Asking again checks the live notes.
         return bool(self.wav or (self.speech and self.retry_voice and self.response))
 
     def playback(self):
+        if not self.can_replay():
+            return
         self.words_view.moved = False  # It is read from the start again, also after somebody has scrolled.
         if not self.wav:
             self.speak(self.speaker_name())
@@ -366,12 +442,15 @@ class Talk:
         wav = self.wav
         self.levels, self.voice_start = audio.envelope(wav), time.monotonic()
         self.show("playing", self.speaker_name(), self.response)
-        self.player = audio.Player()  # One that hush() can stop.
+        self.player = self.new_player()  # One that hush() can stop.
         self.player.add(wav)
         self.player.finish()
         self.work("played", self.player.run)
 
     def reply_ready(self):
+        if self.turns and not self.checking:
+            pending = self.turns[-1]
+            pending.delivered = True
         self.show("done", self.speaker_name(), self.response)
         if self.auto:
             self.talked = True

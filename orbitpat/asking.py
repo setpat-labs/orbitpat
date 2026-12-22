@@ -37,6 +37,37 @@ SAVE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 QUESTION = re.compile(r"(?:what|when|where|who|whose|why|how|which|if|whether|me)\b", re.IGNORECASE)
+TARGET = r"(?:it|(?:that|this|my|the|your)(?: (?:last |previous )?(?:note|message|statement|request))?)"
+MODIFIER = r"(?:(?:really|actually|already|just|successfully|definitely) )?"
+DESTINATION = r"(?:in|into|to|on) (?:your |my |the )?(?:notes?|notebook)"
+RECEIPT = re.compile(
+    rf"\s*(?:(?:please|hey|okay|ok|so|and|can you confirm|could you confirm)[, ]+)*"
+    rf"(?:(?:(?:did you {MODIFIER}(?:manage to )?(?:add|put|enter|write|get)|"
+    rf"have you {MODIFIER}(?:added|put|entered|written|got)) {TARGET}|"
+    rf"(?:is|was) {TARGET}(?: now| already| really)?) {DESTINATION}|"
+    rf"(?:{TARGET} (?:was|is|has been)|has {TARGET} been) {MODIFIER}(?:saved|recorded|stored|written down)|"
+    rf"(?:did you|are you sure you|could you confirm you|can you confirm you|were you able to) {MODIFIER}"
+    rf"(?:manage to )?(?:(?:save|record|note|store) {TARGET}|write {TARGET} down)|"
+    rf"(?:have you|you['’]ve|are you sure you(?: have)?|(?:can|could) you confirm you(?: have)?) {MODIFIER}"
+    rf"(?:(?:saved|recorded|noted|stored) {TARGET}|written {TARGET} down)|"
+    rf"(?:(?:was|is) {TARGET}|has {TARGET} (?:already )?been) {MODIFIER}(?:saved|recorded|noted|stored|written down))"
+    rf"(?: {DESTINATION})?(?: too| yet| now| for me)?[.?!]*\s*",
+    re.IGNORECASE,
+)
+
+
+# A question about the whole notebook can never be answered by one append receipt.
+STATUS = re.compile(
+    r"(?:(?:please|hey|so|can you (?:check|confirm)(?: if| whether)?)[, ]+)*"
+    r"(?:(?:are|were|have) (?:my|our|the|your) notes|(?:is|was|has) (?:my|our|the|your) (?:notebook|memory))"
+    r"(?: now| already| been| all)? (?:up[ -]to[ -]date|updated|current|saved|synced)(?: now| yet)?[.?!]*",
+    re.I,
+)
+
+
+def checking_notes(words):
+    text = " ".join(user_words(words).split())
+    return bool(RECEIPT.fullmatch(text) or STATUS.fullmatch(text))
 
 
 def for_a_note(words):

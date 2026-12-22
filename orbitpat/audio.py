@@ -82,6 +82,7 @@ class Player:
         self.clips = queue.Queue()
         self.process = None
         self.stopped = False
+        self.allowed = lambda: True
 
     def add(self, wav):
         self.clips.put(wav)
@@ -110,13 +111,20 @@ class Player:
                     )
                 if self.stopped or closing.is_set():
                     raise RuntimeError("stopped")
-                self._limited(lambda pipe, samples=samples: (pipe.write(samples), pipe.flush()))
+                self._limited(lambda pipe, samples=samples: self._write(pipe, samples))
             if self.process:
                 self._limited(lambda pipe: (pipe.close(), self.process.wait()))
             if self.stopped or self.process is None or self.process.returncode:
                 raise RuntimeError("the sound stopped")
         finally:
             self._close()
+
+    def _write(self, pipe, samples):
+        # The pipe can queue audio independently of synthesis and the UI.
+        if self.stopped or not self.allowed():
+            raise RuntimeError("stopped")
+        pipe.write(samples)
+        pipe.flush()
 
     def _limited(self, action):
         """Ends a player that is stuck, so that the window does not wait for it forever."""

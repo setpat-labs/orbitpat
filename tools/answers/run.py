@@ -16,8 +16,8 @@ import time
 import tomllib
 from pathlib import Path
 
-from orbitpat import agent, config, context, follow, processes
-from orbitpat.notes import Notes, facts, note_in
+from orbitpat import agent, config, context, follow, processes, safety
+from orbitpat.notes import Notes, facts, incomplete_answer, note_in
 from orbitpat.places import Atlas, OnTheMap
 from orbitpat.router import TIERS, device_question, pick_tier
 from orbitpat.sentences import clean, cut
@@ -75,8 +75,18 @@ class Orbit:
         earlier = question["before"][::2]
         for said, answer in zip(earlier, question["before"][1::2], strict=True):
             transcript.add(Turn(said, "Hermes", answer=answer))
+        incomplete = None
         for said in question.get("first", []):
-            transcript.add(Turn(said, "Hermes", answer=self.answer(said, transcript, tier)["spoken"]))
+            reply = self.answer(said, transcript, tier)
+            if reply.get("incomplete"):
+                incomplete = reply
+                break
+            if reply.get("contact"):
+                transcript.break_topic(persist=False)
+            else:
+                turn = Turn(said, "Hermes", answer=reply["spoken"], found=", ".join(reply["found"]))
+                turn.local_answer = turn.has_note_credit
+                transcript.add(turn)
         earlier += question.get("first", [])
         history = transcript.history()
         record = {
@@ -89,21 +99,71 @@ class Orbit:
             record.update(model_only=device, auto={})
         else:
             record["auto"] = {key: route(words, history, earlier, key == "chip") for key in ("chip", "processor")}
-        if note_in(words) or facts.request(words):
+        if incomplete and not safety.urgent(words, history) and not context.BOILER.search(words):
+            return {**record, **incomplete}
+        if not safety.urgent(words, history) and (note_in(words, history) or facts.request(words)):
             return {**record, "found": [], "prompt": "", "answer": "", "spoken": "", "note": True}
         return {**record, **self.answer(words, transcript, tier)}
 
     def answer(self, words, transcript, tier):
-        history, recent = transcript.history(), transcript.messages(words)
+        history, recent = transcript.history(for_model=True), transcript.messages(words)
+        use_map = not self.hermes.known(words, recent)
+        permit = self.notes.permit() if use_map else None
+        if context.BOILER.search(words) and use_map:
+            snippets = self.notes.collect(permit, self.notes.find, words)
+            if snippets:
+                current = self.notes.collect(permit, self.notes.find, words)
+                snippets = (
+                    current
+                    if (
+                        current == snippets
+                        and self.notes.authorized(permit)
+                        and self.notes.verified_contacts(snippets)
+                        and self.notes.verified_contacts(current)
+                    )
+                    else []
+                )
+            answer = context.boiler_contact(words, snippets)
+            found = [s.label for s in snippets] if answer != context.NO_BOILER else []
+            return {"found": found, "prompt": "", "read": 0, "answer": answer, "spoken": answer, "contact": True}
 
         def look_up(text):
             return follow.look_up(text, history, True, self.atlas, self.notes.find, self.wiki.find)
 
-        snippets = context.gather([self.notes.find, look_up], words, recent)
+        snippets = self.notes.collect(permit, context.gather, [self.notes.find, look_up], words, recent)
+        if permit and not self.notes.authorized(permit):
+            raise RuntimeError("notes source changed")
+        notes = any(item.source == "Note" for item in snippets)
+
+        def wanted():
+            if notes:
+                self.notes.checked_read(permit, snippets)
+            return True
+
+        wanted()
+        place = next((snippet.found for snippet in snippets if isinstance(snippet, OnTheMap)), None)
+        if use_map and not place and follow.map_reference(words):
+            answer = follow.unresolved(
+                follow.recent(transcript.history()), self.atlas, self.atlas.about(words), once=False, words=words
+            )
+            wanted()
+            return {"found": [], "prompt": "", "read": 0, "answer": answer, "spoken": answer}
+        if notice := incomplete_answer(words, snippets):
+            # The scorer already excludes note operations. Keep an explicit diagnostic on this row.
+            return {
+                "found": [],
+                "prompt": "",
+                "read": 0,
+                "answer": notice,
+                "spoken": notice,
+                "note": True,
+                "incomplete": True,
+            }
         prompt = context.prompt(for_model(words) if snippets else words, snippets)
         start = self.log.stat().st_size
-        place = next((snippet.found for snippet in snippets if isinstance(snippet, OnTheMap)), None)
-        answer = place.answer if place and place.answer else self.hermes.reply(prompt, recent, tier)
+        wanted()
+        answer = place.answer if place and place.answer else self.hermes.reply(prompt, recent, tier, wanted=wanted)
+        wanted()
         spoken = " ".join(cut(clean(answer), finished=True))
         found = {"found": [s.label for s in snippets], "prompt": prompt, "read": tokens_read(self.log, start)}
         return {**found, "answer": answer, "spoken": spoken}

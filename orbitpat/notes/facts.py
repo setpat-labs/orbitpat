@@ -74,6 +74,7 @@ TELL = re.compile(
     r"(?:know|remember|remembered|learned|learnt|saved)(?: so far)? about me\W*",
     re.IGNORECASE,
 )
+BULK = re.compile(POLITE + r"forget (?:everything|all) about me(?:[, ]+please)?\W*", re.IGNORECASE)
 FORGET = re.compile(
     POLITE + r"forget (?:that(?: (?:again|fact|one|please))?|the last (?:fact|one|thing)|what i just said)\W*",
     re.IGNORECASE,
@@ -126,7 +127,7 @@ def terms(text):
 
 def bare(line):
     """A line without its date and time."""
-    return re.sub(r"^\d{4}-\d\d-\d\d(?::| \d\d:\d\d)?\s+", "", line)
+    return re.sub(r"^\d{4}-\d\d-\d\d(?::| \d\d:\d\d)\s+", "", line)
 
 
 def day(line):
@@ -144,22 +145,34 @@ def subject(text):
 
 def new(facts, lines):
     """The facts that no line says already."""
-    known, found = [terms(bare(line)) for line in lines], []
+
+    # A set of search terms loses direction, punctuation and qualifiers.
+    # Preserve the familiar short introductions and shared "we"/"I" repeats
+    # without using those looser learning hints as deletion authority.
+    def repeated(key, old):
+        if key == old or re.sub(r"^we ", "i ", key) == re.sub(r"^we ", "i ", old):
+            return True
+        name = re.fullmatch(r"i am ([^\W\d_]+)", key)
+        return bool(name and (old + " ").startswith("my name is " + name[1] + " "))
+
+    known, found = list(map(statement_key, lines)), []
     for fact in facts:
-        words = terms(fact)
-        if not any(words <= old and ("not" in words) == ("not" in old) for old in known):
-            known.append(words)
+        key = statement_key(fact)
+        if not any(repeated(key, old) for old in known):
+            known.append(key)
             found.append(fact)
     return found
 
 
 def request(words):
-    """("tell", "") or ("forget", what), where no what means the last fact. None for anything else."""
+    """A read, a scoped removal, or an unsupported bulk request. None for anything else."""
     words = plain(words)
     if TELL.fullmatch(words):
         return "tell", ""
     if safety.urgent(words):
         return None
+    if BULK.fullmatch(words):
+        return "bulk", ""
     if FORGET.fullmatch(words):
         return "forget", ""
     match = FORGET_THIS.fullmatch(words)
@@ -170,7 +183,31 @@ def request(words):
     return None
 
 
-def choose(lines, thing):
+def statement_key(text):
+    """A comparison key only. Keep the original line for addressing and receipts."""
+    words = plain(bare(text)).lower()
+    words = re.sub(r"[.!?]$", "", words)
+    words = re.sub(r"^i'm ", "i am ", words)
+    words = re.sub(r"\bdon't\b", "do not", words)
+    # Keep articles even after "I am". A or An can start an identifier.
+    # Only the familiar diet descriptions have an optional article here.
+    return re.sub(r"^i am a (vegetarian|vegan)$", r"i am \1", words)
+
+
+# A time qualifier may be omitted from a still-pending statement. A longer noun
+# phrase ("tea tree oil") must not inherit permission from its first word.
+MONTH = re.compile(r"in (?:january|february|march|april|may|june|july|august|september|october|november|december)")
+
+
+# Only infer an intervening personal name in the familiar "lives in"
+# construction. Age and birth predicates can also describe organizations.
+RELATIONS = frozenset(
+    "mother father mum mom dad sister brother daughter son wife husband partner friend aunt uncle cousin "
+    "grandmother grandfather niece nephew".split()
+)
+
+
+def choose(lines, thing, *, waiting=()):
     """(the lines that are clearly meant, those that may be meant). At least one of them is empty.
 
     Nobody else's fact and never the opposite: "I like tea" does not mean "I don't like tea".
@@ -178,13 +215,36 @@ def choose(lines, thing):
     wanted, whose = terms(thing), subject(thing)
     fits = [line for line in lines if wanted <= terms(bare(line)) and ("not" in wanted) == ("not" in terms(bare(line)))]
     same = [line for line in fits if subject(bare(line)) == whose]
-    equal = [line for line in same if terms(bare(line)) == wanted]
+    key = statement_key(thing)
+    equal = [line for line in lines if statement_key(line) == key]
     if equal:
         return equal, []
-    if whose == "i":
-        return [], fits  # A whole sentence, but not this one.
+    # A keyword anywhere in a longer sentence is not permission to delete it.
+    # Retain clear subject prefixes ("my sister") and named items ("the gate code").
     likely = same if whose else fits
-    return (likely, []) if len(likely) == 1 else ([], fits)
+    if len(likely) == 1:
+        line = bare(likely[0])
+        prefix = plain(thing).casefold() + " "
+        if plain(line).casefold().startswith(prefix):
+            suffix = plain(line).casefold()[len(prefix) :].rstrip(".!?")
+            if (
+                whose
+                and whose != "i"
+                and len(prefix.split()) == 2
+                and (
+                    suffix.startswith(("is ", "was ", "has ", "lives "))
+                    or (
+                        whose in RELATIONS
+                        and re.match(r"[^\W\d_]+ lives in \S", suffix)
+                    )
+                )
+            ):
+                return likely, []
+            if not whose and len(wanted) >= 2 and suffix.startswith(("is ", "was ")):
+                return likely, []
+            if len(fits) == 1 and likely[0] in waiting and len(wanted) >= 2 and MONTH.fullmatch(suffix):
+                return likely, []
+    return [], fits
 
 
 def spoken(line):
@@ -214,6 +274,10 @@ def told(lines):
 
 def forgotten(lines):
     """What Orbit says after removing them."""
+    unique = {}
+    for line in lines:
+        unique.setdefault(statement_key(line), line)
+    lines = unique.values()
     if all(MINE.search(bare(line)) for line in lines):
         return f"I forgot that {'; '.join(dict.fromkeys(map(spoken, lines)))}."
     return f"I removed this from your notes: {'; '.join(dict.fromkeys(map(bare, lines)))}."

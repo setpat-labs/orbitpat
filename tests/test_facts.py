@@ -111,6 +111,55 @@ class RequestTest(unittest.TestCase):
             with self.subTest(lines=lines, thing=thing):
                 self.assertEqual(facts.choose(lines, thing), ([lines[i] for i in gone], [lines[i] for i in maybe]))
 
+    def test_a_capitalized_word_need_not_be_a_persons_name(self):
+        for subject, compound in (
+            ("address", "Address Book is downstairs"),
+            ("home", "Home Office is upstairs"),
+            ("cat", "Cat Carrier is blue"),
+            ("phone", "Phone Charger was on the desk"),
+            ("office", "Office Door has a keypad"),
+            ("family", "Family Tree lives in an album"),
+            ("sister", "Sister City is near Bath"),
+            ("sister", "Sister Company is 20 years old"),
+            ("partner", "partner organization was born in Oslo"),
+        ):
+            for text in (compound, compound.lower(), compound.swapcase()):
+                line = "My " + text
+                self.assertEqual(facts.choose([line], "my " + subject), ([], [line]))
+                self.assertEqual(facts.choose([line], line.lower()), ([line], []))
+        names = ["My brother Robin lives in Bath", "My brother Lee lives in York"]
+        self.assertEqual(facts.choose(names[:1], "my brother"), (names[:1], []))
+        self.assertEqual(facts.choose([names[0].lower()], "my brother"), ([names[0].lower()], []))
+        self.assertEqual(facts.choose(names, "my brother"), ([], names))
+        self.assertEqual(facts.choose(names, names[1]), ([names[1]], []))
+
+    def test_forget_preserves_identifiers_qualifiers_and_direction(self):
+        for other, target in (
+            ("My parking space is A-12", "My parking space is 12"),
+            ("I teach C#", "I teach C++"),
+            ("My badge is A 12", "My badge is 12"),
+            ("I am A BKD", "I'm BKD"),
+            ("I'm An XYZ", "I am XYZ"),
+            ("I am A POSITIVE", "I am POSITIVE"),
+            ("I'm an engineer", "I'm engineer"),
+            ("I use R&D", "I use RD"),
+            ("I use Q.7", "I use Q7"),
+            ("My key is Z/8", "My key is Z-8"),
+            ("I leave on 2026-03-04", "I leave on 2026-04-03"),
+            ("I moved from Rome to Paris", "I moved from Paris to Rome"),
+            ("I like tea tree oil", "I like tea"),
+        ):
+            with self.subTest(target=target):
+                self.assertNotEqual(facts.statement_key(other), facts.statement_key(target))
+                for first, second in ((other, target), (target, other)):
+                    self.assertFalse(facts.choose([first], second)[0])
+                    self.assertEqual(facts.choose([first, second], second)[0], [second])
+                    self.assertEqual(facts.new([second], [first]), [second])
+        self.assertEqual(facts.statement_key("I am an engineer"), facts.statement_key("I'm an engineer."))
+        self.assertEqual(facts.statement_key("I am a nurse"), facts.statement_key("I'm a nurse."))
+        self.assertNotEqual(facts.statement_key("2026-03-04 trip"), facts.statement_key("trip"))
+        self.assertEqual(facts.choose(["i LIKE tea."], "I like tea"), (["i LIKE tea."], []))
+
     def test_daily_notes_count_when_they_are_about_the_user(self):
         lines = ["2026-12-16 14:32 I am vegetarian", "2026-12-17 09:00 call Ana", "2026-12-17: I ski"]
         self.assertEqual(facts.told(lines), "You told me: you are vegetarian; you ski.")
@@ -154,7 +203,8 @@ class NoteTest(VaultFixture):
         self.assertEqual(path.read_bytes().decode(), head + "- 2026-12-17: I like tea\nThe end")
         self.assertEqual(path.stat().st_mode & 0o777, 0o640)
         self.assertEqual(index.find("What is my name?"), [], "the index forgets it too")
-        self.assertEqual([p.name for p in path.parent.iterdir()], ["About me.md"])
+        self.assertCountEqual([p.name for p in path.parent.iterdir()], ["About me.md", ".orbitpat-empty"])
+        self.assertEqual(path.with_name(".orbitpat-empty").read_bytes(), b"")
 
     def test_an_edit_during_the_removal_is_kept(self):
         db = sqlite3.connect(self.home / "index.db")
@@ -174,7 +224,8 @@ class NoteTest(VaultFixture):
         with mock.patch.object(worker.os, "fsync", lambda handle: path.write_text(path.read_text() + "more\n")):
             self.assertRaises(OSError, index.drop, "About me", ["I swim"])
         self.assertIn("- I swim\n", path.read_text())
-        self.assertEqual([p.name for p in path.parent.iterdir()], ["About me.md"])
+        self.assertCountEqual([p.name for p in path.parent.iterdir()], ["About me.md", ".orbitpat-empty"])
+        self.assertEqual(path.with_name(".orbitpat-empty").read_bytes(), b"")
 
     def test_in_the_sandbox(self):
         if not bubblewrap_works():

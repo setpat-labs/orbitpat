@@ -196,6 +196,8 @@ class OnTheMap(Snippet):
     """Goes to the model like a note or an article, and brings the map along."""
 
     found: Found
+    note_reads: tuple = ()
+    note_turns: tuple = ()
 
     @property
     def label(self):

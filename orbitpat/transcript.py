@@ -46,6 +46,8 @@ class Turn:
     # may look back, including this turn. Taking a turn back restores both.
     mapped_places = ()
     last_map = ()  # All markers from one successful display, even if they appeared on earlier maps too.
+    map_owners = ()
+    last_map_owner = None
     lookup = None  # The resolved question, even when the picture failed.
     note_generation = None  # Do not replay answers from a displaced notes folder.
     note_files = ()
@@ -54,7 +56,12 @@ class Turn:
     local_answer = False
     note_permit = None
     note_sources = ()
+    contact_snapshot = None
+    storable = False  # Only a completed live answer can be explicitly stored.
+    store_source = None  # The source of a last-answer save must stay authorized through delivery.
+    save_receipt = None
     topic_ended = False  # A substantive private turn broke the safety context here.
+    contact = False  # A live contact is for this display only, never a saved exchange or model context.
     map_depth = 1
     map_source = None  # Optional indexed metadata, kept outside the legacy turn schema.
     map_answer_scope = None  # Indexed separately so older readers can still load the turns.
@@ -208,6 +215,10 @@ class Transcript:
             if not isinstance(index, int) or not 0 <= index < len(turns):
                 raise ValueError("invalid interruption")
             turns[index].interrupted = True
+        for index in data.get("topic_breaks", []):
+            if type(index) is not int or not 0 <= index < len(turns):
+                raise ValueError("invalid topic break")
+            turns[index].topic_ended = True
         for index, source, value in data.get("map_sources", []):
             valid = isinstance(index, int) and 0 <= index < len(turns) and isinstance(value, str)
             if not valid or not (
@@ -234,6 +245,13 @@ class Transcript:
             self.turns[-1].interrupted = True
             self.save()
 
+    def break_topic(self, *, persist=True):
+        """Keep only the boundary. No contact text, source, question or number is stored."""
+        if self.turns and not self.turns[-1].topic_ended:
+            self.turns[-1].topic_ended = True
+            if persist:
+                self.save()
+
     def save(self):
         """Replaces the file in one step, so that a crash leaves the old one or the new one."""
         data = {"summary": self.summary, "turns": [asdict(turn) for turn in self.turns]}
@@ -252,6 +270,8 @@ class Transcript:
             data["uncertain_map_sources"] = uncertain
         if sources := [[i, *turn.map_source] for i, turn in enumerate(self.turns) if turn.map_source]:
             data["map_sources"] = sources
+        if ends := [i for i, turn in enumerate(self.turns) if turn.topic_ended]:
+            data["topic_breaks"] = ends
         if gaps := [i for i, turn in enumerate(self.turns) if turn.interrupted]:
             data["interruptions"] = gaps
         try:

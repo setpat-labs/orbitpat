@@ -13,6 +13,57 @@ from ..sentences import clean, cut
 
 
 class Reply:
+    def delivery_current(self, pending, *, saved=None):
+        """Also called by the worker and player threads. No Tk calls or worker locks."""
+        if pending is None:
+            return True
+        if pending.note_permit is not None and not (
+            self.mode == "hermes"
+            and pending.note_sources == tuple(self.sources)
+            and (saved is not None or self.notes.authorized(pending.note_permit))
+        ):
+            return False
+        if pending.local_answer or pending.recall_sources is not None and pending.recall_sources != tuple(self.sources):
+            return False
+        if saved is not None:
+            if not self.notes.saved_source_current(saved, pending.note_permit, pending.note_files):
+                return False
+        elif not self.notes.files_current(pending.note_files):
+            return False
+        if pending.note_generation is not None and not self.notes.current(pending.note_generation):
+            return False
+        if pending.contact_snapshot is not None and not self.notes.verified_contacts(pending.contact_snapshot):
+            return False
+        if not self.notes.still_current(pending.note_changes):
+            return False
+        if pending.store_source is not None:
+            return self.delivery_current(pending.store_source, saved=pending.save_receipt)
+        return pending.save_receipt is None or self.notes.confirms(pending.save_receipt)
+
+    def stale_reply(self):
+        if not self.turns or self.delivery_current(self.turns[-1]):
+            return False
+        pending = self.turns[-1]
+        # An action may already have completed. Drop pending delivery, never retry or undo the action.
+        self.response = ""
+        if not pending.delivered:  # Revoking a replay must not erase a completed exchange.
+            pending.answer = pending.found = ""
+            if self.transcript.remove(pending):
+                self.transcript.save()
+        self.cut_off(failed=True)
+        self.chat.draw(self.conversation())
+        self.words_view.last = ("", "")
+        self.words_view.view.delete("all")  # Hiding this canvas alone retains the old text.
+        pending.contact_snapshot = None
+        self.retry_voice = False
+        self.clips, self.said = [], []
+        notice = ("The note changed", "Please check your notes.")
+        if self.auto:
+            self.listen_next(notice)
+        else:
+            self.show("error", *notice)
+        return True
+
     def start_reply(self):
         """Before the model gets the question."""
         self.draft = self.response = ""
@@ -29,15 +80,21 @@ class Reply:
         sentences = self.sentences = queue.Queue()
         turn, name, voice = self.turn, self.voice_name, self.speech_engine.voice
 
+        pending = self.turns[-1] if self.turns and not self.checking else None
+
         def make_clips():
             voice("", name)  # Loads it while the model thinks.
             while (sentence := sentences.get()) is not None and self.sentences is sentences:
+                if not self.delivery_current(pending):
+                    return
                 self.events.put((turn, "clip", voice(sentence, name)))
 
         self.work("voiced", make_clips)
 
     def write(self, text, finished=False):
         """Shows the answer so far and passes its new sentences on to the voice."""
+        if self.stale_reply():
+            return
         self.response = self.turns[-1].answer = text
         if self.sentences:
             if not text.startswith(" ".join(self.said)):
@@ -84,9 +141,16 @@ class Reply:
         if turn == self.turn and self.player and self.state in ("thinking", "talking"):
             self.show("playing", self.speaker_name(), self.response)
 
+    def new_player(self):
+        player = audio.Player()
+        pending = self.turns[-1] if self.turns and not self.checking else None
+        turn = self.turn
+        player.allowed = lambda: turn == self.turn and self.delivery_current(pending)
+        return player
+
     def start_player(self):
         if self.player is None:  # It may have explained the wait already.
-            self.player = audio.Player()
+            self.player = self.new_player()
             self.work("played", self.player.run)
 
     def explain_wait(self, turn):
