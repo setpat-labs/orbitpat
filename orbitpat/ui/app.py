@@ -11,12 +11,12 @@ import tkinter as tk
 from dataclasses import replace
 from pathlib import Path
 
-from .. import APP_NAME, APP_SLUG, SCREEN_NAME, agent, audio, context, follow, models, processes
-from ..asking import RECEIPT
+from .. import APP_NAME, APP_SLUG, SCREEN_NAME, agent, alerts, audio, context, follow, models, processes, safety
+from ..asking import RECEIPT, checking_notes
 from ..notes import Notes
 from ..places import Atlas, OnTheMap
 from ..scene import Stage, true_size
-from ..sentences import clean
+from ..sentences import ACTION_GUIDANCE, UnstorableAnswer, clean, requested_guidance, requested_quote
 from ..speech import Speech
 from ..wiki import Wiki
 from .audio_check import AudioCheck
@@ -37,9 +37,12 @@ ICONS = Path(__file__).resolve().parent.parent / "icons"
 
 
 class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Remember, WorldMap):
+    alerts = None
+
     def __init__(self, config):
         self.config = config
         self.closed = False
+        self.alerts = alerts.Alerts()
         self.speech_engine = Speech(config)
         self.hermes = agent.Hermes(config)
         self.asker = models.backend(config)
@@ -141,6 +144,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.fixed = None  # The turn that a spoken correction has put right.
         # A failed or stopped question breaks follow-ups although it is absent from the saved chat.
         self.got_reply = not self.transcript.turns or not self.transcript.turns[-1].interrupted
+        self.last_storable = None
         self.taken = None  # The displaced turn, its saved state and its follow-up eligibility.
         self.listener = None  # The thread that waits for the microphone.
         self.page, self.row = "", 0  # The page of settings that is open, and the row with the focus.
@@ -218,11 +222,21 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                     self.handle(key, data)
             if self.closed:
                 return
+            if self.alerts is not None and self.alerts.tick():
+                self.refresh()
             self.show_draft()
             self.update_view()
+            bounds = self.cv.bbox(self.topline)
+            shown = bounds and (
+                0 <= bounds[0] <= bounds[2] <= self.cv.winfo_width()
+                and 0 <= bounds[1] <= bounds[3] <= self.cv.winfo_height()
+            )
+            if shown and self.alerts.notice and self.alerts.notice in self.advice.splitlines():
+                self.alerts.notice_shown()
             if (
-                self.state in QUIET
-                and self.advice == self.note_warning
+                shown
+                and self.state in QUIET
+                and self.note_warning in self.advice.splitlines()
                 and not (self.page or self.reading or self.auto)
             ):
                 self.shown_warning = self.note_warning
@@ -239,6 +253,18 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         ):
             if self.stale_reply():
                 return
+        if key == "stored_answer":
+            if not self.writing or data is None:
+                return
+            pending = self.turns[-1]
+            if data == agent.SAVED and not (
+                pending.store_source is not None
+                and pending.save_receipt is self.just_saved
+                and self.delivery_current(pending)
+            ):
+                pending.store_source = pending.save_receipt = None
+                data = self.unconfirmed_write(self.memory, "save")
+            key = "note"
         if key == "pcm":
             if len(data) < 9600 or max(memoryview(data).cast("h"), default=0) < 140:
                 self.show(
@@ -286,7 +312,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 return current if current == data and self.notes.verified_contacts(data) else []
 
             self.work("checked_contact", check_contact)
-        elif key in ("answer", "note", "contact", "checked_contact") and not self.checking:
+        elif key in ("answer", "note", "contact", "checked_contact", "alert") and not self.checking:
             if key == "note" and self.turns[-1].note_generation is not None and data != agent.SAVED:
                 if not self.notes.current(self.turns[-1].note_generation):
                     self.turns[-1].note_generation = None  # The refusal contains no private result.
@@ -313,9 +339,21 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
                 else:
                     pending.contact_snapshot = snippets
                     pending.found = credits(snippets)
+            quote = requested_quote(self.words)
+            exact = bool(quote and data == quote)
+            if (
+                key == "answer"
+                and data
+                and not isinstance(data, UnstorableAnswer)
+                and not requested_guidance(self.words)
+                and (exact if quote else not any(guidance in data for guidance in ACTION_GUIDANCE))
+                and not checking_notes(self.words)
+                and not safety.urgent(self.words, self.history)
+            ):
+                self.turns[-1].storable = True
             self.woken |= key == "answer"
             turn = self.turn
-            self.write(clean(data), finished=True)
+            self.write(data if exact else clean(data), finished=True)
             if turn != self.turn or self.stale_reply():
                 return
             del self.turns[:-MOST_TURNS]
@@ -375,7 +413,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         else:
             self.words = words
             # A note, an emergency, a sum and a map need no model.
-            if self.mode == "hermes" and not self.wish():
+            if self.mode == "hermes" and not self.wish() and not self.alert_command():
                 depth = self.transcript.turns[-1].map_depth if self.got_reply and self.transcript.turns else 0
                 if not self.by_code(words, self.transcript.messages(words), depth):
                     self.get_ready(self.pick(words)[0])  # While the words are read and confirmed.
@@ -392,6 +430,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             return
         self.closed = True
         processes.closing.set()
+        if self.alerts is not None:
+            self.alerts.close()
         self.release()
         self.hush()
         self.summariser.stop()

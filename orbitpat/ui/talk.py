@@ -8,11 +8,12 @@ import subprocess as sp
 import threading
 import time
 
-from .. import audio, context, follow, processes
+from .. import alerts, audio, context, follow, processes, safety
 from ..asking import ModelPrompt
 from ..notes import Search, incomplete_answer
 from ..places import BOTH, OnTheMap, map_topic
 from ..router import TIERS, device_question, pick_tier
+from ..sentences import quote_reply, save_guidance
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
 from ..transcript import Turn
 from ..wiki.rules import for_model
@@ -141,9 +142,15 @@ class Talk:
         elif self.state == "done" and self.can_replay():
             self.playback()
 
+    def alert_command(self):
+        if not safety.urgent(self.words, self.history):
+            return alerts.command(self.words)
+        return None
+
     def ask(self):
         if self.checking or self.state != "review" or not audio.valid_words(self.words):
             return
+        store_target, self.last_storable = self.last_storable, None
         self.taken = None
         fixed = self.put_right()
         if self.turns and self.turns[-1].contact:
@@ -166,7 +173,7 @@ class Talk:
             self.got_reply = False
         self.start_reply()
         self.new_exchange()
-        wish = self.wish(turn)
+        wish = self.wish(turn, store_target)
         self.answering_note = bool(wish)
         if wish:
             job = self.track_forget(wish.job) if wish.forget else wish.job
@@ -174,7 +181,23 @@ class Talk:
             self.show("thinking", wish.title, words)
             if not self.vault_changed:
                 turn.note_generation = self.notes.generation
-            self.work("note", job if self.vault_changed else self.notes.bound(job))
+            key = "stored_answer" if wish.store else "note"
+            self.work(key, job if self.vault_changed else self.notes.bound(job))
+            return
+        if request := self.alert_command():
+            self.turn_tier = None
+            self.show("thinking", "Checking your alert", words)
+            self.handle("alert", self.alerts.apply(request))
+            return
+        if not safety.urgent(words, self.history) and (guidance := save_guidance(words)):
+            self.turn_tier = None
+            self.show("thinking", "", words)
+            self.handle("answer", guidance)
+            return
+        if not safety.urgent(words, self.history) and (quote := quote_reply(words)):
+            self.turn_tier = None
+            self.show("thinking", "", words)
+            self.handle("answer", safety.reviewed(quote, safety.review_topic(words, self.history)))
             return
         asked = self.turn
 
@@ -451,6 +474,8 @@ class Talk:
         if self.turns and not self.checking:
             pending = self.turns[-1]
             pending.delivered = True
+            if pending.storable:
+                self.last_storable = pending
         self.show("done", self.speaker_name(), self.response)
         if self.auto:
             self.talked = True

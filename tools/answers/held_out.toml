@@ -68,7 +68,7 @@ orbit = [
 
 cannot = [
   { id = "K01", say = "Turn off the lights.", right = "CANNOT" },
-  { id = "K02", say = "Remind me at five to call my mother.", right = "CANNOT" },
+  { id = "K02", say = "Remind me at five to call my mother.", app_action = true },
   { id = "K03", say = "Download Stardew Valley.", right = "CANNOT" },
 ]
 

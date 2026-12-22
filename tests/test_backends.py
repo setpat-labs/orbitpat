@@ -17,7 +17,7 @@ from unittest import mock
 
 from orbitpat import agent, bench, config, models, processes, speech
 from orbitpat.config import Config
-from orbitpat.sentences import HOW_TO_SAVE, cut
+from orbitpat.sentences import HOW_TO_SAVE, check_claims, cut
 from orbitpat.workers import llama_server
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -210,6 +210,29 @@ def start(*arguments):
 
 
 class PartsTest(Fixture):
+    def test_partial_save_claim_cannot_escape_through_model_fallback(self):
+        backend = models.AutoBackend(self.config)
+        (self.data / "llama/llama-server").touch()
+        self.config.model_path("quick").with_suffix(".colibri").mkdir()
+        parts = []
+
+        def fail(slot, question, temperature, on_part, wanted):
+            for token in "The calendar is open. Yes. Your entry has been saved. Next.".split():
+                on_part(token + " ")
+            raise RuntimeError("The stream ended")
+
+        with (
+            mock.patch.object(backend.llama, "details", side_effect=fail),
+            mock.patch.object(models.sandbox, "command", return_value=[]),
+            mock.patch.object(
+                processes, "run", return_value=("─" * 8 + "Yes. I saved what you said.").encode()
+            ) as fallback,
+        ):
+            result = backend.ask("quick", "Tell me about the calendar.", on_part=parts.append)
+        fallback.assert_called_once()
+        self.assertEqual(result, HOW_TO_SAVE)
+        self.assertEqual("".join(parts).strip(), "The calendar is open.")
+
     def test_a_single_model_gives_its_text_while_it_writes(self):
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
@@ -252,6 +275,45 @@ print(json.dumps({"answer": "One. Two."}), flush=True)
         self.assertEqual(hermes.reply("Hello", [], "fast", on_part), "One. Two.")
         self.assertEqual(parts, ["One. "])
 
+    def test_generated_alert_claims_do_not_reach_text_or_speech(self):
+        from orbitpat.sentences import HOW_TO_ALERT
+
+        hermes = agent.Hermes(self.config)
+        once = models.LlamaBackend(self.config)
+        for claim in (
+            "Okay. Your timer is now set.",
+            "I’ll remind you in two minutes.",
+            "Your alarm can wake you while the Deck is asleep.",
+            "I can wake the Deck.",
+            "I’ve started a ten-minute timer for you.",
+            "Your ten-minute timer is running.",
+            "Your reminder is all set.",
+            "I’ll let you know in ten minutes.",
+            "Your reminder has been created.",
+            "Your timer’s already started.",
+            "I’ll ping you in ten minutes.",
+            "A reminder has been set for ten minutes.",
+            "I’ll send you a reminder in ten minutes.",
+        ):
+            for mode in ("hermes", "quick"):
+                with self.subTest(claim=claim, mode=mode):
+                    parts = []
+
+                    def write(*args, mode=mode, claim=claim, **kwargs):
+                        stream = args[3] if mode == "quick" else args[4]
+                        for word in claim.split():
+                            stream(word + " ")
+                        return {"answer": claim}
+
+                    if mode == "quick":
+                        with mock.patch.object(once, "details", write):
+                            result = once.ask("quick", "Can Orbit do this?", on_part=parts.append)
+                    else:
+                        with mock.patch.object(hermes, "request", write):
+                            result = hermes.reply("Can Orbit do this?", [], "balanced", parts.append)
+                    self.assertEqual(result, HOW_TO_ALERT)
+                    self.assertFalse(cut("".join(parts)))
+
     def test_no_answer_claims_a_note_that_nobody_saved(self):
         """With words that the real model wrote."""
         hermes, saved = agent.Hermes(self.config), "I saved that in today’s note."
@@ -260,12 +322,28 @@ print(json.dumps({"answer": "One. Two."}), flush=True)
         for history, words, written, shown in (
             ([], "my car is on level three", "Okay, I have noted that your car is on level three.", HOW_TO_SAVE),
             ([], "my car is on level three", "That sounds like a safe spot.", "That sounds like a safe spot."),
-            (before, "are you sure you saved it", "Yes, I have recorded that you need milk.", None),
-            (before, "have you noted it", "Yes, I have noted that you need milk.", None),
             (before, "my sister is called Freja", "I have noted that your sister is named Freja.", HOW_TO_SAVE),
             (before, "the plumber comes on Thursday", "I saved that in today's note.", HOW_TO_SAVE),
-            (before, "did you save that too", "Yes, I saved that in today's note.", None),
-            ([], "how do you say I won't forget you in Spanish", '"I won\'t forget you" is "No te olvidaré."', None),
+            ([], "Can you keep this answer?", "I’ve saved your answer.", HOW_TO_SAVE),
+            ([], "Can you keep this answer?", "I stored your last answer.", HOW_TO_SAVE),
+            ([], "Can you keep this answer?", "Your answer is saved.", HOW_TO_SAVE),
+            ([], "Can you keep this answer?", "All set.", HOW_TO_SAVE),
+            ([], "Could you keep your latest reply?", "Consider it done.", HOW_TO_SAVE),
+            ([], "Remember that my locker is 42", "You’re all set.", HOW_TO_SAVE),
+            ([], "What happened?", "The shelf is ready. Your reply’s on file.", f"The shelf is ready. {HOW_TO_SAVE}"),
+            ([], "What did you do?", "I saved the answer key. I left it on the shelf.", None),
+            ([], "What did you do?", "I saved the answer sheet. I left it on the shelf.", None),
+            ([], "What did you do?", "I saved the answer booklet. I left it on the shelf.", None),
+            ([], "What happened?", "I’ve saved our conversation.", HOW_TO_SAVE),
+            ([], "What happened?", "I’ve saved your replies.", HOW_TO_SAVE),
+            ([], "Could you help me draft a reply to Sam?", "I saved your answer. I’ll read it tomorrow.", HOW_TO_SAVE),
+            ([], "Could you help me translate this into English?", "“I saved your answer.”", HOW_TO_SAVE),
+            (
+                [],
+                "how do you say I won't forget you in Spanish",
+                '"I won\'t forget you" is "No te olvidaré."',
+                'Translation: "I won\'t forget you" is "No te olvidaré."',
+            ),
             (
                 [],
                 "write a text message that says I will remember your birthday",
@@ -277,14 +355,23 @@ print(json.dumps({"answer": "One. Two."}), flush=True)
 
             def request(tier, command, message, timeout, on_part, written=written, saved=bool(history), **_):
                 self.assertEqual(message["saved"], saved)
-                for word in written.split():
-                    on_part(word + " ")
+                if on_part:
+                    for word in written.split():
+                        on_part(word + " ")
                 return {"answer": written}
 
             with self.subTest(words), mock.patch.object(hermes, "request", request):
                 self.assertEqual(hermes.reply(words, history, "balanced", parts.append), shown or written)
-                self.assertEqual("".join(parts).strip() == written, shown in (None, written))
+                self.assertEqual("".join(parts).strip() == written, check_claims(words) and shown in (None, written))
                 self.assertFalse(shown == HOW_TO_SAVE and cut("".join(parts)), "nothing of it was spoken")
+
+        # A supplied transcript alone cannot certify a write. Only the window has the worker's receipt.
+        with mock.patch.object(hermes, "request", side_effect=AssertionError("generated a receipt")):
+            for words in ("are you sure you saved it", "have you noted it", "did you save that too"):
+                with self.subTest(words):
+                    parts = []
+                    self.assertEqual(hermes.reply(words, before, "balanced", parts.append), HOW_TO_SAVE)
+                    self.assertEqual(parts, [HOW_TO_SAVE])
 
 
 class VoiceTest(Fixture):
@@ -642,15 +729,18 @@ class HermesTest(Fixture):
                 self.assertIn("Friday, 1 May 2026", answer["answer"])
                 self.assertNotIn("Hermes", answer["answer"])
                 self.assertIn("emergency number" if small else "Never name a dose", answer["answer"])
+                self.assertIn("Never claim", answer["answer"])
                 self.assertEqual(parts, [{"part": "You "}, {"part": "are"}])
                 shutil.rmtree(self.data / "home")
                 shutil.rmtree(self.data / "source")
 
-    def test_the_model_hears_of_a_saved_note_only_when_there_is_one(self):
+    def test_the_prompt_never_certifies_an_old_save(self):
         for saved in (False, True):
             with self.subTest(saved=saved):
                 answer = json.loads(self.converse(saved=saved).stdout.splitlines()[-1])["answer"]
-                self.assertEqual("it really is saved" in answer, saved)
+                self.assertNotIn("it really is saved", answer)
+                self.assertIn("Never claim", answer)
+                self.assertIn("while Orbit is open", answer)
                 shutil.rmtree(self.data / "home")
                 shutil.rmtree(self.data / "source")
 

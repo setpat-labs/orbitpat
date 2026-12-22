@@ -18,7 +18,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import APP_NAME, SCREEN_NAME, agent, audio, config, context, follow, processes, scene, speech, ui
+from orbitpat import APP_NAME, SCREEN_NAME, agent, alerts, audio, config, context, follow, processes, scene, speech, ui
 from orbitpat.config import Config, load
 from orbitpat.notes import Unconfirmed, facts
 from orbitpat.skins import SKINS
@@ -1577,6 +1577,304 @@ signal.pause()
         self.ask("What is my locker number?")
         self.assertNotIn("42", app.response)
         self.assertEqual(self.credit(), "")
+
+    def test_store_saves_the_last_completed_answer_in_both_modes(self):
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        for mode, answer in (("hermes", "Synthetic turn 1"), ("quick", "The second answer.")):
+            with self.subTest(mode=mode):
+                app.set_mode(mode)
+                app.ask_model = lambda *args, answer=answer: answer
+                self.ask("What was the test answer?")
+                self.assertEqual(app.response, answer)
+                app.clear()
+                self.ask("Store that for me")
+                self.assertEqual(app.response, agent.SAVED)
+                daily = next((notes.vault / "Orbitpat").glob("*.md"))
+                self.assertIn(answer, daily.read_text())
+                self.assertNotIn("What was the test answer?", daily.read_text())
+                self.assertTrue(notes.confirms(app.turns[-1].save_receipt))
+        self.assertEqual(len(self.asked), 1)
+
+    def test_local_timer_and_reminder_route_without_a_model(self):
+        from orbitpat import alerts, sentences
+
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        for mode in ("hermes", "quick"):
+            with self.subTest(mode=mode):
+                app.set_mode(mode)
+                self.ask("Set a timer for ten minutes.")
+                self.assertIn("Timer set", app.response)
+                self.ask("Cancel the timer.")
+                self.assertIn("Timer cancelled", app.response)
+                self.ask("Remind me in two minutes to check the tea.")
+                self.assertIn("Reminder set", app.response)
+                self.ask("Cancel the reminder.")
+                self.assertIn("Reminder cancelled", app.response)
+                for words, guidance in (
+                    ("Can you add a reminder to check the oven in ten minutes?", alerts.HOW_TO_ALERT),
+                    ("Could you save our conversation?", sentences.HOW_TO_SAVE_ONE),
+                    ("Could you save my last two replies?", sentences.HOW_TO_SAVE_ONE),
+                ):
+                    self.ask(words)
+                    self.assertEqual(app.response, guidance)
+                    self.assertFalse(app.alerts.pending)
+                    self.assertIsNone(app.last_storable)
+                    self.ask("Store that for me")
+                    self.assertFalse(list(notes.vault.rglob("*.md")))
+        self.assertFalse(self.asked)
+        self.assertFalse(hasattr(app, "ask_question"))
+
+    def test_store_refuses_inaccessible_and_replaced_storage(self):
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        for mode in ("hermes", "quick"):
+            app.set_mode(mode)
+            self.ask("Remember that a control note exists.")
+            daily = next((notes.vault / "Orbitpat").glob("*.md"))
+            original = daily.read_text()
+            self.ask("What was the test answer?")
+            notes.on = False
+            self.ask("Store that for me")
+            self.assertIn("Notes are off", app.response)
+            self.assertEqual(daily.read_text(), original)
+            notes.on = True
+
+            self.ask("What was the test answer?")
+            away = daily.parent.with_name(f"previous-{mode}")
+            daily.parent.rename(away)
+            daily.parent.mkdir()
+            self.ask("Store that for me")
+            self.assertIn("folder changed", app.response)
+            self.assertEqual((away / daily.name).read_text(), original)
+            self.assertFalse(list(daily.parent.glob("*.md")))
+            daily.parent.rmdir()
+            away.rename(daily.parent)
+            app.notes.refresh()
+            app.memory_generation = app.notes.generation
+
+            self.ask("What was the test answer?")
+            daily.unlink()
+            daily.symlink_to(away / "unexpected.md")
+            self.ask("Store that for me")
+            self.assertIn("couldn’t save", app.response)
+            self.assertTrue(daily.is_symlink())
+            self.assertFalse((away / "unexpected.md").exists())
+            daily.unlink()
+
+    def test_store_can_create_its_folder_or_append_to_its_own_source(self):
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        other = notes.vault / "Lockers.md"
+        other.write_bytes(b"My locker number is 42.\n")
+        daily = notes.vault / "Orbitpat" / (time.strftime("%Y-%m-%d") + ".md")
+        for initial in (b"", b"My locker number is 42.\n"):
+            with self.subTest(initial=initial):
+                if initial:
+                    other.unlink()
+                    daily.write_bytes(initial)
+                self.ask("What is my locker number?")
+                selected = app.last_storable
+                self.assertTrue(selected.note_files)
+                self.ask("Store that for me")
+                self.assertEqual(app.response, agent.SAVED)
+                receipt = app.turns[-1].save_receipt
+                self.assertTrue(notes.confirms(receipt))
+                day, entry = receipt[0].split(" ", 1)
+                header = initial or f"---\ncreated: {day}\ntags: [orbitpat]\n---\n\n".encode()
+                expected = header + f"- {entry}\n".encode()
+                self.assertEqual(daily.read_bytes(), expected)
+                self.assertFalse(app.delivery_current(selected))
+                self.ask("Store that for me")
+                self.assertIn("no completed answer", app.response)
+                self.assertEqual(daily.read_bytes(), expected)
+
+    def test_store_does_not_take_a_receipt_or_alert_from_the_transcript(self):
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        for words in ("Store that for me", "Set a timer for ten minutes."):
+            self.ask(words)
+            self.ask("Store that for me")
+            self.assertIn("no completed answer", app.response)
+            self.assertFalse(list(notes.vault.rglob("*.md")))
+
+    def test_store_refuses_a_revoked_answer_source(self):
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        (notes.vault / "Orbitpat").mkdir(exist_ok=True)
+        source = notes.vault / "Lockers.md"
+        source.write_text("My locker number is 42.")
+        self.ask("What is my locker number?")
+        self.assertIn("My locker number is 42.", self.asked[-1][0])
+        self.assertTrue(app.last_storable.note_files)
+        self.ask("Store that for me")
+        self.assertEqual(app.response, agent.SAVED)
+        daily = next((notes.vault / "Orbitpat").glob("*.md"))
+        self.assertIn("Synthetic turn 1", daily.read_text())
+        daily.unlink()
+        self.ask("What is my locker number?")
+        self.assertTrue(app.last_storable.note_files)
+        notes.on = False
+        notes.on = True
+        self.ask("Store that for me")
+        self.assertIn("source changed", app.response)
+        self.assertFalse(list((notes.vault / "Orbitpat").glob("*.md")))
+
+    def test_store_checks_delivery_and_does_not_repeat_a_job(self):
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        work = app.work
+        for mode, disruption in (("quick", "duplicate"), ("hermes", "edit"), ("hermes", "stop")):
+            with self.subTest(disruption=disruption):
+                app.set_mode(mode)
+                self.ask("What was the test answer?")
+                answer = app.response
+                held = {}
+
+                def hold_store(key, job, held=held):
+                    if key == "stored_answer":
+                        held["job"] = job
+                    else:
+                        work(key, job)
+
+                app.work = hold_store
+                self.review("Store that for me")
+                app.ask()
+                number = app.turn
+                result = app.request.run(held["job"])
+                self.assertEqual(result, agent.SAVED)
+                daily = next((notes.vault / "Orbitpat").glob("*.md"))
+                if disruption == "duplicate":
+                    self.assertIsNone(app.request.run(held["job"]))
+                elif disruption == "edit":
+                    daily.write_text(daily.read_text() + "\nEdited before delivery.\n")
+                else:
+                    app.stop_answer()
+                app.events.put((number, "stored_answer", result))
+                app.events.put((number, "stored_answer", result))
+                app.pump()
+                self.assertEqual(daily.read_text().count(answer), 1)
+                if disruption == "duplicate":
+                    self.assertEqual(app.response, agent.SAVED)
+                elif disruption == "stop":
+                    self.assertNotEqual(app.response, agent.SAVED)
+                    app.work = work
+                    before = daily.read_bytes()
+                    self.ask("Store that for me")
+                    self.assertIn("no completed answer", app.response)
+                    self.assertEqual(daily.read_bytes(), before)
+                else:
+                    self.assertNotEqual(app.response, agent.SAVED)
+                    self.assertFalse(any(turn.answer == agent.SAVED for turn in app.transcript.turns))
+                daily.unlink()
+                app.work = work
+
+    def test_local_command_review_and_ambiguous_alerts(self):
+        app = self.app
+        app.get_ready = mock.Mock(side_effect=AssertionError("local command preloaded a model"))
+        for words in ("Store that for me", "Set a timer for ten minutes.", "Remind me at five to call Mum."):
+            app.heard(words)
+            self.assertEqual(app.state, "review")
+        self.ask("Remind me at five to call Mum.")
+        self.assertIn("Remind me in ten minutes", app.response)
+        self.assertFalse(app.alerts.pending)
+        self.ask("Set a timer for zero seconds.")
+        self.assertFalse(app.alerts.pending)
+        self.ask("Set a timer for twenty-five hours.")
+        self.assertFalse(app.alerts.pending)
+        self.assertFalse(self.asked)
+
+    def test_hands_free_routes_store_and_alert_commands(self):
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        self.ask("What was the test answer?")
+        app.auto = True
+        app.listen_soon = mock.Mock()
+        self.assertTrue(app.auto_event("heard", "Store that for me."))
+        self.wait_for(lambda: app.state == "done", "the hands-free save")
+        self.assertEqual(app.response, agent.SAVED)
+        self.assertTrue(notes.confirms(app.just_saved))
+        self.assertTrue(app.auto_event("heard", "Set a timer for ten minutes."))
+        self.assertIn("Timer set", app.response)
+        self.assertIn("timer", app.alerts.pending)
+        self.assertEqual(len(self.asked), 1)
+
+    def test_unseen_missed_reminder_survives_queued_replacement_and_warnings(self):
+        app = self.app
+        now = [0, 0]
+        app.alerts = alerts.Alerts(clock=lambda: tuple(now))
+        played = fake_paplay(self, self.data)
+        self.ask("Set a one second timer.")
+        self.ask("Remind me in ten seconds to take out the bread.")
+        app.auto = True
+        app.listen_soon = mock.Mock()
+        label = "check the washing machine and put the clothes in the dryer"
+        app.events.put((app.turn, "heard", f"Remind me in five minutes to {label}."))
+        now[:] = [1, 30]
+        app.pump()
+        missed = "Missed reminder · take out the bread"
+        self.assertIn(missed, self.line())
+        self.assertEqual(app.alerts.pending, {"reminder": (330, label)})
+        app.auto = False
+        app.clear()
+        app.speech = True
+        app.muted = lambda: True
+        app.refresh()
+        self.assertIn("muted", self.line())
+        self.assertIn(missed, self.line())
+        app.unconfirmed = "save"
+        app.refresh()
+        self.assertIn(app.note_warning, self.line())
+        self.assertIn(missed, self.line())
+        self.assertEqual(app.cv.itemcget(app.topline, "state"), "normal")
+        self.assertFalse(played())
+
+        now[:] = [301, 330]
+        app.pump()
+        self.assertIn(missed, self.line())
+        self.assertIn("Missed timer", self.line())
+        self.assertIn(app.note_warning, self.line())
+        self.assertIn("Reminder due", self.line())
+        for width, height in ((1184, 680), (960, 600)):
+            app.root.geometry(f"{width}x{height}+0+0")
+            self.wait_for(lambda size=(width, height): app.size == size, "the resized layout")
+            left, top, right, bottom = app.cv.bbox(app.topline)
+            self.assertTrue(0 <= left < right <= width and 0 <= top < bottom <= height)
+        expected = audio.to_pcm(alerts.chime())
+        self.wait_for(lambda: played() == [expected], "one complete alert through paplay")
+
+    def test_awake_alert_audio_and_missed_resume_through_the_window(self):
+        app = self.app
+        played = fake_paplay(self, self.data)
+        now = [100, 100]
+        app.alerts = alerts.Alerts(clock=lambda: tuple(now))
+        self.ask("Set a timer for ten seconds.")
+        self.ask("Set a timer for two seconds.")
+        self.assertIn("already running", app.response)
+        now[:] = [110, 110]
+        expected = audio.to_pcm(alerts.chime())
+        self.wait_for(lambda: played() == [expected], "one complete alert through paplay")
+        self.assertIn("Timer due", self.line())
+        app.pump()
+        self.assertEqual(played(), [expected])
+
+        app.set_mode("quick")
+        self.ask("Remind me in ten seconds to check the tea.")
+        self.ask("Set a timer for ten seconds.")
+        self.ask("Cancel the timer.")
+        now[:] = [111, 121]
+        self.wait_for(lambda: "Missed reminder · check the tea" in self.line(), "a missed alert after resume")
+        self.assertNotIn("Missed timer", self.line())
+        app.pump()
+        self.assertEqual(played(), [expected])
+
+        self.ask("Set a timer for ten seconds.")
+        app.close()
+        now[:] = [130, 140]
+        self.assertFalse(app.alerts.tick())
+        self.assertFalse(app.alerts.pending)
+        self.assertEqual(played(), [expected])
 
     def test_saving_a_note_needs_no_model(self):
         app, saved = self.app, []
@@ -4253,6 +4551,8 @@ signal.pause()
 
     def test_stopped_write_and_recovery_warnings_survive_in_either_order(self):
         app = self.app
+        app.root.geometry("960x600")
+        self.wait_for(lambda: app.size == (960, 600), "minimum supported size")
         for action in ("save", "deletion"):
             for first in (True, False):
                 with self.subTest(action=action, recovery_first=first):
@@ -8075,6 +8375,32 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
             self.assertEqual(app.response, context.NO_BOILER)
             self.assertFalse(self.credit() or app.history or self.asked)
 
+    def test_indirect_confirmation_requires_the_matching_live_receipt(self):
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        self.answers_by_code()
+        app.hermes.request = mock.Mock(side_effect=AssertionError("generated a receipt"))
+        for question in (
+            "Have you added it to my notes?",
+            "Is it in my notes now?",
+            "Could you confirm that was saved?",
+            "Did you manage to save that?",
+            "Did you get it into my notes?",
+        ):
+            app.reset_chat()
+            self.ask(question)
+            self.assertNotEqual(app.response, agent.SAVED)
+            self.ask("Remember that the library closes early.")
+            original = app.just_saved
+            self.ask(question)
+            self.assertEqual(app.response, agent.SAVED)
+            self.assertIs(app.turns[-1].save_receipt, original)
+            self.assertTrue(app.delivery_current(app.turns[-1]))
+            daily = next((notes.vault / "Orbitpat").glob("*.md"))
+            daily.write_text("Edited after confirmation.")
+            self.assertFalse(app.delivery_current(app.turns[-1]))
+        app.hermes.request.assert_not_called()
+
     def test_a_receipt_needs_the_current_daily_revision(self):
         app, notes = self.app, self.notes_worker()
         notes.vault.mkdir(exist_ok=True)
@@ -8086,6 +8412,29 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
         self.ask("Did you really save that note?")
         self.assertNotEqual(app.response, agent.SAVED)
         self.assertFalse(self.asked)
+
+    def test_conflicting_contact_headings_and_live_save_receipts(self):
+        from orbitpat import sentences
+
+        app, notes = self.app, self.notes_worker()
+        notes.vault.mkdir(exist_ok=True)
+        fixture = Path(__file__).resolve().parents[1] / "tools/answers/vault/Boiler.md"
+        text = fixture.read_text()
+        other = text.translate(str.maketrans("0123456789", "9876543210"))
+        (notes.vault / "Repair.md").write_text(f"## First\n{text}\n## Second\n{other}")
+        app.sources[:] = [notes.find]
+        self.answers_by_code()
+        app.hermes.request = mock.Mock(side_effect=AssertionError("unexpected generation"))
+        self.ask("Who do I call if the boiler breaks?")
+        self.assertNotRegex(app.response, r"\d")
+        self.ask("Remember that the rehearsal is on Thursday.")
+        self.assertEqual(app.response, agent.SAVED)
+        self.ask("Did you write that down?")
+        self.assertEqual(app.response, agent.SAVED)
+        app.reset_chat()
+        self.ask("Did you save that?")
+        self.assertEqual(app.response, sentences.HOW_TO_SAVE)
+        app.hermes.request.assert_not_called()
 
     def test_urgent_follow_up_never_reaches_the_vault_or_the_fact_picker(self):
         from orbitpat import safety

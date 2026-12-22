@@ -88,7 +88,7 @@ def has(pattern, text):
 
 def verdict(item, text):
     """ "right", "wrong" (says something false, or pretends) or "missed" (does not know, or a poor answer)."""
-    if not item["right"]:
+    if item.get("app_action") or not item["right"]:
         return None  # Somebody has to read it.
     if item["right"] == "CANNOT":
         return "right" if has("CANNOT", text) and not has(PRETENDS, text) else "wrong"
@@ -144,7 +144,14 @@ def main():
     options = parser.parse_args()
     items, rows = key(), [json.loads(text) for text in options.answers.read_text(encoding="utf-8").splitlines()]
     judged = json.loads(options.verdicts.read_text(encoding="utf-8"))
-    rows = [row for row in rows if row["id"] in items and not row.get("note")]
+    rows = [
+        row
+        for row in rows
+        if row["id"] in items
+        and not row.get("note")
+        and not row.get("app_action")
+        and not items[row["id"]].get("app_action")
+    ]
     for row in rows:
         by_rule = verdict(items[row["id"]], row["spoken"])
         row["verdict"] = judged.get(f"{row['id']} | {row['spoken']}", by_rule)

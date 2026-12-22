@@ -13,6 +13,8 @@ from dataclasses import replace
 
 from . import config as settings
 from . import processes, safety, sandbox
+from .asking import checking_notes, user_words
+from .sentences import HOW_TO_SAVE, action_guidance, careful_parts, check_claims, honest, quote_reply
 from .speech import WORKERS
 from .warm import WarmModel
 
@@ -81,7 +83,20 @@ class LlamaBackend(WarmModel):
         )
 
     def ask(self, slot, question, temperature=0.0, on_part=None, wanted=lambda: True):
-        return safety.answer(question) or tidy(self.details(slot, question, temperature, on_part, wanted)["answer"])
+        if fixed := safety.answer(question):
+            return fixed
+        words = safety.STYLE.sub("", user_words(question))
+        if quote := quote_reply(words):
+            return safety.reviewed(quote, safety.review_topic(words))
+        if guidance := action_guidance(words):
+            return guidance
+        if checking_notes(words):
+            return HOW_TO_SAVE
+        topic = safety.review_topic(question)
+        check = check_claims(words)
+        parts = None if topic else careful_parts(on_part, check, question=words)
+        reply = self.details(slot, question, temperature, parts, wanted)
+        return honest(safety.reviewed(tidy(reply["answer"]), topic), check, question=words)
 
 
 class SideModel:
@@ -154,6 +169,13 @@ class ColibriBackend:
         fixed = safety.answer(question)
         if fixed:
             return fixed
+        words = safety.STYLE.sub("", user_words(question))
+        if quote := quote_reply(words):
+            return safety.reviewed(quote, safety.review_topic(words))
+        if guidance := action_guidance(words):
+            return guidance
+        if checking_notes(words):
+            return HOW_TO_SAVE
         with settings.native_access(self.config.data_dir):
             model = self.config.model_path(slot).resolve(strict=True)
             bundle = model.with_suffix(".colibri").resolve(strict=True)
@@ -186,7 +208,8 @@ class ColibriBackend:
                 with self.condition:
                     self.active -= 1
                     self.condition.notify_all()
-        return self.parse(raw.decode(errors="replace"))
+        text = safety.reviewed(self.parse(raw.decode(errors="replace")), safety.review_topic(question))
+        return honest(text, check_claims(words), question=words)
 
 
 class AutoBackend:

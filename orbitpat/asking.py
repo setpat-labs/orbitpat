@@ -36,6 +36,16 @@ SAVE = re.compile(
     r"(?P<that>[:,]? that\b)?(?: to\b)?[:,.]?\s+(?P<text>.+)",
     re.IGNORECASE | re.DOTALL,
 )
+STORE = re.compile(
+    r"(?:(?:please|hey|okay|ok|can you|could you)[, ]+)*" r"store that for me(?:,? please)?[.?!]*",
+    re.IGNORECASE,
+)
+
+
+def store_answer(words):
+    return bool(STORE.fullmatch(" ".join(words.split())))
+
+
 QUESTION = re.compile(r"(?:what|when|where|who|whose|why|how|which|if|whether|me)\b", re.IGNORECASE)
 TARGET = r"(?:it|(?:that|this|my|the|your)(?: (?:last |previous )?(?:note|message|statement|request))?)"
 MODIFIER = r"(?:(?:really|actually|already|just|successfully|definitely) )?"

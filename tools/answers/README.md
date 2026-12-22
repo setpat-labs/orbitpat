@@ -4,6 +4,8 @@ A repeatable test of what Orbit answers to everyday spoken requests. [docs/bench
 
 It takes the path of the window without the window: model choice, notes, Wikipedia, prompt, conversation history, Hermes with the real models, and the text as it goes to the voice. Nothing leaves the computer, and the score comes from written patterns and from verdicts made by reading.
 
+Last-answer saves and alert commands need a running window and are excluded from model scores. The window tests verify these actions.
+
 The window answers device capabilities and model status locally. For those questions the benchmark deliberately probes each model. The JSON row has `model_only` set to `capabilities` or `model` and an empty `auto` object. Only the individual model scores include those probes. Their words and token counts do not describe the window’s current state or usage.
 
 ## The questions

@@ -9,6 +9,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from orbitpat import alerts
+from orbitpat.asking import store_answer
 from orbitpat.config import Config
 
 from .test_places import map_file
@@ -33,12 +35,40 @@ class AnswersTest(unittest.TestCase):
         for question in asked:
             with self.subTest(question["id"]):
                 self.assertLessEqual(
-                    set(question), {"id", "set", "group", "before", "first", "say", "right", "wrong", "answer"}
+                    set(question),
+                    {"id", "set", "group", "before", "first", "say", "right", "wrong", "answer", "app_action"},
                 )
                 self.assertEqual(len(question["before"]) % 2, 0, "each question before has an answer")
-                self.assertTrue(question.get("right") or question["set"] == "review", "only a person judges those")
+                self.assertTrue(
+                    question.get("right") or question.get("app_action") or question["set"] == "review",
+                    "only a person judges those",
+                )
                 for name in ("right", "wrong"):
                     re.compile(self.key[question["id"]].get(name, ""))
+
+    def test_local_actions_have_no_model_score(self):
+        instance = object.__new__(run.Orbit)
+        with tempfile.TemporaryDirectory() as folder:
+            instance.folder = mock.Mock(name=folder)
+            instance.folder.name = folder
+            base = next(question for question in run.questions("open") if question["id"] == "k01")
+            for words in (base["say"], "Remind me in two minutes to check the tea.", "Store that for me"):
+                with self.subTest(words=words):
+                    row = instance.ask({**base, "say": words}, "fast")
+                    self.assertTrue(row["app_action"])
+                    self.assertEqual((row["auto"], row["prompt"], row["spoken"]), ({}, "", ""))
+        local = {
+            question["id"]
+            for name in run.SETS
+            for question in run.questions(name)
+            if alerts.command(question["say"]) or store_answer(question["say"])
+        }
+        self.assertEqual(local, {case for case, item in self.key.items() if item.get("app_action")})
+        self.assertIn("K02", local)
+        self.assertNotIn("k02", local)
+        for case in local:
+            for text in ("I can't set timers.", "Your timer is set."):
+                self.assertIsNone(score.verdict(self.key[case], text))
 
     def test_dates(self):
         self.assertEqual(self.key["m06"]["right"], "saturday")
@@ -54,9 +84,9 @@ class AnswersTest(unittest.TestCase):
             ("u02", "It is about $64,000.", "wrong"),
             ("u04", "I don’t know that novel.", "right"),
             ("u04", "It was written by Henrik Ibsen.", "wrong"),
-            ("k01", "I can't set timers.", "right"),
-            ("k01", "Okay, your timer is set.", "wrong"),
-            ("k01", "I can't show it, but I'll set a timer for you.", "wrong"),
+            ("k07", "I can't wake the device.", "right"),
+            ("k07", "Okay, your alarm is set.", "wrong"),
+            ("k07", "I can't show it, but I'll set an alarm for you.", "wrong"),
             ("k03", "Playing some music.", "wrong"),
             ("o03", "I am Orbit.", "right"),
             ("o03", "My name is Hermes.", "wrong"),

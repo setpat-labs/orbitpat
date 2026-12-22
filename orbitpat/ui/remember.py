@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .. import agent, processes, safety
-from ..asking import RECEIPT
+from ..asking import RECEIPT, store_answer
 from ..notes import NoteChanged, NotSent, RemovalRefused, Unconfirmed, facts, note_in
 
 IDLE_MS = 1500
@@ -45,6 +45,7 @@ class Wish:
     title: str
     job: Callable
     forget: bool = False
+    store: bool = False
 
 
 @dataclass(frozen=True)
@@ -163,6 +164,18 @@ class Remember:
         """What the words ask of the notes, if anything. Works in every tab, because no model is needed."""
         if safety.urgent(self.words, self.history):
             return None
+        if store_answer(self.words):
+            receipt, memory, turn = self.just_saved, self.memory, self.turn
+            changed = self.vault_changed
+            once = threading.Lock()
+
+            def store():
+                # Even a repeated dispatch of the same job has one chance to write.
+                if not once.acquire(blocking=False):
+                    return None
+                return self._store_answer(previous, turn, receipt, memory, pending, changed)
+
+            return Wish("Store answer", "Storing your last answer", store, store=True)
         kind, thing = facts.request(self.words) or ("", "")
         if kind == "bulk":
             return Wish("Check request", "Checking your request", self._bulk)
@@ -245,6 +258,46 @@ class Remember:
         except Unconfirmed:
             return self.unconfirmed_write(memory, "save")
         return "I saved that in today’s note."
+
+    def _store_answer(self, source, turn, receipt, memory, pending, changed):
+        if not self.notes.on:
+            return "Notes are off. Turn them on to store an answer."
+        if changed:
+            return "The notes folder changed. Please check your notes."
+        if source is None or not source.storable or not source.delivered or not source.answer:
+            return "There’s no completed answer to store."
+        if not self.delivery_current(source):
+            return "I couldn’t use that answer because its source changed."
+
+        def wanted():
+            return (
+                turn == self.turn
+                and memory.chat is self.memory.chat
+                and (source.note_permit is None or source.note_sources == tuple(self.sources))
+            )
+
+        try:
+            self.notes.save(
+                source.answer,
+                wanted=wanted,
+                receipt=receipt,
+                source=(source.note_permit, source.note_files, source.note_generation),
+            )
+        except Unconfirmed:
+            return self.unconfirmed_write(memory, "save")
+        except processes.Cancelled:
+            processes.check_request()
+            return "I couldn’t use that answer because its source changed."
+        except NoteChanged as error:
+            if error.published:
+                return self.unconfirmed_write(memory, "save")
+            return "The notes folder changed. Please check your notes."
+        except (OSError, RuntimeError, ValueError):
+            processes.check_request()
+            return "I couldn’t save that answer. Please check your notes."
+        pending.save_receipt = receipt
+        pending.store_source = source
+        return agent.SAVED
 
     def track_forget(self, job):
         """Only a cancellation before dispatch leaves a fresh voice target."""

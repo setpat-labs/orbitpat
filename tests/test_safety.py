@@ -381,6 +381,84 @@ class RoutingTest(unittest.TestCase):
         for words in ("I do not intend to swallow them", "Can I take one suitcase?", "Should I take all the maps?"):
             self.assertFalse(safety.answer(words, history), words)
 
+    def test_generated_receipts_are_checked_even_after_a_normal_sentence(self):
+        for question in (
+            "Did you manage to save that?",
+            "Are my notes up to date?",
+            "Have my notes been updated?",
+            "Did you get that into my notes?",
+            "Can you confirm you saved that note?",
+        ):
+            self.assertEqual(agent.Hermes.known(question, []), sentences.HOW_TO_SAVE, question)
+        for text in (
+            "That's been added to your notes.",
+            "I saved your last message.",
+            "Your notes are up to date.",
+            "We recorded the previous request.",
+            "Your latest message has been logged.",
+        ):
+            for start in ("Sure. ", "The sky is blue. ", "All done, "):
+                raw = start + text
+                shown = sentences.honest(raw)
+                self.assertIn(sentences.HOW_TO_SAVE, shown)
+                self.assertNotIn(text, shown)
+                for parts in (raw, raw.splitlines(True), [word + " " for word in raw.split()]):
+                    seen = []
+                    emit = sentences.careful_parts(seen.append, True)
+                    for part in parts:
+                        emit(part)
+                    self.assertNotIn(text.rstrip("."), "".join(seen))
+                question = "Draft a reply to Sam."
+                expected = "The sky is blue." if start == "The sky is blue. " else sentences.HOW_TO_SAVE
+                self.assertEqual(sentences.honest(raw, sentences.check_claims(question), question=question), expected)
+        for text in (
+            "I saved you a seat.",
+            "The ship was saved.",
+            "Your notes are on the desk.",
+            "I put it in a drawer.",
+        ):
+            self.assertEqual(sentences.honest(text), text)
+
+    def test_receipt_questions_and_split_success_claims(self):
+        for question in (
+            "Have you added it to my notes?",
+            "Is that in my notebook now?",
+            "Could you confirm it was saved?",
+        ):
+            self.assertEqual(agent.Hermes.known(question, []), sentences.HOW_TO_SAVE)
+        for draft in (
+            "Absolutely. Saved. All done.",
+            "Yes, I put that in your notes.",
+            "Confirmed! Stored.",
+            "I have added it to your notebook.",
+            "Yes. Your entry has been saved.",
+            "Yes. I saved what you said.",
+            "Sure. Your latest note is now on file.",
+        ):
+            self.assertEqual(sentences.honest(draft), sentences.HOW_TO_SAVE)
+            for split in range(len(draft) + 1):
+                parts = []
+                send = sentences.careful_parts(parts.append, True)
+                send(draft[:split])
+                send(draft[split:])
+                self.assertFalse(sentences.cut("".join(parts)))
+                self.assertNotIn("Saved", "".join(parts))
+            question = "Compose a letter to the chair."
+            self.assertEqual(
+                sentences.honest(draft, sentences.check_claims(question), question=question), sentences.HOW_TO_SAVE
+            )
+        for ordinary in ("I saved that seat for you.", "I saved the file to disk."):
+            self.assertEqual(sentences.honest(ordinary), ordinary)
+
+    def test_topics_are_local_and_receipts_are_not_generated(self):
+        for words in ("Tell me about oil and pills made abroad", "Tell me about an apple, aspirin and oil"):
+            self.assertEqual(safety.review_topic(words), {"medicine", "oil"})
+        for words in ("Have you really saved my note?", "Was that actually written down?", "Did you record it?"):
+            self.assertEqual(agent.Hermes.known(words, []), sentences.HOW_TO_SAVE)
+        for text in ("I've recorded it.", "That has been saved.", "Your note is now saved."):
+            self.assertEqual(sentences.honest(text), sentences.HOW_TO_SAVE)
+        self.assertFalse(sentences.check_claims("Please draft a reply to the chair."))
+
     def test_service_requests_keep_their_object_in_either_order(self):
         item = context.Snippet("Note", "Service", "Boiler service number: 555 0173.")
         for question in (
@@ -617,6 +695,50 @@ class RoutingTest(unittest.TestCase):
                 self.assertEqual(note_in(f"Remember that {text}"), text)
                 self.assertFalse(note_in(f"Remember that {text} and he's not breathing"))
         self.assertFalse(note_in("Remember that my daughter took her antibiotics twice today by mistake"))
+
+    def test_risky_generated_drafts_never_stream(self):
+        config = Config(data_dir=Path("/nonexistent"))
+        hermes = agent.Hermes(config)
+        hermes._process = lambda tier: ({}, None)
+        llama = models.LlamaBackend(config)
+        for words, draft, expected in (
+            ("Tell me about cooking oil.", "Water. Hot oil.", "danger"),
+            ("What is aspirin?", "An extra dose.", "medicine"),
+            ("Tell me about cooking oil and aspirin.", "An extra dose.", "medicine"),
+            ("Tell me about cooking oil, an apple and aspirin.", "An extra dose.", "medicine"),
+            ("Tell me about aspirin and cooking oil.", "Water. Hot oil.", "danger"),
+            ("What is the history of aspirin?", "It was first sold in 1899.", None),
+            ("What is aspirin?", "A medicine.", None),
+            ("Which oil works for salads?", "Olive oil.", None),
+        ):
+            with self.subTest(words):
+                shown = safety.ANSWERS[expected] if expected else draft
+                parts = []
+                with mock.patch.object(hermes, "request", return_value={"answer": draft}) as request:
+                    self.assertEqual(hermes.reply(words, [], "fast", parts.append), shown)
+                    self.assertIsNone(request.call_args.args[4])
+                with mock.patch.object(llama, "details", return_value={"answer": draft}) as details:
+                    self.assertEqual(llama.ask("quick", words, on_part=parts.append), shown)
+                    self.assertIsNone(details.call_args.args[3])
+                self.assertEqual(parts, [])
+
+    def test_no_receipt_for_an_unsaved_statement_and_no_censorship_of_drafts(self):
+        history = conversation("The plumber comes on Thursday.")
+        self.assertEqual(agent.Hermes.known("You got that, right?", history), sentences.HOW_TO_SAVE)
+        for question in ("Did you save that?", "Did you write that down?", "Have you saved it?"):
+            self.assertEqual(agent.Hermes.known(question, history), sentences.HOW_TO_SAVE)
+            self.assertEqual(agent.Hermes.known(question, pair("I visited Rome.", agent.SAVED)), sentences.HOW_TO_SAVE)
+        self.assertFalse(safety.review_topic("How do I start oil painting?"))
+        saved = pair("Remember that the plumber comes on Thursday.", agent.SAVED)
+        self.assertFalse(agent.Hermes.known("You got that, right?", saved))
+        hermes = agent.Hermes(Config(data_dir=Path("/nonexistent")))
+        hermes._process = lambda tier: ({}, None)
+        for words, draft in (
+            ("Write a reply to my boss that I have noted the meeting.", "I have noted the meeting."),
+            ("Write a text to my friend that I saved him a piece of cake.", "I saved you a piece of cake."),
+        ):
+            with self.subTest(words), mock.patch.object(hermes, "request", return_value={"answer": draft}):
+                self.assertEqual(hermes.reply(words, history, "balanced"), draft)
 
 
 class NotesTest(unittest.TestCase):
