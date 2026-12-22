@@ -19,8 +19,10 @@ BESIDES_GB = 2.3
 
 
 class Hermes(WarmModel):
+    worker_deadline = True
+
     def __init__(self, config):
-        super().__init__()
+        super().__init__(data_dir=config.data_dir, setup="hermes")
         self.config = config
 
     def models(self):
@@ -34,10 +36,9 @@ class Hermes(WarmModel):
         Hermes' home is covered with an empty folder, so its settings, keys, logs and past
         sessions stay out of reach, and whatever it writes disappears with the process.
         """
-        config = self.config
-        home = config.hermes_home.resolve(strict=True)
-        llama = config.llama_dir.resolve(strict=True)
-        python = next(home.glob("installs/*/environments/*/venv/bin/python"))
+        settings = self.config
+        home, python = config.setup_runtime(settings.hermes_home.parent, "hermes")
+        llama = settings.llama_dir.resolve(strict=True)
         programs = [home / name for name in ("installs", "tools", "hermes-agent", "runtime")]
         covered = [home, *home.glob("installs/*/locks"), *home.glob("installs/*/leases")]
         cmd = sandbox.command(
@@ -45,11 +46,11 @@ class Hermes(WarmModel):
             tmpfs=covered,
             # Anywhere else, Hermes would first try to download its packages again.
             environment={"HERMES_HOME": str(home)},
-            threads=config.threads,
-            gpu=config.gpu,
+            threads=settings.threads,
+            gpu=settings.gpu,
         )
-        worker = ["/usr/bin/python3", "-u", str(WORKERS / "session.py"), str(llama), str(config.threads)]
-        worker += [str(config.gpu_layers if config.gpu else 0), json.dumps(models)]
+        worker = ["/usr/bin/python3", "-u", str(WORKERS / "session.py"), str(llama), str(settings.threads)]
+        worker += [str(settings.gpu_layers if settings.gpu else 0), json.dumps(models)]
         worker += [str(python), "-u", str(WORKERS / "conversation.py"), str(home / "hermes-agent")]
         return processes.low_priority(cmd + worker)
 

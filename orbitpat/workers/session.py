@@ -11,6 +11,7 @@ import os
 import subprocess as sp
 import sys
 import threading
+import time
 import urllib.request
 
 import llama_server
@@ -98,6 +99,7 @@ class Session:
         self.settings, self.answers = settings, answers
         self.lock = threading.Lock()
         self.model, self.rehearsing, self.stopping = None, [], False
+        self.timeout = None
         # It starts next to the model server, not before it.
         self.hermes = sp.Popen(hermes, stdin=sp.PIPE, stdout=sp.PIPE)
         threading.Thread(target=self.pass_back, daemon=True).start()
@@ -122,14 +124,38 @@ class Session:
                     continue
             except (ValueError, TypeError):
                 continue  # Something that Hermes prints by itself.
-            if "answer" in message and self.model.server.poll() is not None:
+            if not isinstance(message, dict):
+                continue
+            if message.get("failed"):
+                self.give_up("Hermes could not complete the request", GONE if message.get("retry") else 1)
+            # A server exiting after a confirmed completion does not invalidate
+            # that answer. Older workers send no outcome, so retain the exit check.
+            if "answer" in message and not message.pop("completed", False) and self.model.server.poll() is not None:
                 self.give_up("the model server stopped", GONE)  # Hermes explains that in words, like an answer.
+            if "answer" in message:
+                self.clear_timeout()
             self.say(message)
         if not self.stopping:
             self.give_up("Hermes stopped")
 
+    def clear_timeout(self):
+        with self.lock:
+            if self.timeout is not None:
+                self.timeout.cancel()
+                self.timeout = None
+
+    def expire(self):
+        with self.lock:
+            if self.timeout is threading.current_thread():
+                self.give_up("Hermes request deadline expired")
+
     def handle(self, request):
         tier, only_load = request.pop("tier"), request.pop("only_load", False)
+        if not only_load and (deadline := request.pop("deadline", None)) is not None:
+            with self.lock:
+                self.timeout = threading.Timer(max(0, deadline - time.monotonic()), self.expire)
+                self.timeout.daemon = True
+                self.timeout.start()
         if self.model is None or self.model.tier != tier:
             if self.model:
                 self.model.end()  # First, so that there is never more than one in memory.
@@ -144,6 +170,7 @@ class Session:
 
     def stop(self):
         self.stopping = True
+        self.clear_timeout()
         if self.model:
             self.model.end()
         self.hermes.kill()

@@ -13,17 +13,23 @@ import subprocess as sp
 import threading
 import time
 
-from . import processes
+from . import config, processes
 
 GONE = 75  # How workers/session.py ends when its model server has ended by itself.
 
 
 class WarmModel:
+    closed = False
+    deadline = None
     loaded = None  # The one whose model is in memory, across Hermes and the ask-once models.
+    worker_deadline = False
     shares_memory = False  # True for a small model that may stay loaded next to another one.
 
-    def __init__(self, unload_after=None):
+    def __init__(self, unload_after=None, *, data_dir=None, setup=None):
+        self.data_dir = data_dir
+        self.setup = setup
         self.lock = threading.Lock()
+        self.pipes = threading.Lock()
         self.process = None
         self.key = None
         self.loading = False  # Its model is not in memory yet, or a new process has not answered anything yet.
@@ -34,23 +40,32 @@ class WarmModel:
         self.unload_after = unload_after
         self.timer = None
 
-    def stop(self):
+    def stop(self, *, interrupt=False, deadline=None):
         process, self.process, self.key, self.model = self.process, None, None, None
         self.used = False
         if process is None:
             return
-        processes.children.discard(process)
+        if interrupt:
+            processes.kill(process)
         try:
             process.stdin.close()
         except (OSError, ValueError):
             pass
         if process.poll() is None:
             try:
-                process.wait(2)
+                process.wait(processes.remaining(deadline, 2))
             except sp.TimeoutExpired:
-                process.kill()
-                process.wait()
+                processes.kill(process)
+                try:
+                    process.wait(processes.remaining(deadline, 2))
+                except sp.TimeoutExpired:
+                    if deadline is None:
+                        raise
+                    process.stdout.close()
+                    processes.reap_later(process)
+                    return
         process.stdout.close()
+        processes.children.discard(process)
 
     def request(self, key, command, message, timeout, on_part=None, data=b"", wanted=lambda: True):
         """The reply to `message` from the process for `key`. command() gives its arguments.
@@ -60,14 +75,27 @@ class WarmModel:
         is the turn of this question: nothing of it reaches a process then.
         """
         deadline, last = time.monotonic() + timeout, False
-        with self._go_first():
+        # Leave time to kill and reap a worker that runs out of time in send or read.
+        work_deadline = deadline - min(0.05, timeout / 4)
+        if self.worker_deadline:
+            # Give the session time to exit and report its status before the
+            # caller must enforce the same request budget from outside.
+            message = {**message, "deadline": deadline - 0.25}
+        with self._go_first(deadline=deadline, work_deadline=work_deadline), self._setup_access():
             while True:
+                if time.monotonic() >= message.get("deadline", work_deadline):
+                    raise RuntimeError("the model did not answer")
                 processes.check_request()
                 if not wanted():
                     raise RuntimeError("nobody waits for it any more")
                 previous = self.process
-                process = self._start(key, command, message)
-                self.answering, begun = True, False
+                try:
+                    process = self._start(key, command, message)
+                except Exception:
+                    if self.process is None:
+                        self.loading = False
+                    raise
+                self.answering, begun, dispatched = True, False, False
 
                 def part(text):
                     nonlocal begun
@@ -78,18 +106,21 @@ class WarmModel:
                 try:
                     if not wanted():  # Stop may have come before _start registered the process.
                         raise processes.Cancelled("nobody waits for it any more")
-                    with processes.using(process):
+                    with processes.using(process, deadline):
+                        dispatched = True
                         self._dispatch(message)
-                        self._send(process, (json.dumps(message) + "\n").encode(), deadline)
-                        self._send(process, data, deadline)
-                        reply = self._answer(process, deadline, part)
+                        self._send(process, (json.dumps(message) + "\n").encode(), work_deadline)
+                        self._send(process, data, work_deadline)
+                        reply = self._answer(process, work_deadline, part)
                     self.loading = False
                     break
                 except processes.Cancelled:
-                    self._cancel_start(previous)
+                    self._cancel_start(previous, deadline)
+                    if dispatched and self.process is process and process.returncode is None:
+                        self.stop(interrupt=True, deadline=deadline)
                     raise
                 except Exception:
-                    self.stop()
+                    self.stop(interrupt=time.monotonic() >= work_deadline, deadline=deadline)
                     self.loading = False
                     # The model was in memory and has ended by itself, perhaps just before the question came.
                     if process.returncode != GONE or begun or last or self.waiting:
@@ -97,13 +128,18 @@ class WarmModel:
                     last = True
                 finally:
                     self.answering = False
+            # A complete reply can race Stop. using() has already waited for the
+            # killed child in that case, so close its pipes instead of scheduling idle unload.
+            if process.returncode is not None:
+                self.stop(deadline=deadline)
+                return reply
             self.used = True
             if self.unload_after:
                 self._unload_later(self.unload_after)
             return reply
 
     @contextlib.contextmanager
-    def _go_first(self, end=False):
+    def _go_first(self, end=False, deadline=None, work_deadline=None):
         """Holds the lock. Whatever only loads ahead gives it up for this, and what still waits for it is dropped.
 
         With `end`, an answer that holds it is broken off, also one that begins only now.
@@ -111,15 +147,20 @@ class WarmModel:
         with self.counting:
             self.waiting += 1
         try:
-            while not self.lock.acquire(timeout=0.02 if end else -1):
+            wait = 0.02 if end else -1 if deadline is None else max(0, deadline - time.monotonic())
+            while not self.lock.acquire(timeout=wait):
+                if not end:
+                    raise RuntimeError("the model did not answer")
                 if self.answering and (process := self.process):
                     process.kill()
         finally:
             with self.counting:
                 self.waiting -= 1
+        self.deadline = work_deadline
         try:
             yield
         finally:
+            self.deadline = None
             self.lock.release()
 
     def forget(self):
@@ -141,33 +182,42 @@ class WarmModel:
                 return
             _, _, message = chosen
             processes.check_request()
-            previous = self.process
-            process = self._start(*chosen)
+            previous, process = self.process, None
             try:
-                with processes.using(process):
-                    self._dispatch(message)
-                    self._send(process, (json.dumps(message) + "\n").encode(), time.monotonic() + 10)
+                with contextlib.ExitStack() as active:
+                    with self._setup_access():
+                        process = self._start(*chosen)
+                        active.enter_context(processes.using(process))
+                        self._dispatch(message)
+                        self._send(process, (json.dumps(message) + "\n").encode(), time.monotonic() + 10)
+                    # A preloader may wait until a question arrives. Do not retain the data lock while it waits.
                     while self.loading and not self.waiting:
-                        if select.select([process.stdout], [], [], 0.05)[0]:
+                        if processes.pipe_ready(process.stdout, select.POLLIN, 0.05):
                             # Each is a short line, and written at once.
                             if not (block := os.read(process.stdout.fileno(), 65536)):
                                 raise RuntimeError("the model did not load")
                             self.loading = not any(self._says_ready(line) for line in block.splitlines())
             except processes.Cancelled:
-                self._cancel_start(previous)
+                if process is not None:
+                    self._cancel_start(previous)
                 raise
             except Exception:
-                self.stop()
-                self.loading = False
+                if process is not None:
+                    self.stop()
+                    self.loading = False
                 raise
             if not self.used:
                 self._unload_later(unload_after)
 
-    def _cancel_start(self, previous):
+    def _setup_access(self):
+        if self.setup is None:
+            return contextlib.nullcontext()
+        return config.native_access(self.data_dir, setup=self.setup)
+
+    def _cancel_start(self, previous, deadline=None):
         """Stop won the race to dispatch. Only a newly started worker belongs to this job."""
         if self.process is not previous:
-            self.process.kill()
-            self.stop()
+            self.stop(interrupt=True, deadline=deadline)
             self.loading = False
 
     def _start(self, key, command, message):
@@ -177,11 +227,20 @@ class WarmModel:
         if not self.shares_memory:
             other, WarmModel.loaded = WarmModel.loaded, self
             if other not in (None, self):
-                other.stop()
+                other.stop(deadline=self.deadline)
         if self.process is None or self.process.poll() is not None or self.key != key:
-            self.stop()
+            self.stop(deadline=self.deadline)
             self.loading = True
-            self.process = processes.start(command(), stdin=sp.PIPE, stdout=sp.PIPE)
+            access = (
+                config.native_access(self.data_dir)
+                if self.data_dir is not None and self.setup is None
+                else contextlib.nullcontext()
+            )
+            with access:
+                processes.start(
+                    command(), deadline=message.get("deadline", self.deadline), stdin=sp.PIPE, stdout=sp.PIPE,
+                    _adopt=lambda process: setattr(self, "process", process),
+                )
             self.key = key
         return self.process
 
@@ -189,6 +248,8 @@ class WarmModel:
         """Only change the tier and its idle timer once the job owns the worker."""
         if self.timer:
             self.timer.cancel()
+            # A callback already waiting for our lock must no longer own this model.
+            self.timer = None
         if self.model != message.get("tier"):
             self.model, self.loading, self.used = message["tier"], True, False
 
@@ -203,19 +264,33 @@ class WarmModel:
             if self.process is process and threading.current_thread() is self.timer:
                 self.stop()
 
-    @staticmethod
-    def _send(process, data, deadline):
+    @contextlib.contextmanager
+    def _pipe(self, stream):
+        # A forced close can run while a callback holds the model lock.
+        # Keep a private descriptor only during this select and I/O operation,
+        # never across a callback. Closing the original cannot recycle ours.
+        with self.pipes:
+            if self.closed or stream.closed:
+                raise RuntimeError("the model did not answer")
+            fd = os.dup(stream.fileno())
+        try:
+            yield fd
+        finally:
+            os.close(fd)
+
+    def _send(self, process, data, deadline):
         # Never waits inside a write: a process that does not read must not hold this up past the deadline.
-        pipe, view = process.stdin.fileno(), memoryview(data)
-        os.set_blocking(pipe, False)
+        view = memoryview(data)
         while view:
             if time.monotonic() >= deadline:
                 raise RuntimeError("the model did not take the question")
-            if select.select([], [pipe], [], 1)[1]:
-                try:
-                    view = view[os.write(pipe, view[:65536]) :]
-                except BlockingIOError:
-                    pass
+            with self._pipe(process.stdin) as pipe:
+                os.set_blocking(pipe, False)
+                if processes.pipe_ready(pipe, select.POLLOUT, processes.remaining(deadline, 1)):
+                    try:
+                        view = view[os.write(pipe, view[:65536]) :]
+                    except BlockingIOError:
+                        pass
 
     def _says_ready(self, line):
         """Whether the model that is wanted now is loaded. The one before may have said so just before it ended."""
@@ -228,9 +303,10 @@ class WarmModel:
         # Reads the pipe directly: select() cannot see lines that a buffered reader already holds.
         waiting = b""
         while time.monotonic() < deadline:
-            if not select.select([process.stdout], [], [], 1)[0]:
-                continue
-            block = os.read(process.stdout.fileno(), 65536)
+            with self._pipe(process.stdout) as pipe:
+                if not processes.pipe_ready(pipe, select.POLLIN, processes.remaining(deadline, 1)):
+                    continue
+                block = os.read(pipe, 65536)
             if not block:
                 break
             *lines, waiting = (waiting + block).split(b"\n")

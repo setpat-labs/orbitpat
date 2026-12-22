@@ -5,9 +5,12 @@ import os
 import re
 import select
 import subprocess as sp
+import threading
 import time
+from contextlib import ExitStack
 
-from .. import audio, follow, processes
+from .. import audio, follow, processes, safety
+from ..config import ConfigError
 from .common import MAX_QUESTION, TURN_SECONDS
 
 GAP_MS = 650  # Between the end of an answer and the next listening, so that Orbit does not hear itself.
@@ -103,6 +106,18 @@ def end(*programs):
                 pipe.close()
 
 
+def detector_alive(detector):
+    with processes.children.lock:
+        fd = detector.sandbox_fd
+        return detector.poll() is None and (fd is None or not processes.pipe_ready(fd, select.POLLIN, 0))
+
+
+def end_detector(detector):
+    if detector.returncode is not None and detector.sandbox_fd is not None:
+        processes.kill(detector)
+    processes._end_owned(detector)
+
+
 class HandsFree:
     def hesitating(self, words):
         """A pause after an acknowledgement. Keep answers to questions, including confirmations."""
@@ -136,6 +151,7 @@ class HandsFree:
         if self.auto_handle is not None:
             self.root.after_cancel(self.auto_handle)
             self.auto_handle = None
+        self.retire_detector()
         for process in (self.mic, self.detector):
             if process and process.poll() is None:
                 process.kill()
@@ -203,7 +219,7 @@ class HandsFree:
     def listen_next(self, note=()):
         """Opens the microphone for the next turn. The note says why the last one came to nothing."""
         self.auto_handle = None
-        if not self.auto:
+        if self.closed or not self.auto:
             return
         if self.root.focus_displayof() is None:
             self.stop_auto("Conversation paused", "You went to another window, so the microphone is off.")
@@ -222,44 +238,120 @@ class HandsFree:
         self.note = note
         self.get_ready()
         self.show("hearing", "Getting ready", "")
+
+        def adopt(detector):
+            self.detector = self.pending_detector = detector
+
         try:
-            detector = self.detector = self.speech_engine.start_detector()
-        except OSError:
-            self.stop_auto(*BROKEN)
+            try:
+                detector = self.speech_engine.start_detector(_adopt=adopt)
+            except (OSError, ConfigError, processes.StartupError) as error:
+                processes.note(f"detector startup failed: {error}")
+                if not self.closed:
+                    self.stop_auto(*BROKEN)
+                return
+
+            def ready():
+                # The window owns the detector through delivery. The worker borrows
+                # a pipe descriptor so Stop can close the process's pipes during select.
+                with self.detector_lock:
+                    if self.pending_detector is not detector:
+                        raise processes.Cancelled("the speech detector was retired")
+                    fd = os.dup(detector.stdout.fileno())
+                try:
+                    started = select.select([fd], [], [], 8)[0] and os.read(fd, 1) == b"R"
+                finally:
+                    os.close(fd)
+                if not started:
+                    raise RuntimeError("the speech detector did not start")
+                return detector, device
+
+            self.listener = self.work("armed", ready)
+        except BaseException:
+            self.retire_detector()
+            if not self.closed:
+                self.stop_auto(*BROKEN)
+            raise
+
+    def retire_detector(self):
+        if self.pending_detector is None:
             return
+        with processes._defer_sigint():
+            with self.detector_lock:
+                detector = self.pending_detector
+                self.pending_detector = self.detector = None
+            end_detector(detector)
 
-        turn = self.turn
-
-        def ready():
-            started = select.select([detector.stdout], [], [], 8)[0] and detector.stdout.read(1) == b"R"
-            if not started or turn != self.turn:  # Nobody takes it any more once the conversation has ended.
-                end(detector)
-                raise RuntimeError("the speech detector did not start")
-            return detector, device
-
-        self.listener = self.work("armed", ready)
-
-    def start_capture(self, detector, device):
+    def detector_ready(self, turn, detector, device):
+        if self.pending_detector is not detector:
+            return
         try:
-            recorder = processes.start([*audio.CAPTURE, "--device=" + device], stdout=sp.PIPE, bufsize=0)
+            if self.closed or turn != self.turn or not self.auto:
+                self.retire_detector()
+            elif not detector_alive(detector):
+                self.stop_auto(*BROKEN)
+            else:
+                self.start_capture(turn, detector, device)
+        except KeyboardInterrupt:
+            if not self.closed and turn == self.turn:
+                self.stop_auto(*BROKEN)
+
+    def start_capture(self, turn, detector, device):
+        handoff = threading.Lock()
+        listening = False
+
+        def require_detector():
+            if self.closed or turn != self.turn or not self.auto or self.detector is not detector:
+                raise processes.Cancelled("the listening turn ended before capture")
+            if not detector_alive(detector):
+                raise processes.StartupError("the speech detector stopped before capture")
+
+        def listen():
+            # Thread.start can be interrupted after the listener has started running.
+            with handoff:
+                if not listening:
+                    raise processes.Cancelled("the segment listener was not installed")
+            return self._listen(recorder, detector, device, turn)
+
+        rollback = ExitStack()
+        try:
+            try:
+                with processes._defer_sigint(), self.detector_lock:
+                    rollback.callback(end_detector, detector)
+                    self.pending_detector = None
+                with handoff:
+                    recorder = processes.start(
+                        [*audio.CAPTURE, "--device=" + device],
+                        stdout=sp.PIPE,
+                        bufsize=0,
+                        _adopt=lambda process: rollback.callback(processes._end_owned, process),
+                        _before_exec=require_detector,
+                    )
+                    self.mic, self.started, self.spoke = recorder, time.monotonic(), 0.0
+                    self.update_view()  # The screen asks to wait until the recorder delivers its first sample.
+                    self.listener = self.work("segment", listen)
+                    listening = True
+            finally:
+                if not listening:
+                    rollback.close()
+        except processes.Cancelled:
+            pass
         except OSError:
-            end(detector)
-            self.stop_auto(*audio.mic_trouble(""), "error")
-            return
-        self.mic, self.started, self.spoke = recorder, time.monotonic(), 0.0
-        # The screen asks to wait until the recorder really delivers, see "live" below.
-        self.update_view()  # "Mic starting" from here on: a recorder runs, although nothing has come from it yet.
-        turn = self.turn
-        self.listener = self.work("segment", lambda: self._listen(recorder, detector, device, turn))
+            if not self.closed and turn == self.turn:
+                self.stop_auto(*audio.mic_trouble(""), "error")
+        except RuntimeError as error:
+            processes.note(f"segment startup failed: {error}")
+            if not self.closed and turn == self.turn:
+                self.stop_auto(*BROKEN)
 
     def _listen(self, recorder, detector, device, turn=None):
         """Records until the speaker pauses, however long that takes. Returns (outcome, samples).
 
         Reports the first sample, because only then does anything that is said reach Orbit.
         """
-        heard, frame = bytearray(), bytearray()
-        checked = last = time.monotonic()
         try:
+            heard, frame = bytearray(), bytearray()
+            checked = last = time.monotonic()
             while not processes.closing.is_set():
                 if time.monotonic() - checked >= CHECK_SECONDS:
                     if self.mic_status() != (device, ""):
@@ -304,9 +396,7 @@ class HandsFree:
 
     def auto_event(self, key, data):
         """Handles a result during a conversation. False means pump() should treat it as usual."""
-        if key == "armed":
-            self.start_capture(*data)
-        elif key == "live":
+        if key == "live":
             self.show("recording", self.note[0] if self.note else "I’m listening", "")
         elif key == "segment":
             outcome, pcm = data
@@ -326,11 +416,13 @@ class HandsFree:
                 self.work("heard", lambda: hear(pcm))
         elif key == "heard":
             text = " ".join(data.split())
-            if stops(text, bool(self.turns) and self.turns[-1].answer.rstrip().endswith("?")):
+            action = safety.farewell_action(text, self.history) if self.turns and len(text) <= MAX_QUESTION else None
+            asked = bool(self.turns) and self.turns[-1].answer.rstrip().endswith("?")
+            if action == "stop" or (not action and stops(text, asked)):
                 self.stop_auto()
             elif self.hesitating(text):
                 self.listen_next()
-            elif not audio.valid_words(text) or noise(text):
+            elif not audio.valid_words(text) or (not action and noise(text)):
                 self.listen_next(("I didn’t catch that", "Please say it again, a little louder.\nI’m listening."))
             elif len(text) > MAX_QUESTION:
                 self.listen_next(("That was too long", SHORTER))

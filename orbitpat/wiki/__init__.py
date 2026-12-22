@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from .. import processes, safety, sandbox
+from .. import config, processes, safety, sandbox
 from ..context import Snippet
 from .rules import search_words
 
@@ -27,8 +27,9 @@ class Wiki:
         question = search_words(words, history) if file and not safety.answer(words, history) else None
         if not question:
             return []
-        libzim, file = self.config.libzim_dir.resolve(), file.resolve()
-        cmd = sandbox.command([libzim, file, FOLDER], threads=self.config.threads)
-        cmd += ["/usr/bin/python3", str(FOLDER / "worker.py"), str(libzim), str(file)]
-        articles = json.loads(processes.run(cmd, question.encode(), 20))
+        with config.native_access(self.config.data_dir):
+            libzim, file = self.config.libzim_dir.resolve(), file.resolve()
+            cmd = sandbox.command([libzim, file, FOLDER], threads=self.config.threads)
+            cmd += ["/usr/bin/python3", str(FOLDER / "worker.py"), str(libzim), str(file)]
+            articles = json.loads(processes.run(cmd, question.encode(), 20))
         return [Snippet(SOURCE, article["title"], article["text"]) for article in articles]

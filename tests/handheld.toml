@@ -1,0 +1,19 @@
+# Only for tests/run-handheld.sh. The fake curl writes "stand-in map" and a newline.
+[[component]]
+id = "map-data"
+name = "Fixture map"
+purpose = "Exercise the installer without downloading anything"
+revision = "1"
+homepage = "https://example.invalid/"
+licence = "Test fixture"
+licence_url = "https://example.invalid/licence"
+attribution = "Orbitpat tests"
+default = true
+cleared = true
+decision = "test only"
+
+[[component.file]]
+url = "https://example.invalid/map"
+sha256 = "7b50b610e6a4ba6a07884cd46d0d9f4abd7209be480234a1ba88d5755d75953e"
+size = 13
+path = "map/world.txt"

@@ -207,6 +207,7 @@ class NoteTest(VaultFixture):
 class PickerTest(VaultFixture):
     def setUp(self):
         super().setUp()
+        (self.home / ".architecture").write_text(config.architecture() + "\n")
         self.picker = facts.Picker(Config(data_dir=self.home, gpu_layers=99))
 
     def test_needs_the_model(self):

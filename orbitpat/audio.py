@@ -104,7 +104,10 @@ class Player:
                 cmd, samples = _open(wav)
                 if self.process is None:
                     # A small buffer, so that a short first sentence does not wait for the next one.
-                    self.process = start([*cmd, "--latency-msec=200"], stdin=sp.PIPE)
+                    start(
+                        [*cmd, "--latency-msec=200"], stdin=sp.PIPE,
+                        _adopt=lambda process: setattr(self, "process", process),
+                    )
                 if self.stopped or closing.is_set():
                     raise RuntimeError("stopped")
                 self._limited(lambda pipe, samples=samples: (pipe.write(samples), pipe.flush()))

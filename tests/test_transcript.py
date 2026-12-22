@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from orbitpat import processes
-from orbitpat.config import Config
+from orbitpat.config import Config, architecture
 from orbitpat.transcript import RECENT, SUMMARY, WINDOW, Summariser, Transcript, Turn
 
 
@@ -340,7 +340,11 @@ print(json.dumps({"answer": " The  user: " + request["question"].split("\\n\\n")
 class SummariserTest(unittest.TestCase):
     def setUp(self):
         processes.closing.clear()
-        self.summariser = Summariser(Config(data_dir=Path("/nowhere")))
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        data = Path(folder.name)
+        (data / ".architecture").write_text(architecture() + "\n")
+        self.summariser = Summariser(Config(data_dir=data))
         self.summariser.llama.command = lambda slot: [sys.executable, "-c", MODEL]
 
     def test_it_runs_on_the_processor_and_leaves_hermes_loaded(self):

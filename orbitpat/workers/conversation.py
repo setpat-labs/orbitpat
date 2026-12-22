@@ -161,7 +161,7 @@ def reply(words, history, today, small=False, saved=False):
     agent.prompt = (SHORT if small else PROMPT + KEPT * saved).format(today=today)
     if getattr(agent, "tools", None):
         raise RuntimeError("Hermes was started with tools")
-    return agent.run_conversation(words, conversation_history=history)["final_response"]
+    return agent.run_conversation(words, conversation_history=history)
 
 
 for line in sys.stdin:
@@ -174,9 +174,21 @@ for line in sys.stdin:
             prompt = None
         say(prompt=prompt)
         continue
-    answer = reply(**request)
+    try:
+        result = reply(**request)
+    except (ConnectionError, TimeoutError):
+        say(failed=True, retry=True)
+        continue
+    # Hermes also puts diagnostic text in final_response when a request fails.
+    # Do not send that text to the speaker or retry permanent failures.
+    complete = result.get("completed") is True
+    if result.get("failed") or (result.get("error") and not complete):
+        transient = result.get("failure_reason") in ("timeout", "overloaded", "server_error")
+        say(failed=True, retry=transient and result.get("failure_retryable", True))
+        continue
+    answer = result["final_response"]
     if not answer or not answer.strip():
         raise RuntimeError("empty answer")
     if answer.startswith(NOTICE):
         answer = "Sorry, I lost my thread. Please ask me again."
-    say(answer=" ".join(answer.replace("**", "").split()))
+    say(answer=" ".join(answer.replace("**", "").split()), completed=complete)

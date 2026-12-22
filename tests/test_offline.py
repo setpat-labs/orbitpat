@@ -11,7 +11,7 @@ import unittest
 import venv
 from pathlib import Path
 
-from orbitpat.config import PARAKEET_FILES, VOICES
+from orbitpat.config import PARAKEET_FILES, VOICES, architecture
 
 from . import offline
 from .test_wiki import ARTICLES, LIBZIM, MAKE_ZIM
@@ -192,6 +192,7 @@ class RuntimeTest(unittest.TestCase):
     def install_stand_ins(self):
         for name in ("models/quick.gguf", "models/everyday.gguf", "models/deep.gguf", "vad/silero_vad.onnx"):
             self.write(f"data/{name}")
+        self.write("data/.architecture", architecture() + "\n")
         self.write("data/llama/llama-server", LLAMA, 0o755)
         for name in ("whisper", "espeak-ng", "wikipedia"):
             (self.data / name).mkdir()
@@ -204,8 +205,7 @@ class RuntimeTest(unittest.TestCase):
         self.write(packages / "sherpa_onnx.py", SHERPA)
         hermes = self.data / "hermes/.hermes"
         python = hermes / "installs/v1/environments/a/venv/bin/python"
-        python.parent.mkdir(parents=True)
-        python.symlink_to("/usr/bin/python3")
+        venv.create(python.parent.parent, symlinks=True)
         self.write("data/hermes/.hermes/hermes-agent/run_agent.py", HERMES)
         for name, script in PROGRAMS.items():
             self.write(f"bin/{name}", f"#!/bin/sh\n{script}\n", 0o755)
@@ -234,6 +234,7 @@ class RuntimeTest(unittest.TestCase):
         messages = log.read_text(errors="replace")[-3000:] if log.exists() else ""
         self.assertEqual(result.returncode, 0, f"\n{messages}\n{result.stdout}")
         self.assertIn("0 network routes\n", result.stdout, "it must run without a network")
+        self.assertIn("ok  the conversation summary is filled\n", result.stdout)
         self.assertIn(f"recogniser: starting {recogniser}\n", log.read_text(errors="replace"))
         self.assertNotIn("parakeet failed", log.read_text(errors="replace"), "a missing Parakeet is no error")
         print("\n" + result.stdout, end="")

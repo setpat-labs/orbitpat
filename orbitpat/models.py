@@ -7,9 +7,11 @@ back to Colibri, which loads the model every time and only has the whole answer.
 
 import json
 import re
+import subprocess as sp
 import threading
 from dataclasses import replace
 
+from . import config as settings
 from . import processes, safety, sandbox
 from .speech import WORKERS
 from .warm import WarmModel
@@ -26,8 +28,39 @@ def tidy(text):
 
 class LlamaBackend(WarmModel):
     def __init__(self, config):
-        super().__init__(UNLOAD_AFTER)
+        super().__init__(UNLOAD_AFTER, data_dir=config.data_dir)
         self.config = config
+        self.closed = False
+
+    def close(self):
+        """End even an idle Ask Once worker. A request may still be unwinding after kill_all."""
+        self.closed = True
+        acquired = self.lock.acquire(timeout=2)
+        try:
+            child = self.process
+            if child is not None:
+                processes.kill(child)
+                try:
+                    child.wait(timeout=2)
+                except sp.TimeoutExpired:
+                    processes.note("Ask Once did not stop in time")
+                    return
+                if not acquired:
+                    # A blocked streaming callback still owns the model state. It will
+                    # clear that state when it returns. Only release the dead child's resources.
+                    with self.pipes:
+                        child.stdin.close()
+                        child.stdout.close()
+                    processes.children.discard(child)
+            if acquired:
+                if self.timer:
+                    self.timer.cancel()
+                self.stop()
+                if WarmModel.loaded is self:
+                    WarmModel.loaded = None
+        finally:
+            if acquired:
+                self.lock.release()
 
     def ready(self):
         return (self.config.llama_dir / "llama-server").is_file()
@@ -43,7 +76,9 @@ class LlamaBackend(WarmModel):
     def details(self, slot, question, temperature=0.0, on_part=None, wanted=lambda: True):
         """The whole reply: the answer, the seconds it took to load the model, and llama.cpp's timings."""
         message = {"question": question, "temperature": temperature}
-        return self.request(slot, lambda: self.command(slot), message, 100, on_part, wanted=wanted)
+        return self.request(
+            slot, lambda: self.command(slot), message, 100, on_part, wanted=lambda: not self.closed and wanted()
+        )
 
     def ask(self, slot, question, temperature=0.0, on_part=None, wanted=lambda: True):
         return safety.answer(question) or tidy(self.details(slot, question, temperature, on_part, wanted)["answer"])
@@ -81,7 +116,8 @@ class SideModel:
                 process.kill()
 
         data = "".join(json.dumps(message) + "\n" for message in messages).encode()
-        return processes.run(self.llama.command(self.slot), data, seconds, started)
+        with settings.native_access(self.llama.config.data_dir):
+            return processes.run(self.llama.command(self.slot), data, seconds, started)
 
 
 class ColibriBackend:
@@ -91,6 +127,16 @@ class ColibriBackend:
 
     def __init__(self, config):
         self.config = config
+        self.closed = False
+        self.active = 0
+        self.condition = threading.Condition()
+
+    def close(self):
+        # processes.run owns the pipes. Wait for its finally block after kill_all.
+        with self.condition:
+            self.closed = True
+            if not self.condition.wait_for(lambda: not self.active, timeout=2):
+                raise TimeoutError("Colibri still owns a worker after shutdown")
 
     def ready(self, slot):
         bundle = self.config.model_path(slot).with_suffix(".colibri")
@@ -108,25 +154,38 @@ class ColibriBackend:
         fixed = safety.answer(question)
         if fixed:
             return fixed
-        model = self.config.model_path(slot).resolve(strict=True)
-        bundle = model.with_suffix(".colibri").resolve(strict=True)
-        colibri = self.config.colibri_dir.resolve(strict=True)
-        cmd = sandbox.command(
-            [colibri, bundle, model, WORKERS],
-            environment={"COLI_PREFIX_STORE": "0"},
-            threads=self.config.threads,
-        )
-        cmd += ["/usr/bin/python3", str(WORKERS / "colibri_once.py"), str(colibri / "coli")]
-        cmd += ["--model", str(bundle), "--gpu", "none", "--ctx", "2048"]
-        cmd += ["--temp", str(temperature), "--no-think", "--ngen", "72"]
+        with settings.native_access(self.config.data_dir):
+            model = self.config.model_path(slot).resolve(strict=True)
+            bundle = model.with_suffix(".colibri").resolve(strict=True)
+            colibri = self.config.colibri_dir.resolve(strict=True)
+            cmd = sandbox.command(
+                [colibri, bundle, model, WORKERS],
+                environment={"COLI_PREFIX_STORE": "0"},
+                threads=self.config.threads,
+            )
+            # Colibri's HTTPServer resolves its bind address. Supply only our loopback name,
+            # never the host's network configuration, so the resolver needs no DNS.
+            cmd[-1:] = ["--ro-bind", str(WORKERS / "colibri.hosts"), "/etc/hosts", "--"]
+            cmd += ["/usr/bin/python3", str(WORKERS / "colibri_once.py"), str(colibri / "coli")]
+            cmd += ["--model", str(bundle), "--gpu", "none", "--ctx", "2048"]
+            cmd += ["--temp", str(temperature), "--no-think", "--ngen", "72"]
 
-        def started(process):
-            if not wanted():  # Stop may have come while the process was starting.
-                process.kill()
+            def started(process):
+                if self.closed or not wanted():  # Stop may have come during startup.
+                    processes.kill(process)
 
-        if not wanted():
-            raise RuntimeError("nobody waits for it any more")
-        raw = processes.run(processes.low_priority(cmd), question.encode(), 100, started)
+            if not wanted():
+                raise RuntimeError("nobody waits for it any more")
+            with self.condition:
+                if self.closed:
+                    raise RuntimeError("closing")
+                self.active += 1
+            try:
+                raw = processes.run(processes.low_priority(cmd), question.encode(), 100, started)
+            finally:
+                with self.condition:
+                    self.active -= 1
+                    self.condition.notify_all()
         return self.parse(raw.decode(errors="replace"))
 
 
@@ -134,6 +193,10 @@ class AutoBackend:
     def __init__(self, config):
         self.colibri = ColibriBackend(config)
         self.llama = LlamaBackend(config)
+
+    def close(self):
+        self.llama.close()
+        self.colibri.close()
 
     @property
     def loading(self):

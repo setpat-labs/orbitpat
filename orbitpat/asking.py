@@ -2,6 +2,34 @@
 
 import re
 
+REQUEST_PREFIX = re.compile(
+    r"^(?:(?:please|hey|can you|could you|would you(?: mind| be able to)?|will you|can we|"
+    r"i(?: would|['’]d) like you to|(?:help|assist) (?:me|us)(?: (?:to|with))?)[,\s]+)+",
+    re.I,
+)
+
+
+class ModelPrompt(str):
+    """Model-facing context or style with the original user request attached."""
+
+    def __new__(cls, text, words):
+        prompt = super().__new__(cls, text)
+        prompt.words = user_words(words)
+        return prompt
+
+
+def user_words(words):
+    return words.words if isinstance(words, ModelPrompt) else words
+
+
+def request_body(words, *, normalize=True):
+    """The actual question, with leading politeness removed."""
+    question = user_words(words).strip()
+    if normalize:
+        question = " ".join(question.split())
+    return REQUEST_PREFIX.sub("", question)
+
+
 SAVE = re.compile(
     r"(?:(?:please|hey|okay|ok|can you|could you)[, ]+)*"
     r"(?:remember|note(?: down)?|write down|(?:make|take|add|save|write)(?: me)? a note)\b"

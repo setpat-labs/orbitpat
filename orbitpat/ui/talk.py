@@ -57,18 +57,19 @@ class Talk:
             self.show("error", *audio.mic_trouble(message))
             return
         self.mic_level = 0.0
-        try:
-            recorder = processes.start([*audio.CAPTURE, "--device=" + device], stdout=sp.PIPE)
-        except OSError:
-            self.show("error", *audio.mic_trouble(""))
-            return
-        self.mic, self.started = recorder, time.monotonic()
-        deadline = self.started + MIC_SECONDS
-        self.speech_engine.get_ready()
-        if not self.checking:
-            self.get_ready()
-        self.show("recording", "Push to talk", "")
-        self.listener = self.work("pcm", lambda: self._collect(recorder, deadline))
+        with processes.starting() as adopt:
+            try:
+                recorder = processes.start([*audio.CAPTURE, "--device=" + device], stdout=sp.PIPE, _adopt=adopt)
+            except OSError:
+                self.show("error", *audio.mic_trouble(""))
+                return
+            self.mic, self.started = recorder, time.monotonic()
+            deadline = self.started + MIC_SECONDS
+            self.speech_engine.get_ready()
+            if not self.checking:
+                self.get_ready()
+            self.show("recording", "Push to talk", "")
+            self.listener = self.work("pcm", lambda: self._collect(recorder, deadline))
 
     def _collect(self, recorder, deadline):
         limit = MIC_SECONDS * audio.RATE * 2

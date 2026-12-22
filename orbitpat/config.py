@@ -1,14 +1,18 @@
 """Settings. Built-in defaults, then config.toml, then environment variables."""
 
+import fcntl
 import os
 import re
 import shutil
+import stat
+import sysconfig
 import tempfile
 import tomllib
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import APP_NAME, APP_SLUG, ENV_PREFIX
+from . import APP_NAME, APP_SLUG, ENV_PREFIX, interpreter
 from .skins import SKINS
 
 TIERS = ("quick", "everyday", "deep")
@@ -32,9 +36,199 @@ MODEL_LABELS = {
     "creative": "Your model",
 }
 
+NATIVE_DIRS = {"llama", "llama-vulkan", "colibri", "speech", "hermes", "espeak-ng", "libzim"}
+ARCHITECTURE_PENDING = " pending"
+SETUP_MARKERS = {"speech": ".speech-setup", "hermes": ".hermes-setup"}
+SETUP_COMPONENTS = {"speech": "speech-packages", "hermes": "hermes-agent"}
+
 
 class ConfigError(ValueError):
     """The config file or an environment variable holds something unusable."""
+
+
+class SetupSelectorError(ConfigError):
+    """A selected build needs to be replaced through the installer."""
+
+
+def architecture():
+    machine = os.uname().machine
+    return "aarch64" if machine == "arm64" else machine
+
+
+def setup_folder(data_dir, name):
+    """Resolve the selected build, falling back only for pre-generation installations."""
+    selector = data_dir / f".{name}-current"
+    try:
+        mode = selector.lstat().st_mode
+    except FileNotFoundError:
+        return data_dir / name
+    repair = setup_repair(name)
+    if stat.S_ISDIR(mode):
+        raise ConfigError(
+            f"{selector} is a directory. Move it out of the data folder before starting Orbitpat. {repair}"
+        )
+    try:
+        selected = selector.read_text(encoding="utf-8").strip() if stat.S_ISREG(mode) else ""
+    except (OSError, UnicodeError) as error:
+        raise SetupSelectorError(f"Cannot read the selected build in {selector}. {repair}") from error
+    if not re.fullmatch(rf"\.{name}-build-[a-zA-Z0-9_]+", selected):
+        raise SetupSelectorError(f"Invalid selected build in {selector}. {repair}")
+    folder = data_dir / selected
+    try:
+        mode = folder.lstat().st_mode
+    except FileNotFoundError as error:
+        raise SetupSelectorError(f"Missing selected build {folder}. {repair}") from error
+    except OSError as error:
+        raise SetupSelectorError(f"Invalid selected build in {selector}. {repair}") from error
+    if not stat.S_ISDIR(mode):
+        raise SetupSelectorError(f"Invalid selected build in {selector}. {repair}")
+    return folder
+
+
+def setup_repair(name):
+    return f"Run ./install.sh --only {SETUP_COMPONENTS[name]} in the Orbitpat source folder to rebuild it."
+
+
+def missing_setup(folder, name):
+    return ConfigError(f"Missing {folder}. {setup_repair(name)}")
+
+
+def setup_runtime(folder, name):
+    """Find a usable environment without starting its interpreter."""
+    repair = setup_repair(name)
+
+    def directory(path):
+        try:
+            mode = path.stat().st_mode
+        except FileNotFoundError as error:
+            raise SetupSelectorError(f"Missing {path}. {repair}") from error
+        except OSError as error:
+            raise SetupSelectorError(f"Cannot access {path}. {repair}") from error
+        if not stat.S_ISDIR(mode) or not os.access(path, os.R_OK | os.X_OK):
+            raise SetupSelectorError(f"Cannot use setup directory {path}. {repair}")
+
+    directory(folder)
+    home = folder
+    pattern = "bin/python"
+    if name == "hermes":
+        home = folder / ".hermes"
+        directory(home)
+        home = home.resolve()
+        directory(home / "installs")
+        pattern = "installs/*/environments/*/venv/bin/python"
+    candidates = home.glob(pattern) if name == "hermes" else [home / pattern]
+    for python in candidates:
+        try:
+            mounted = home.resolve(strict=True)
+            if interpreter.usable(mounted / python.relative_to(home), mounted, name):
+                return home, python
+        except (OSError, RuntimeError, UnicodeError, ValueError):
+            continue
+    raise SetupSelectorError(f"No usable environment Python at {home / pattern}. {repair}")
+
+
+def has_native_install(data_dir):
+    # A native installer can publish files before writing its component stamp.
+    try:
+        entries = os.listdir(data_dir)
+    except FileNotFoundError:
+        return False
+    native = NATIVE_DIRS.intersection(entries)
+    if native == {"hermes"} and (data_dir / "hermes").is_dir():
+        # A failed transfer can leave the directory and an unpublished script.
+        try:
+            native = set(os.listdir(data_dir / "hermes")) - {"install.sh.part"}
+        except FileNotFoundError:
+            native = set()
+    # An interrupted builder's descendants can write even after closing the setup lease.
+    if native or any(entry.startswith((".speech-build-", ".hermes-build-")) for entry in entries):
+        return True
+    # Setup may have stopped before publishing a destination. An empty folder
+    # stays portable unless a process can still write that destination.
+    for name in SETUP_MARKERS.values():
+        if name in entries:
+            fd = os.open(data_dir / name, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            finally:
+                os.close(fd)
+    return False
+
+
+@contextmanager
+def data_lock(data_dir, *, exclusive=False):
+    """Serialize native publishing against native readers, including the first install."""
+    try:
+        directory = os.open(data_dir, os.O_RDONLY | os.O_DIRECTORY)
+    except FileNotFoundError:
+        if exclusive:
+            raise
+        yield None
+        return
+    try:
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ConfigError(f"{data_dir} is being installed. Try again when installation finishes.") from error
+        yield directory
+    finally:
+        os.close(directory)
+
+
+def check_architecture(data_dir, machine):
+    with data_lock(data_dir) as directory:
+        if directory is not None:
+            return architecture_under_lock(data_dir, machine)
+
+
+def architecture_under_lock(data_dir, machine, *, occupied=None):
+    """Reject foreign native installs and return any marker while holding the directory lock."""
+    marker = data_dir / ".architecture"
+    try:
+        recorded = marker.read_text().strip()
+    except FileNotFoundError:
+        recorded = None
+    except (OSError, UnicodeError) as error:
+        raise ConfigError(f"Cannot read the installed architecture in {marker}: {error}") from error
+    if occupied is None and (recorded is None or recorded.endswith(ARCHITECTURE_PENDING)):
+        occupied = has_native_install(data_dir)
+    if recorded is None:
+        # Interrupted pre-marker installs were also x86-64, even without component stamps.
+        installed = "x86_64" if occupied else machine
+    else:
+        installed = recorded.removesuffix(ARCHITECTURE_PENDING)
+        if installed != recorded and installed in {"aarch64", "x86_64"} and not occupied:
+            # A stopped installer may have reserved the folder without publishing any native files.
+            installed = machine
+    if installed != machine:
+        raise ConfigError(f"{data_dir} was installed for {installed}. Use a separate data_dir and reinstall.")
+    return recorded
+
+
+@contextmanager
+def native_access(data_dir, *, optional=False, setup=None):
+    """Hold ownership stable while resolving paths and starting or running native code."""
+    with data_lock(data_dir) as directory:
+        if directory is not None:
+            occupied = has_native_install(data_dir)
+            recorded = architecture_under_lock(data_dir, architecture(), occupied=occupied)
+            if setup is not None and os.path.lexists(data_dir / SETUP_MARKERS[setup]):
+                raise ConfigError(f"{data_dir / setup} has an unfinished setup. Run its installer again.")
+            if recorded is not None and recorded.endswith(ARCHITECTURE_PENDING):
+                if occupied:
+                    # An orphaned installer can still write to its destination.
+                    raise ConfigError(f"{data_dir} has an unfinished native installation. Run the installer again.")
+            elif recorded is not None or occupied:
+                # A writer can only preserve a committed marker or claim occupied legacy data for x86-64.
+                yield True
+                return
+        if not optional:
+            if setup is not None:
+                raise missing_setup(data_dir / setup, setup)
+            raise FileNotFoundError(f"No native installation in {data_dir}.")
+        yield False
 
 
 def _xdg(variable, fallback):
@@ -70,7 +264,7 @@ def vulkan_ready(root=Path("/")):
     """
     nodes = (root / "dev/dri").glob("renderD*")
     chips = [(root / "sys/class/drm" / node.name / "device/driver").resolve().name for node in nodes]
-    folders = ("lib", "lib64", "lib/x86_64-linux-gnu")
+    folders = ("lib", "lib64", f"lib/{sysconfig.get_config_var('MULTIARCH')}")
     return (
         any(chip != "nvidia" for chip in chips)
         and any((root / "usr/share/vulkan/icd.d").glob("*.json"))
@@ -107,8 +301,12 @@ class Config:
         return self.labels.get(name) or MODEL_LABELS[name]
 
     @property
+    def speech_dir(self):
+        return setup_folder(self.data_dir, "speech")
+
+    @property
     def speech_python(self):
-        return self.data_dir / "speech/bin/python"
+        return self.speech_dir / "bin/python"
 
     @property
     def whisper_dir(self):
@@ -161,7 +359,7 @@ class Config:
 
     @property
     def hermes_home(self):
-        return self.data_dir / "hermes/.hermes"
+        return setup_folder(self.data_dir, "hermes") / ".hermes"
 
     def voice_dir(self, name):
         return self.data_dir / "voices" / VOICES[name][0]
@@ -238,7 +436,10 @@ def load(environ=None):
     for tier in TIERS:
         if data["models"].get(tier) == "":
             raise ConfigError(f"models.{tier} cannot be empty")
-    return Config(**data, file=path)
+    settings = Config(**data, file=path)
+    # Never launch a foreign binary through binfmt when a drive moves between machines.
+    check_architecture(settings.data_dir, architecture())
+    return settings
 
 
 def save_skin(path, name):

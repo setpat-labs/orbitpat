@@ -119,6 +119,29 @@ class Session:
             time.sleep(0.005)
         print(f"ok  remembered without being asked: {self.app.remembered}", flush=True)
 
+    def summarise(self):
+        """Keep the ordinary guards running while Quick folds the older exchanges."""
+        from orbitpat.transcript import FULL, RECENT
+
+        app = self.app
+        if not app.summariser.ready():
+            raise RuntimeError("Quick is needed for the conversation summary")
+        for number in range(FULL + 1):
+            if len(app.transcript.turns) > FULL:
+                break
+            self.ask("a longer conversation", f"Tell me about planet number {number + 1}.")
+        if len(app.transcript.turns) <= FULL:
+            raise RuntimeError("too few exchanges for a summary")
+        deadline = time.monotonic() + 120
+        while len(app.transcript.turns) > RECENT:
+            if time.monotonic() > deadline or app.state == "error":
+                raise RuntimeError("the conversation was not summarised")
+            app.root.update()
+            time.sleep(0.005)
+        if len(app.transcript.turns) != RECENT or not any(text.strip() for text in app.transcript.summary):
+            raise RuntimeError("empty conversation summary")
+        print("ok  the conversation summary is filled", flush=True)
+
     def run(self):
         app = self.app
         app.sample_start()
@@ -131,6 +154,7 @@ class Session:
         fact = "How many moons does Mars have?"
         if app.wiki.file():
             self.ask("Wikipedia is searched", fact, "Wikipedia")
+        self.summarise()
         for slot in ("quick", "everyday", "deep"):
             if app.config.model_path(slot).is_file():
                 app.set_mode(slot)

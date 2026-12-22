@@ -74,6 +74,7 @@ class Fixture(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.data = Path(folder.name).resolve()
+        (self.data / ".architecture").write_text(config.architecture() + "\n")
         self.config = Config(data_dir=self.data)
         for name in ("models/quick.gguf", "models/everyday.gguf", "models/deep.gguf", "colibri/coli"):
             path = self.data / name
@@ -488,6 +489,10 @@ for line in sys.stdin:
         self.assertEqual(len(replies), 2)
 
     def test_memory_the_recogniser_gives_back_is_overwritten(self):
+        python = self.config.speech_python
+        python.parent.mkdir(parents=True)
+        python.symlink_to(sys.executable)
+        (python.parent.parent / "pyvenv.cfg").write_text("home = /usr/bin\n")
         with mock.patch.object(speech.sandbox, "command", return_value=["box"]) as box:
             speech.Speech(self.config)._hear_command("whisper", self.data / "whisper")
         self.assertEqual(box.call_args.kwargs["environment"], {"MALLOC_PERTURB_": "85"})
@@ -557,7 +562,8 @@ class HermesTest(Fixture):
         python = home / "installs/v1/environments/a/venv/bin/python"
         for folder in (python.parent, home / "installs/v1/locks", home / "hermes-agent", home / "sessions"):
             folder.mkdir(parents=True)
-        python.touch()
+        python.symlink_to(sys.executable)
+        (python.parent.parent / "pyvenv.cfg").write_text("home = /usr/bin\n")
         (home / ".env").touch()
         hermes = agent.Hermes(self.config)
         (self.data / "models/quick.gguf").unlink()
@@ -582,6 +588,7 @@ class HermesTest(Fixture):
         for tier in ("fast", "fast", "balanced", "deep", "fast"):
             request = hermes.reply("Hello", turns(5), tier).split(" ", 1)[1]
             request = json.loads(request)
+            self.assertGreater(request.pop("deadline"), time.monotonic())
             self.assertRegex(request.pop("today"), r"^\w+day, \d+ \w+ \d{4}$")
             more = {"tier": tier, "small": tier == "fast", "saved": False}
             self.assertEqual(request, {"words": "Hello", "history": turns(5), **more})

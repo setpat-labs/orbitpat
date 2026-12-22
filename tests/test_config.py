@@ -52,6 +52,7 @@ class ConfigTest(unittest.TestCase):
         program = settings.data_dir / "llama-vulkan/llama-server"
         program.parent.mkdir(parents=True)
         program.touch()
+        (settings.data_dir / ".architecture").write_text(config.architecture() + "\n")
         with mock.patch.object(config, "vulkan_ready", return_value=False):
             self.assertFalse(settings.gpu, "both builds are installed, but there is no chip to use")
             self.assertEqual(settings.llama_dir, settings.data_dir / "llama")

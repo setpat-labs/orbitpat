@@ -20,7 +20,7 @@ from ..wiki import Wiki
 from .audio_check import AudioCheck
 from .chat import MOST_TURNS
 from .common import MAX_QUESTION
-from .hands_free import HandsFree, end
+from .hands_free import HandsFree
 from .keys import Keys, names
 from .layout import Layout
 from .pointer import Pointer
@@ -37,6 +37,7 @@ ICONS = Path(__file__).resolve().parent.parent / "icons"
 class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Remember, WorldMap):
     def __init__(self, config):
         self.config = config
+        self.closed = False
         self.speech_engine = Speech(config)
         self.hermes = agent.Hermes(config)
         self.asker = models.backend(config)
@@ -92,6 +93,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.turn = 0
         self.request = processes.Request()
         self.detector = None
+        self.pending_detector = None
+        self.detector_lock = threading.Lock()
         self.chats = 0  # Counts them, so that nothing of an earlier one is loaded again.
         self.mic = self.mic_open = None  # The recorder, and the same once it has delivered something.
         self.mic_level = 0.0
@@ -152,6 +155,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
 
     def next_request(self):
         self.turn += 1
+        self.retire_detector()
         self.request.cancel()
         self.request = processes.Request()
 
@@ -173,29 +177,38 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         return thread
 
     def pump(self):
-        while not self.events.empty():
-            turn, key, data = self.events.get()
-            if key == "note" or (isinstance(turn, int) and (key, data) == ("fail", "note")):
-                self.note_jobs -= 1
-                self.mind_memory()
-            if isinstance(turn, Memory):
-                self.memory_event(turn, key, data)
-            elif key == "armed" and turn != self.turn:
-                end(data[0])  # Stop between the detector becoming ready and the microphone opening.
-            elif (key, data) == ("fail", "map"):
-                pass  # The answer does without it, in a conversation too.
-            elif key == "map":
-                # Stopping the voice advances the counter but keeps the answer and its map.
-                if self.turns and self.turns[-1] is data[0]:
-                    self.chart_of, self.chart = data
-            elif turn == self.turn and not (self.auto and self.auto_event(key, data)):
-                self.handle(key, data)
-        self.show_draft()
-        self.update_view()
-        if self.state in QUIET and self.advice == self.note_warning and not (self.page or self.reading or self.auto):
-            self.shown_warning = self.note_warning
-        self.cv.pointer.rest()
-        self.timers["pump"] = self.root.after(70, self.pump)
+        try:
+            while not self.closed and not self.events.empty():
+                turn, key, data = self.events.get()
+                if key == "note" or (isinstance(turn, int) and (key, data) == ("fail", "note")):
+                    self.note_jobs -= 1
+                    self.mind_memory()
+                if isinstance(turn, Memory):
+                    self.memory_event(turn, key, data)
+                elif key == "armed":
+                    self.detector_ready(turn, *data)
+                elif (key, data) == ("fail", "map"):
+                    pass  # The answer does without it, in a conversation too.
+                elif key == "map":
+                    # Stopping the voice advances the counter but keeps the answer and its map.
+                    if self.turns and self.turns[-1] is data[0]:
+                        self.chart_of, self.chart = data
+                elif turn == self.turn and not (self.auto and self.auto_event(key, data)):
+                    self.handle(key, data)
+            if self.closed:
+                return
+            self.show_draft()
+            self.update_view()
+            if (
+                self.state in QUIET
+                and self.advice == self.note_warning
+                and not (self.page or self.reading or self.auto)
+            ):
+                self.shown_warning = self.note_warning
+            self.cv.pointer.rest()
+        finally:
+            if not self.closed:
+                self.timers["pump"] = self.root.after(70, self.pump)
 
     def handle(self, key, data):
         if self.checking and self.check_event(key, data):
@@ -302,6 +315,9 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.timers["animate"] = self.root.after(delay, self.animate)
 
     def close(self):
+        if self.closed:
+            return
+        self.closed = True
         processes.closing.set()
         self.release()
         self.hush()
@@ -310,12 +326,15 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
         self.notes.stop()
         self.leave_memory()
         processes.kill_all()
-        if self.listener:
-            self.listener.join(5)  # Its recorder has ended now, and it must not be the last to know the window.
-        self.speech_engine.stop()
-        for timer in self.timers.values():
-            self.root.after_cancel(timer)
-        self.root.destroy()
+        try:
+            self.asker.close()
+        finally:
+            if self.listener:
+                self.listener.join(5)  # Its recorder has ended now, and it must not be the last to know the window.
+            self.speech_engine.stop()
+            for timer in self.timers.values():
+                self.root.after_cancel(timer)
+            self.root.destroy()
 
     def run(self):
         self.root.mainloop()
