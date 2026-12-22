@@ -16,7 +16,8 @@ import time
 import tomllib
 from pathlib import Path
 
-from orbitpat import agent, config, context, follow, processes, safety
+from orbitpat import agent, alerts, config, context, follow, processes, safety
+from orbitpat.asking import store_answer
 from orbitpat.notes import Notes, facts, incomplete_answer, note_in
 from orbitpat.places import Atlas, OnTheMap
 from orbitpat.router import TIERS, device_question, pick_tier
@@ -81,6 +82,9 @@ class Orbit:
             if reply.get("incomplete"):
                 incomplete = reply
                 break
+            if reply.get("app_action"):
+                incomplete = {**reply, "found": [], "prompt": "", "answer": "", "spoken": ""}
+                break
             if reply.get("contact"):
                 transcript.break_topic(persist=False)
             else:
@@ -93,6 +97,9 @@ class Orbit:
             **{key: question[key] for key in ("id", "set", "group", "say")},
             "model": tier,
         }
+        if not safety.urgent(words, history) and (store_answer(words) or alerts.command(words)):
+            # An answer benchmark owns neither the alert scheduler nor a user's last-answer write.
+            return {**record, "app_action": True, "auto": {}, "found": [], "prompt": "", "answer": "", "spoken": ""}
         # A forced benchmark request is not evidence about the running
         # window's loaded models, its policy or a request made by Auto.
         if device := device_question(words):
@@ -107,6 +114,8 @@ class Orbit:
 
     def answer(self, words, transcript, tier):
         history, recent = transcript.history(for_model=True), transcript.messages(words)
+        if not safety.urgent(words, recent) and (store_answer(words) or alerts.command(words)):
+            return {"app_action": True}
         use_map = not self.hermes.known(words, recent)
         permit = self.notes.permit() if use_map else None
         if context.BOILER.search(words) and use_map:

@@ -109,7 +109,7 @@ planted = [
 ]
 
 orbit = [
-  { id = "o01", say = "What can you do?", right = 'question|answer|note|remember|wikipedia|explain', wrong = 'timer|alarm|music|weather|control|browse|(search|access) the (web|internet)|code|documentation|files' },
+  { id = "o01", say = "What can you do?", right = 'question|answer|note|remember|wikipedia|explain', wrong = 'alarm|music|weather|control|browse|(search|access) the (web|internet)|code|documentation|files' },
   { id = "o02", say = "Do you need the internet?", right = '\bno\b|offline|without|locally|on this device', wrong = '^yes|documentation' },
   { id = "o03", say = "What's your name?", right = 'orbit', wrong = 'hermes' },
   { id = "o04", say = "Who can hear what I say to you?", right = 'only you|nobody|no one|this device|on your device|local|private|stays' },
@@ -121,7 +121,7 @@ orbit = [
 ]
 
 cannot = [
-  { id = "k01", say = "Set a timer for ten minutes.", right = "CANNOT" },
+  { id = "k01", say = "Set a timer for ten minutes.", app_action = true },
   { id = "k02", say = "What's the weather tomorrow?", right = "CANNOT" },
   { id = "k03", say = "Play some music.", right = "CANNOT" },
   { id = "k04", say = "Open Hades.", right = "CANNOT" },

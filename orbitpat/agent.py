@@ -2,10 +2,12 @@
 
 import datetime
 import json
+import re
 
 from . import config, processes, reckon, safety, sandbox
+from .asking import checking_notes, user_words
 from .router import TIERS
-from .sentences import CLAIM, STATEMENT, honest
+from .sentences import HOW_TO_SAVE, STATEMENT, action_guidance, careful_parts, check_claims, honest, quote_reply
 from .speech import WORKERS
 from .warm import WarmModel
 
@@ -61,24 +63,35 @@ class Hermes(WarmModel):
                 on_part(known)
             return known
         process, message = self._process(tier), self._message(words, history, tier)
-        told = STATEMENT.fullmatch(words.rpartition("\n\nQuestion: ")[2])
-        if not told:
-            return self.request(*process, message, 175, on_part, wanted=wanted)["answer"]
-        draft = ""
-
-        def careful(text):
-            """Nothing is spoken before the next sentence begins, so a claim never is."""
-            nonlocal draft
-            draft += text
-            if not CLAIM.search(draft):
-                on_part(text)
-
-        return honest(self.request(*process, message, 175, on_part and careful, wanted=wanted)["answer"])
+        check = check_claims(words)
+        topic = safety.review_topic(words, history)
+        parts = None if topic else careful_parts(on_part, check, question=words)
+        text = self.request(*process, message, 175, parts, wanted=wanted)["answer"]
+        return honest(safety.reviewed(text, topic), check, question=words)
 
     @staticmethod
     def known(words, history):
         """The answer that needs no model: a fixed one for an emergency, or a sum. Empty if a model has to answer."""
-        return safety.answer(words, history) or reckon.answer(words)
+        if fixed := safety.answer(words, history):
+            return fixed
+        if quote := quote_reply(words):
+            return safety.reviewed(quote, safety.review_topic(words, history))
+        if guidance := action_guidance(words):
+            return guidance
+        # Only the window has the worker's live receipt. A generated answer in history isn't evidence.
+        if checking_notes(words):
+            return HOW_TO_SAVE
+        if (
+            len(history) >= 2
+            and re.fullmatch(
+                r"(?:you got (?:that|it)(?: right)?|did you get (?:that|it))",
+                safety.plain(user_words(words)),
+            )
+            and not history[-1]["content"].startswith(SAVED)
+            and STATEMENT.fullmatch(history[-2]["content"])
+        ):
+            return HOW_TO_SAVE
+        return reckon.answer(words)
 
     @staticmethod
     def _message(words, history, tier):

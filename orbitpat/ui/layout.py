@@ -8,7 +8,7 @@ drawing, see Stage.
 import time
 
 from .. import SCREEN_NAME, processes
-from ..scene import SMALL, W, label, measure, roundbox
+from ..scene import SMALL, H, W, label, measure, roundbox
 from ..skins import SKINS
 from .chat import Chat
 from .common import MIC_SECONDS, RESTING, STEP, TURN_SECONDS, Button, badge, badge_width
@@ -106,7 +106,8 @@ class Layout:
 
     def advise(self, text):
         """The line at the bottom."""
-        self.advice = text
+        notice = self.alerts.notice
+        self.advice = text if not notice else notice if text in CAPTIONS else f"{text}\n{notice}"
         self.hints()
 
     def show(self, state, title, body):
@@ -369,17 +370,37 @@ class Layout:
         that is on screen anyway.
         """
         cv, warning = self.cv, self.advice not in CAPTIONS
-        wide, found = measure(cv, self.advice, SMALL), list(found)
+        wide = max((measure(cv, line, SMALL) for line in self.advice.splitlines()), default=0)
+        found = list(found)
         while True:
             x = 40 + sum(measure(cv, name, 24) + 92 for _, name, _ in found)
             if wide <= end - x or not (warning and found):
                 break
             found.remove(next((hint for hint in found if hint[1] == "Undo"), found[-1]))
         fits = wide <= end - x or warning
+        wide = min(wide, end - x) if warning else wide
         middle = min(max(640, x + wide / 2), end - wide / 2)  # In the middle of the window if it can be.
         cv.coords(self.topline, *cv.at(middle, FOOT))
         state = "normal" if fits and (warning or not self.reading) else "hidden"
-        cv.itemconfig(self.topline, text=self.advice, state=state, fill=cv.skin.text if warning else cv.skin.dim)
+        cv.itemconfig(
+            self.topline,
+            text=self.advice,
+            state=state,
+            fill=cv.skin.text if warning else cv.skin.dim,
+            font=cv.font(SMALL),
+            width=max(0, end - x) * cv.k if warning else 0,
+            justify="center",
+        )
+        if warning:
+            top, bottom = cv.at(0, ROW + 36, 0, H - 10)[1::2]
+            for size in range(SMALL, 15, -1):
+                cv.itemconfig(self.topline, font=cv.font(size))
+                bounds = cv.bbox(self.topline)
+                if bounds is None or bounds[3] - bounds[1] <= bottom - top:
+                    break
+            if bounds:
+                # Centre a short caption as usual and lift a taller notice clear of the lower edge.
+                cv.move(self.topline, 0, min(0, bottom - bounds[3]))
         return found
 
     def _pad(self, x, y, arms, tags):

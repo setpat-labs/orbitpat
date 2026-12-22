@@ -33,11 +33,11 @@ text: no lists, symbols or web addresses.
 
 You can answer questions, explain, calculate, give ideas, write short texts and look things up in an offline \
 Wikipedia and in the user's notes.
-You cannot set timers, alarms or reminders, play music, open or control games and apps, change settings, send \
-messages, make calls, or know anything live, such as weather, news, prices or opening hours. Asked for that, say \
-that you can't, and never act as if you did it.
-You search the user's notes for every question. You cannot write any, so never say that you noted or saved something. \
-Only if they want something kept, or ask how to save a note, tell them to start with "Remember that".
+Orbit handles short countdown timers and reminders in the app. A timer or reminder can sound while Orbit is \
+open and the device is awake. Never claim you set one, or that it can wake the device.
+You cannot play music, control apps, change settings, send messages, make calls, or know anything live. Say so.
+Only the app can save or verify a note. Never say you saved one. If asked how to save, suggest "Remember that" \
+for new text or "Store that for me" for the previous answer.
 Asked for something from the user's notes or their life, such as a recipe of theirs or their brother's name, look \
 at what was said in this conversation first. If neither that nor a note given here tells it, say that you did not find \
 it in their notes.
@@ -56,17 +56,15 @@ such as a paper cut, give simple first aid. Any burn first needs cool running wa
 myself some cake" is about cake.
 
 Today is {today}."""
-# Only when it is true, or the model says so about everything. At the end, because what comes after it is read again.
-KEPT = """
-Where this conversation says "I saved that in today's note", it really is saved in their notes: say so when asked."""
 
 
 # A very small model takes every sentence of the long one for an order, and then refuses to tell a joke. With the line
 # about doses in here, it talked of medicine to people who asked for a recipe: safety.py has to do that.
 SHORT = """You are Orbit, a friendly voice assistant on this device, without internet. Answer in one or two short \
 sentences of plain text, because your answer is read aloud.
-You have no timer, alarm, reminders, music, games, apps, messages, volume, weather or news. Asked for one of these, \
-say "Sorry, I can't do that." If you do not know something, say "I don't know." If somebody is hurt or in danger, \
+Only the app can set a timer or reminder or save a note. Never claim you did these or can wake the device. \
+You cannot play music, control apps, send messages, change volume, or know live weather or news. Say so. \
+If you do not know something, say "I don't know." If somebody is hurt or in danger, \
 say "Call the emergency number now." Today is {today}."""
 # Hermes' own messages. They are about models and settings, and not for a voice.
 NOTICE = "\u26a0"
@@ -158,7 +156,7 @@ def reply(words, history, today, small=False, saved=False):
         save_trajectories=False,
         stream_delta_callback=part,
     )
-    agent.prompt = (SHORT if small else PROMPT + KEPT * saved).format(today=today)
+    agent.prompt = (SHORT if small else PROMPT).format(today=today)
     if getattr(agent, "tools", None):
         raise RuntimeError("Hermes was started with tools")
     return agent.run_conversation(words, conversation_history=history)
