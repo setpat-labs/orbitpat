@@ -56,6 +56,7 @@ CITIES = (
 CHALLENGE = (r"(?:they )?are all in the (?:north|south)",)
 EXPLANATION = "I can show offline maps of countries and larger towns. I need a matching name and sometimes a region."
 REJECTED = f"For a different place, please request a new map by name. {CLARIFY}"
+NAME_PLACE = f"I need you to name the place. {CLARIFY}"
 ORIGIN = f"I need the starting town. {CLARIFY}"
 CHANGED = "The starting town changed. Which two towns should I measure between?"
 COMPLETE = "Please ask in one question, naming each town and its country or region."
@@ -90,6 +91,7 @@ class _History:
     messages: tuple
     depth: int
     turns: tuple = ()
+    restoring: bool = False
     recaps: tuple = ()  # Must agree with the original markers before a selection can use them.
 
     @property
@@ -101,7 +103,7 @@ class _History:
         return self.messages[-1]["content"]
 
     def earlier(self):
-        return _History(self.messages[:-2], self.depth - 1, self.turns[:-1], self.recaps)
+        return replace(self, messages=self.messages[:-2], depth=self.depth - 1, turns=self.turns[:-1])
 
     def before_recap(self):
         return replace(self.earlier(), recaps=(*self.recaps, (self.words, self.answer))).relevant()
@@ -115,7 +117,11 @@ class _History:
             pending = recent.earlier().relevant()
             if pending.clarifying:
                 return pending
-        if recent.clarifying and (replay(recent.previous) or APART.fullmatch(recent.previous)):
+        if (
+            recent.clarifying
+            and recent.answer != NAME_PLACE
+            and (replay(recent.previous) or APART.fullmatch(recent.previous))
+        ):
             pending = recent.earlier().relevant()
             if pending.clarifying:
                 return pending
@@ -214,7 +220,7 @@ def restore_depths(turns):
             if map_topic(turn.words) == "last":
                 turn.map_depth = max(turn.map_depth, last_lookup_depth)
             continue
-        if turn.map_credit or turn.answer == CLARIFY and map_reference(turn.words):
+        if turn.map_credit or turn.answer == NAME_PLACE or turn.answer == CLARIFY and map_reference(turn.words):
             turn.map_depth = previous.map_depth + 1
             if before_clip and replay(turn.words):
                 turn.map_depth += before_clip
@@ -287,7 +293,7 @@ def _before(history, atlas, notes):
     if turn and (not turn.map_credit or turn.answer == REJECTED or not atlas.load()):
         return None
     words = history.words
-    earlier = history.earlier().relevant()
+    earlier = replace(history.earlier().relevant(), restoring=bool(turn) or history.restoring)
     intent = _intent(words, earlier, atlas)
     if intent[0] == "ordinary":
         return None
@@ -324,6 +330,14 @@ def _place(history, atlas, notes, before):
     """The single place meant by the previous question, or supported by a note."""
     if before:
         return before.places[0] if len(before.places) == 1 else None
+    # A saved map can be recomputed from public names. A new search cannot
+    # supply the note proof that a historical map depended on.
+    if history.restoring:
+        return None
+    if history.turns:
+        turn = history.turns[-1]
+        if turn.withheld and not turn.note_files:
+            return None
     asked, answer = history.words, history.answer
     names = {name for name in IN.findall(answer) if atlas.named(name)[0] and not atlas.named(name)[1]}
     if len(names) != 1:
@@ -365,6 +379,86 @@ def replay(words):
 
 def map_reference(words):
     return replay(words) not in ("", "locate")
+
+
+def inherits_place(words):
+    """Recognize saved map requests whose places can come from the preceding exchange."""
+    for text in phrasings(words):
+        if replay(text) or any(rule.fullmatch(text) for rule in (OTHER_END, APART, BELONGS)):
+            return True
+        kind, parts = question(text)
+        if kind and any(re.fullmatch(f"{MEANT}|there", name, re.I) for name in parts.groups() if name):
+            return True
+    return False
+
+
+def _relative_slots(kind, parts):
+    return [
+        key for key in ("ab" if kind == "far" else "a") if kind and re.fullmatch(f"{MEANT}|there", parts[key], re.I)
+    ]
+
+
+def missing_private_place(words, prior, atlas):
+    """Only step in when the current request needs a place the lookup could not establish."""
+    kind, parts = question(words)
+    slots = _relative_slots(kind, parts)
+    reference = replay(words)
+    if not slots and not reference and not any(rule.fullmatch(normalized(words)) for rule in (OTHER_END, APART)):
+        return ""
+    if _intent(words, prior, atlas)[0] == "ordinary":
+        return ""
+    source = prior.marker_source(atlas)[0] if reference else prior
+    if not (source.previous and source.turns and source.turns[-1].withheld):
+        return ""
+    if not atlas.load():
+        return UNAVAILABLE
+    if len(slots) == 1 or reference in (*SINGULAR, "pronoun", "locate"):
+        return NAME_PLACE
+    return COMPLETE
+
+
+def resume_place(words, prior, atlas):
+    """Use the place the user supplied, without searching notes or reading the preceding answer."""
+    if not prior.clarifying or prior.answer != NAME_PLACE:
+        return None
+    kind, reply = _intent(words, prior, atlas)
+    if kind == "reply":
+        request, replies = prior.pending(atlas)
+        return _named_place(request, [*replies, reply], atlas)
+    return None
+
+
+def _named_place(request, replies, atlas):
+    if not atlas.load():
+        return Found((), answer=UNAVAILABLE)
+    kind, parts = question(request.words)
+    if kind == "far":
+        slots = _relative_slots(kind, parts)
+        if len(slots) != 1:
+            return Found((), answer=COMPLETE)
+        (slot,) = slots
+        role = ways(parts)["ab".index(slot)]
+        clues = [
+            reply
+            for reply in replies
+            if not reply.get("a")
+            and (reply.get("endpoint") is None or role in ("from", "to") and reply["endpoint"] == int(role == "to"))
+        ]
+        town = _corrected("", clues, atlas).place
+        if town:
+            a, b = (town, parts["b"]) if slot == "a" else (parts["a"], town)
+            if measured := atlas.between(a, b, parts["unit"], ways(parts)):
+                return measured
+    elif replay(request.words) or len(_relative_slots(kind, parts)) == 1:
+        if replies and not replies[-1].get("a"):
+            reference = replay(request.words)
+            name = _clue(replies[-1]["b"], atlas)
+            places, doubt = atlas.named(name, countries=reference not in TOWNS, separate_regions=True)
+            if len(places) == 1 and not doubt:
+                return atlas.describe(places, kind or "show")
+            if town := _corrected("", [reply for reply in replies if not reply.get("a")], atlas).place:
+                return atlas.describe([town], kind or "show")
+    return Found((), answer=NAME_PLACE)
 
 
 def local(words, prior, *, installed=True, atlas=None):
@@ -761,6 +855,10 @@ def split_start(words):
     return start if start and _possible_town(start["a"]) else None
 
 
+def split_prompt(parts):
+    return f"What is the destination from {parts['a']}?"
+
+
 def confirmed_pair(words, prior, atlas=None, *, tracing=False):
     """Recognize a short pair after an origin change or a split with an open endpoint."""
     if not re.search(r" (?:to|and) ", words, re.I):
@@ -824,7 +922,7 @@ def explain(words, prior, atlas, *, once):
             return UNAVAILABLE
         if once:
             return "Please give both the starting town and destination in one question."
-        return f"What is the destination from {parts['a']}?"
+        return split_prompt(parts)
     if once and (
         any(APART.fullmatch(text) for text in phrasings(words))
         or retry_request(words)
@@ -992,6 +1090,8 @@ def _geography(words, prior, atlas, notes, intent, *, saved=""):
     if kind == "reply":
         request, replies = prior.pending(atlas)
         replies.append(reply)
+        if request.answer == NAME_PLACE:
+            return _named_place(request, replies, atlas)
         if start := split_start(request.previous):
             distance = saved if saved.startswith("In a straight line,") else ""
             return _distance(start, replies, atlas, distance) if atlas.load() else None
@@ -1041,9 +1141,7 @@ def _it(text, history, atlas, notes):
             return None
         text = "Show me a map of it"
     kind, parts = question(text)
-    keys = [
-        key for key in ("ab" if kind == "far" else "a") if kind and re.fullmatch(f"{MEANT}|there", parts[key], re.I)
-    ]
+    keys = _relative_slots(kind, parts)
     if len(keys) != 1:
         return None
     before, topic = _marker_context(history, atlas, notes) if reference else (_before(history, atlas, notes), "")

@@ -7,7 +7,7 @@ import select
 import subprocess as sp
 import time
 
-from .. import audio, processes
+from .. import audio, follow, processes
 from .common import MAX_QUESTION, TURN_SECONDS
 
 GAP_MS = 650  # Between the end of an answer and the next listening, so that Orbit does not hear itself.
@@ -139,6 +139,8 @@ class HandsFree:
         for process in (self.mic, self.detector):
             if process and process.poll() is None:
                 process.kill()
+        if reason == "Conversation over":
+            self.cancel_place_prompt()
         self.cut_off(failed=state == "error")
         self.show(state, reason, detail or (PAUSED if self.turns else "The microphone is off."))
 
@@ -150,6 +152,7 @@ class HandsFree:
             self.mic.wait()
             if self.listener:
                 self.listener.join(0.4)
+        self.cancel_place_prompt()
         if self.state in ("talking", "playing") and not self.writing:
             self.hush()
             self.retry_voice = not self.wav
@@ -158,6 +161,11 @@ class HandsFree:
         if self.writing:
             self.cut_off()
         self.clear()
+
+    def cancel_place_prompt(self):
+        if self.mode == "hermes" and self.transcript.turns and self.transcript.turns[-1].answer == follow.NAME_PLACE:
+            self.got_reply = False
+            self.transcript.interrupt()
 
     def cut_off(self, *, failed=False):
         """Ends whatever is going on, and forgets an answer that is not complete."""

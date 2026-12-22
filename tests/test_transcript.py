@@ -91,6 +91,170 @@ class TranscriptTest(unittest.TestCase):
                 chat.save()
                 self.assertEqual(Transcript(self.path).turns, [turn(7)])
 
+    def test_legacy_map_history_can_include_private_places_from_before_the_last_map(self):
+        private_map = Turn("How far is it from Porto?", "Hermes", answer="420 kilometres.", found="map (GeoNames)")
+        history = Turn(
+            "Which maps did you show me?", "Hermes", answer="Maps in this conversation showed Lisbon, Madrid, Porto."
+        )
+        public_map = Turn("Show me Lisbon on the map.", "Hermes", answer="Here is Lisbon.", found="map (GeoNames)")
+        last = Turn("Which city did you just show me?", "Hermes", answer="The last map showed Lisbon.")
+        public_history = Turn(history.words, "Hermes", answer="Maps in this conversation showed Lisbon.")
+        unavailable = Turn(history.words, "Hermes", answer="I can't confirm which maps appeared in this conversation.")
+        note = Turn(
+            "Where does my brother live?", "Hermes", answer="Your brother lives in Madrid.", found="Note “Family”"
+        )
+        public_history.map_answer_scope = "public"
+        public_history.public_map_answer = True
+        for exchange in (public_map, public_history, note, private_map, public_map, last, history, unavailable):
+            self.chat.add(exchange)
+        self.chat.save()
+
+        restored = Transcript(self.path)
+        self.assertEqual(restored.turns[-2].answer, history.answer)
+        self.assertEqual(
+            [turn.model_answer for turn in restored.turns],
+            [public_map.answer, public_history.answer, "", "", public_map.answer, "", "", unavailable.answer],
+        )
+        restored.save()
+        reopened = Transcript(self.path)
+        self.assertEqual(reopened.turns[-2].found, history.found)
+        self.assertFalse(reopened.turns[-2].model_answer)
+
+    def test_old_map_miss_and_uncredited_distance_do_not_supply_model_context(self):
+        source = Turn("Where does my brother live?", "Hermes", answer="Your brother lives in Madrid.")
+        miss = Turn("Show me a map of Atlantis.", "Hermes", answer="No Atlantis.", found="map (GeoNames)")
+        recap = Turn("Which city did you just show me?", "Hermes", answer="The last map showed Madrid and Porto.")
+        for pronoun in ("it", "that"):
+            distance = Turn(
+                f"How far is {pronoun} from Porto?",
+                "Hermes",
+                answer="In a straight line, Madrid is about 420 kilometres from Porto. Any real route is longer.",
+            )
+            for credit in ("", "map (GeoNames)"):
+                distance.found = credit
+                self.chat.turns = [source, distance, miss, recap]
+                self.chat.save()
+                restored = Transcript(self.path)
+                self.assertEqual(restored.turns, self.chat.turns)
+                self.assertEqual([turn.model_answer for turn in restored.turns], ["", "", miss.answer, ""])
+                restored.save()
+                self.assertNotIn("Madrid", str(Transcript(self.path).messages("Why?")))
+
+    def test_an_explicit_local_scope_survives_conflicting_records_and_missing_credit(self):
+        reply = Turn("Show me that on the map.", "Hermes", answer="Madrid is in Spain.")
+        self.chat.add(reply)
+        self.chat.save()
+        good = json.loads(self.path.read_text())
+        for scopes in (
+            [[0, "local"]],
+            [[0, "local"], [0, "public"]],
+            [[0, "public"], [0, "local"]],
+            [[0, "local"], [0, "unsupported"]],
+        ):
+            with self.subTest(scopes=scopes):
+                self.path.write_text(json.dumps({**good, "map_answer_scopes": scopes}))
+                restored = Transcript(self.path)
+                self.assertEqual(restored.history()[-1]["content"], reply.answer)
+                self.assertFalse(restored.turns[0].model_answer)
+                restored.save()
+                self.assertEqual(json.loads(self.path.read_text())["map_answer_scopes"], [[0, "local"]])
+                self.assertFalse(Transcript(self.path).turns[0].model_answer)
+
+    def test_a_relative_location_stays_local_after_its_private_source_is_removed(self):
+        source = Turn("Where does my brother live?", "Hermes", answer="Your brother lives in Madrid.", found="Note")
+        split = Turn("How far is it from Hamburg to", "Hermes", answer="What is the destination from Hamburg?")
+        ordinary = Turn("What do birds eat?", "Hermes", answer="Seeds.")
+        for pronoun in ("it", "that"):
+            reply = Turn(f"Show me {pronoun} on the map.", "Hermes", answer="Madrid is in Spain.")
+            self.chat.turns = [source, reply, split, ordinary]
+            self.chat.save()
+            restored = Transcript(self.path)
+            self.assertEqual(restored.turns, self.chat.turns)
+            self.assertEqual([turn.model_answer for turn in restored.turns], ["", "", split.answer, ordinary.answer])
+            restored.remove(restored.turns[0])
+            restored.save()
+            self.assertEqual(json.loads(self.path.read_text())["map_answer_scopes"], [[0, "local"]])
+            self.assertFalse(Transcript(self.path).turns[0].model_answer)
+
+    def test_only_a_matching_public_recap_record_with_valid_scope_has_authority(self):
+        recap = Turn("Which maps did you show me?", "Hermes", answer="Maps showed Madrid and Porto.")
+        recap.map_answer_scope = "public"
+        recap.public_map_answer = True
+        self.chat.add(recap)
+        self.chat.save()
+        good = json.loads(self.path.read_text())
+        self.assertEqual(Transcript(self.path).turns[0].model_answer, recap.answer)
+        for changes in (
+            {"public_map_answers": None},
+            {"public_map_answers": [[0, recap.words, "Maps showed other places."]]},
+            {"public_map_answers": good["public_map_answers"] * 2},
+            {"map_answer_scopes": [[0, "local"], [0, "public"]]},
+            {"map_answer_scopes": [[0, "public"], [0, "local"]]},
+            {"map_answer_scopes": [[0, "unsupported"], [0, "public"]]},
+            {"map_answer_scopes": [[True, "public"]]},
+            {"map_answer_scopes": {"0": "public"}},
+        ):
+            with self.subTest(changes=changes):
+                self.path.write_text(json.dumps({**good, **changes}))
+                restored = Transcript(self.path)
+                self.assertEqual(restored.turns[0].answer, recap.answer)
+                self.assertFalse(restored.turns[0].model_answer)
+                restored.save()
+                self.assertFalse(Transcript(self.path).turns[0].model_answer)
+
+    def test_a_legacy_map_recap_stays_local_when_its_earlier_turn_rolls_out(self):
+        old = Turn("Where does my brother live?", "Hermes", answer="Madrid.", found="Note “Family”")
+        self.chat.add(old)
+        for i in range(39):
+            self.chat.add(Turn(f"Question {i}", "Hermes", answer=f"Answer {i}"))
+        recap = Turn("Which maps did you show me?", "Hermes", answer="Maps showed Madrid and Porto.")
+        self.chat.add(recap)
+        self.chat.save()
+
+        restored = Transcript(self.path)
+        self.assertNotIn(old, restored.turns)
+        self.assertEqual(restored.history()[-1]["content"], recap.answer)
+        self.assertNotIn("Madrid", str(restored.messages("Do you remember what we talked about?")))
+        self.assertNotIn(recap.words, str(restored.messages("Do you remember what we talked about?")))
+        runner = mock.Mock()
+        runner.run.return_value = json.dumps({"answer": "The user asked about maps."})
+        self.assertEqual(Summariser.ask(runner, restored.turns[-1], lambda: False), "")
+        runner.run.assert_not_called()
+
+    def test_unverified_saved_summary_is_kept_locally_alongside_new_summary(self):
+        self.fill(10)
+        data = json.loads(self.path.read_text())
+        legacy = "The user asked about a relative in Madrid."
+        data["summary"] = [legacy]
+        self.path.write_text(json.dumps(data))
+        chat = Transcript(self.path)
+        self.assertEqual(chat.summary, [legacy])
+        self.assertNotIn("Madrid", str(chat.messages("Do you remember?")))
+        for i in range(9):
+            chat.fold(chat.turns[0], f"Sentence {i} " + "word " * 100)
+        reopened = Transcript(self.path)
+        self.assertEqual(reopened.summary, chat.summary)
+        self.assertEqual(reopened.summary[0], legacy)
+        self.assertNotIn("Madrid", str(reopened.messages("What is Mars?")))
+        self.assertIn("Sentence 8", str(reopened.messages("What is Mars?")))
+        reopened.clear()
+        self.assertFalse(Transcript(self.path).summary)
+
+    def test_summary_count_requires_a_matching_saved_model_suffix(self):
+        self.chat.summary = ["The user discussed Madrid."]
+        self.chat._summary_local = 1
+        self.chat.add(Turn("What do birds eat?", "Hermes", answer="Seeds."))
+        self.chat.fold(self.chat.turns[0], "The user asked about birds.")
+        good = json.loads(self.path.read_text())
+        chat = Transcript(self.path)
+        self.assertIn("birds", str(chat.messages("Why?")))
+        self.assertNotIn("Madrid", str(chat.messages("Why?")))
+        for changes in ({"summary_eligible": 2}, {"model_summary": None}):
+            self.path.write_text(json.dumps({**good, **changes}))
+            restored = Transcript(self.path)
+            self.assertEqual(restored.summary, good["summary"])
+            self.assertFalse(restored.messages("Why?"))
+
     def test_a_file_without_a_summary_is_fine(self):
         self.fill(1)
         self.path.write_text(json.dumps({"turns": json.loads(self.path.read_text())["turns"]}))
@@ -119,7 +283,9 @@ class TranscriptTest(unittest.TestCase):
         self.assertEqual([m["role"] for m in messages], ["user", "assistant"] * (1 + RECENT))
 
     def test_only_questions_about_the_past_get_a_reminder(self):
-        self.fill(2)
+        for i in range(2):
+            self.chat.add(Turn(f"Question {i}", "Hermes", answer=f"Answer {i}"))
+        self.chat.save()
         for words in ("What were we talking about yesterday?", "Do you remember my dog?", "What is Mars?"):
             self.assertEqual(len(self.chat.messages(words)), 4, "a new conversation has no past")
             again = Transcript(self.path).messages(words)
@@ -127,6 +293,16 @@ class TranscriptTest(unittest.TestCase):
         reminder = Transcript(self.path).messages("What did I tell you?")[-1]["content"]
         self.assertIn("Yes, I remember", reminder)
         self.assertIn("Question 0 Question 1", reminder)
+
+    def test_restored_note_answers_never_reach_model_recall(self):
+        """After restart a note credit has no file proof. Its exchange stays local, the question included."""
+        self.fill(2)
+        for words in ("What were we talking about yesterday?", "What is Mars?"):
+            again = repr(Transcript(self.path).messages(words))
+            for i in range(2):
+                self.assertNotIn(f"Question {i}", again)
+                self.assertNotIn(f"Answer {i}", again)
+        self.assertEqual(len(Transcript(self.path).history()), 4, "the window still shows both exchanges")
 
     def test_the_beginning_rarely_changes(self):
         """What llama.cpp has read before costs no time, as long as everything before it is the same."""

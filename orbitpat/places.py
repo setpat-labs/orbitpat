@@ -282,6 +282,9 @@ def map_subject(name):
     return looks_like_name(name) and not re.fullmatch(other, name, re.I)
 
 
+MAP_HISTORY_UNAVAILABLE = "I can't confirm which maps appeared in this conversation."
+
+
 def map_topic(words):
     """A question about the map itself, or an explicit request for a map of a place. No file access."""
     if match(LAST_MAP, words):
@@ -465,7 +468,7 @@ class Atlas:
         topic = map_topic(words)
         if topic in ("last", "history"):
             if not shown:
-                return "I can't confirm which maps appeared in this conversation."
+                return MAP_HISTORY_UNAVAILABLE
             # Only drawn places can enter the answer. Other records merely
             # tell us when a bare name would leave the location unclear.
             asked = topic == "history" and match(HISTORY, words).groupdict().get("names")

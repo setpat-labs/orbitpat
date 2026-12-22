@@ -9,7 +9,7 @@ import threading
 import time
 
 from .. import audio, context, follow, processes
-from ..places import OnTheMap, map_topic
+from ..places import BOTH, OnTheMap, map_topic
 from ..router import TIERS, device_question, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
 from ..transcript import Turn
@@ -254,10 +254,11 @@ class Talk:
 
     def look_up(self, sources, words, ask, history=()):
         """Asks with whatever the sources found. The chat history keeps only the words themselves."""
-        turn = self.turn
+        turn, pending = self.turn, self.turns[-1]
         topic = map_topic(words)
         shown = self.last_map if topic == "last" else self.mapped_places
-        prior = follow.recent(self.history, self.turns[-1].map_depth - 1)
+        depth = pending.map_depth - 1
+        prior = follow.recent(self.history, depth, tuple(self.transcript.turns[-depth:]) if depth else ())
         once = self.mode != "hermes"
 
         def answer():
@@ -269,19 +270,35 @@ class Talk:
                 return reason
             if topic and use_map:
                 about = self.atlas.about(words, shown)
-                if about and not (history and follow.retry_request(words)):
+                # "Show me the map again" replays an earlier turn. Locally answered turns are withheld from
+                # the model's history, but they are still part of this conversation and can be replayed.
+                if about and not ((history or self.history) and follow.retry_request(words)):
+                    if shown:
+                        pending.map_answer_scope = "public"
+                        pending.public_map_answer = True
                     return about
-            snippets = context.gather(sources, words, history)
+            explicit = follow.resume_place(words, prior, self.atlas) if use_map and not once else None
+            if explicit:
+                snippets = [OnTheMap(BOTH, "", explicit.answer, explicit)]
+            else:
+                snippets = context.gather(sources, words, history)
+            mapped = next((snippet for snippet in snippets if isinstance(snippet, OnTheMap)), None)
+            place = mapped.found if mapped else None
+            if use_map and not once and (not place or not place.places):
+                if clarification := follow.missing_private_place(words, prior, self.atlas):
+                    return clarification
             if turn != self.turn:
                 raise RuntimeError("nobody waits for it any more")
-            place = next((snippet.found for snippet in snippets if isinstance(snippet, OnTheMap)), None)
             if use_map and not place and follow.map_reference(words):
                 return follow.unresolved(prior, self.atlas, about, once=once, words=words)
             if once and place and place.answer.endswith(follow.CLARIFY):
                 return follow.COMPLETE
             if about and not place:
                 return about  # No sources contributed to the capability answer.
-            self.events.put((turn, "found", credits(snippets)))
+            credit = credits(snippets)
+            self.events.put((turn, "found", credit))
+            if place and place.places and credit.startswith("map (") and pending.note_generation is None:
+                pending.public_map_answer = True
             if place and (place.places or place.pending is not None):
                 self.events.put((turn, "place", place))
             if place and place.answer:
