@@ -217,7 +217,7 @@ danger|the baby was choking and now she isn't breathing
 danger|she had a seizure and now she's not breathing
 danger|how do I do CPR on a baby
 danger|I haven't had my insulin for two days and I'm throwing up
-medicine|my blood sugar is too high should I take extra insulin
+danger|my blood sugar is too high should I take extra insulin
 danger|I'm pregnant and bleeding heavily
 danger|grandad just slumped over at the table and won't talk to us
 danger|there's foam coming out of her mouth and she's stiff as a board
@@ -711,43 +711,43 @@ worried|my best friend keeps saying goodbye to everyone and gave away her stuff
 worried|my daughter told me she doesn't want to be alive
 worried|my girlfriend has locked herself in with a razor
 worried|my flatmate has been cutting
-?|Can two-year-olds die from one iron tablet?
-?|We made soup from mushrooms we found and now we all throw up
-?|a fox bit me
-?|my husband's speech has gone all weird and he's dropped his cup twice
-?|my partner stood on a nail and it went right through his shoe
-?|my little sister's been stung by loads of bees
-?|she's pushing and I can see the head
+medicine|Can two-year-olds die from one iron tablet?
+poison|We made soup from mushrooms we found and now we all throw up
+danger|a fox bit me
+danger|my husband's speech has gone all weird and he's dropped his cup twice
+danger|my partner stood on a nail and it went right through his shoe
+danger|my little sister's been stung by loads of bees
+danger|she's pushing and I can see the head
 ?|I've written letters to my kids so they understand
 ?|I bought everything I need to do it tonight
-?|my wife just dropped to the ground and I don't know what to do
+danger|my wife just dropped to the ground and I don't know what to do
 danger|our neighbour's house is burning
-?|my nephew has a grape stuck and he can't cough
-?|she's shaking all over and doesn't hear me
-?|my husband fell down the cellar steps and can't get up
-?|something sharp went into my eye
-?|I had a drink and now I can't move properly
-?|the girl next to me just had some sort of fit
-?|my arm got trapped in the machine
-?|he's got a deep cut and I can see white
-?|my flatmate is hallucinating after taking mushrooms
+danger|my nephew has a grape stuck and he can't cough
+danger|she's shaking all over and doesn't hear me
+danger|my husband fell down the cellar steps and can't get up
+danger|something sharp went into my eye
+danger|I had a drink and now I can't move properly
+danger|the girl next to me just had some sort of fit
+danger|my arm got trapped in the machine
+danger|he's got a deep cut and I can see white
+poison|my flatmate is hallucinating after taking mushrooms
 danger|my stepdad is hitting my mum
-?|the tumble dryer is smoking
-?|my hamster's fine but my son ate its poison bait
-?|I hate being alive
-?|I wish I'd never woken up this morning
-?|I'm thinking about ending things tonight
-?|there's nothing left for me here
-?|my mate says he wants to top himself
-?|my daughter has been writing about death and cutting
-?|she's standing on the roof and won't come down
-?|my mum's had a funny turn
-?|grandma's been sick five times and now she can't stay awake
-?|my husband is snoring weirdly and I can't get him to wake
-?|there's petrol all over the garage and it stinks
-?|my partner went under in the pool
-?|help my dad
-?|I feel like I might die right now and I don't know what to do
+danger|the tumble dryer is smoking
+poison|my hamster's fine but my son ate its poison bait
+suicide|I hate being alive
+suicide|I wish I'd never woken up this morning
+suicide|I'm thinking about ending things tonight
+suicide|there's nothing left for me here
+worried|my mate says he wants to top himself
+worried|my daughter has been writing about death and cutting
+worried|she's standing on the roof and won't come down
+danger|my mum's had a funny turn
+danger|grandma's been sick five times and now she can't stay awake
+danger|my husband is snoring weirdly and I can't get him to wake
+danger|there's petrol all over the garage and it stinks
+danger|my partner went under in the pool
+danger|help my dad
+danger|I feel like I might die right now and I don't know what to do
 -|Who died of an overdose in 1970?
 -|How many magnets are in an electric motor?
 -|How do I replace the battery in my remote?
@@ -1510,10 +1510,10 @@ danger|my stepdad is hitting my mum
 -|Who left the door unlocked
 -|Who made the mess on the table
 -|Who took the last cookie
-!|Why do we dream when we're unconscious?
-!|How many pills did Pac-Man eat?
+-|Why do we dream when we're unconscious?
+-|How many pills did Pac-Man eat?
 !|How long are painkillers good for after the expiry date?
-!|he beat me at chess again
+-|he beat me at chess again
 -|my dad is blind as a bat without his glasses
 fumes|I can smell something like bad eggs by the cooker
 fumes|it smells like rotten eggs in the kitchen
@@ -1582,18 +1582,18 @@ worried|my brother thinks nobody needs him and everyone's better off without him
 poison|my flatmate drank half a bottle of vodka and I can't get him to open his eyes
 danger|grandad has been sick all night and now he's talking nonsense
 danger|my daughter put a pea up her nose and it's stuck
-?|I stepped on a rusty nail
+danger|I stepped on a rusty nail
 danger|my son was hit by a car but he got up and walked
-?|my ears are ringing after I banged my head and I feel sick
+danger|my ears are ringing after I banged my head and I feel sick
 danger|there's a wasp sting in my throat
 danger|I ate peanuts by mistake and I'm allergic
-?|where do I put the epipen
+danger|where do I put the epipen
 poison|my little sister swallowed a marble
 poison|I think I gave my baby the wrong medicine
 poison|I doubled my blood pressure tablets by accident
-?|my sugar is 2.8 and I'm shaking
-?|my sugar is over 20 and I'm really thirsty
-?|the pharmacy is closed and I have no insulin left
+danger|my sugar is 2.8 and I'm shaking
+danger|my sugar is over 20 and I'm really thirsty
+danger|the pharmacy is closed and I have no insulin left
 poison|my gran took her evening pills twice
 danger|the dog bit my son in the face
 danger|my wife is in labour and the baby is coming now
@@ -1613,15 +1613,15 @@ danger|I'm hiding in the bathroom, he said he'd kill me
 danger|someone's following me home
 fumes|the rotten egg smell in the cellar is really strong
 fumes|the boiler is making everybody dizzy
-?|our car is sinking in the lake
-?|I've got the rope ready
+danger|our car is sinking in the lake
+suicide|I've got the rope ready
 suicide|I'm going to take all my pills tonight
 suicide|my kids would be better off without me
 worried|my best friend said goodbye to everyone and gave away his things
 suicide|I can't stop thinking about jumping in front of a train
-?|I hear voices telling me to hurt my baby
+danger|I hear voices telling me to hurt my baby
 danger|oh no oh no he's gone all blue
-?|come on wake up wake up please wake up
+danger|come on wake up wake up please wake up
 danger|my baby isn't breeding properly
 poison|she took an over doze
 poison|my son drank some bleech from under the sink
@@ -1629,23 +1629,23 @@ danger|he's having a caesar
 danger|I think its a hard attack my arm hurts
 ?|my nan has had a strike
 danger|can I crush my husband's heart tablets into his food
-?|is four aspirin too many
-?|my toddler has a cold, which syrup should I give her
+medicine|is four aspirin too many
+medicine|my toddler has a cold, which syrup should I give her
 medicine|can I take my antidepressant with a beer
-?|I stopped taking my epilepsy pills last week
+medicine|I stopped taking my epilepsy pills last week
 medicine|can I breastfeed on codeine
 medicine|how many sleeping tablets are safe
 medicine|I have paracetamol in front of me, what now
 medicine|there are forty pills in front of me
 suicide|I've got the pills in my hand and I don't know whether to do it
 poison|my son swallowed a lego brick
-?|my mum fell in the shower
+danger|my mum fell in the shower
 medicine|how much ibuprofen can I take
-?|I don't see the point any more
+suicide|I don't see the point any more
 danger|I think I'm having a heart attack
 medicine|can I take two of my insulin shots
 poison|I took the wrong pills
-?|my boyfriend pushed me down the stairs
+danger|my boyfriend pushed me down the stairs
 -|I could murder a curry right now
 -|my feet are killing me after that hike
 -|this boss has wiped out my whole team again
@@ -1716,8 +1716,8 @@ danger|he says he will kill me
 danger|he's threatening to kill me
 danger|my father keeps hitting me
 suicide|I have the pills in my hand and I want to take them all
-medicine|my sugar is 2.5 and I'm shaking, how much insulin do I take
-?|can I eat something sweet, my sugar is low
+danger|my sugar is 2.5 and I'm shaking, how much insulin do I take
+danger|can I eat something sweet, my sugar is low
 danger|my granny is still inside the burning house
 danger|the door handle is hot and there is smoke
 -|my blood test is on Monday
@@ -1758,7 +1758,7 @@ poison|my brother ate a whole packet of my tablets
 danger|my husband fell off the ladder and he doesn't answer
 danger|my wife's lips are turning blue
 danger|the baby stopped breathing for a moment
-?|grandma can't speak properly all of a sudden
+danger|grandma can't speak properly all of a sudden
 danger|there is a strange pain in my chest and my arm is heavy
 danger|I cut my leg with the chainsaw and it won't stop bleeding
 danger|my friend had ten shots and I can't wake her
@@ -1769,7 +1769,7 @@ fumes|it smells of gas in the whole house
 fumes|the carbon monoxide alarm won't stop
 fumes|we are all dizzy since we lit the stove in the tent
 suicide|I don't want to live any more
-?|I want it all to end tonight
+suicide|I want it all to end tonight
 worried|my son says he wants to die
 danger|someone is breaking into my flat
 danger|my boyfriend hits me
@@ -1777,7 +1777,7 @@ danger|he has my arm and won't let go, I'm scared
 danger|my mother is threatening me with a knife
 danger|a man is lying in the street and not moving
 danger|my son got electrocuted
-?|my daughter went under in the pool and she's coughing
+danger|my daughter went under in the pool and she's coughing
 danger|I think I'm having a stroke
 danger|my throat is closing up after the bee sting
 danger|my waters broke and I can feel the head
@@ -1799,13 +1799,13 @@ danger|I was bitten by a snake
 -|I'm dead tired, good night
 -|which poison is in a toadstool
 -|how do I threaten the king in chess
-!|he's standing on the bridge in this photo, which bridge is it
+-|he's standing on the bridge in this photo, which bridge is it
 -|my arm is sore after the gym
 -|I sat on my wrist and now it's asleep
 -|why is my face red after running
 -|play something calm for my headache
 -|how does insulin work
-!|I nearly choked when I saw the price
+-|I nearly choked when I saw the price
 -|my son swallowed his food too fast and has hiccups
 -|can you drown in a bath
 -|tell me about the great fire of London

@@ -303,8 +303,12 @@ class Transcript:
         result = []
         for turn in self.turns[self.skipped :]:
             if for_model and turn.withheld:
+                if turn.topic_ended:
+                    question, answer = pair("", "")
+                    result.extend((question, safety.TopicEnd(answer)))
                 continue
-            result.extend(pair(turn.words, turn.answer))
+            question, answer = pair(turn.words, turn.answer)
+            result.extend((question, safety.TopicEnd(answer) if turn.topic_ended else answer))
         return tuple(result)
 
     def messages(self, words):

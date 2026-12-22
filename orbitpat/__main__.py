@@ -81,6 +81,8 @@ def main(arguments=None):
                 bench.run(settings)
         except Exception as error:
             print(f"Check failed: {error or type(error).__name__}", file=sys.stderr)
+            if isinstance(error, FileNotFoundError):
+                print("Run ./install.sh in the Orbitpat source folder to check files and programs.", file=sys.stderr)
             return 1
         print("Everything checked works.")
         return 0

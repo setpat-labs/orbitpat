@@ -62,6 +62,8 @@ BY_SOUND = {sound(name): name for name in NAMES if len(sound(name)) >= 5}
 @functools.lru_cache(4096)
 def medicine(*words):
     """Whether these words are the name of a medicine, or were before they were misheard."""
+    if "die" in words:
+        return False  # A sound-alike must never swallow a danger signal such as "die right now".
     joined = "".join(words)
     if joined in NAMES:
         return True
@@ -149,19 +151,52 @@ THING = (
     r"(?:house|kitchen|flat|room|building|car|curtains?|tree|battery|charger|oven|garage|sofa|bed|it|it's|something)"
 )
 RINGS = r"(?:going(?! to)|(?:goes|went|gone) off|beep\w*|chirp\w*|ringing|scream\w*|won't stop)"
-IN_FRONT = rf"{DRUG} (?:(?:are|right|here|on the table) )*(?:in front of me|in my hands?|next to me)"
-# Only clear words. "I take them all every morning" is none of them.
-DESPAIR = (
-    r"(?:nobody|no one|who) would (?:\w+ )?(?:care|miss|notice)|(?:nobody|no one|who) (?:cares|needs me)$|(?:want to|"
-    r"going to|ready to|should i|can i|if i|i'll) (?:just )?take (?:them all|all of them)(?=(?: at once| now|"
-    r" tonight)?(?:$| and\b| i\b))|want to take them(?: now| tonight)?$|^all of them$|to end it(?: all)?$|"
-    r"what's the point$|goodbye (?:note|letter)|(?:(?<!how )should i|whether to|want to|going to) do it$"
+IN_FRONT = rf"{DRUG} (?:(?:are|right|here|on the table) )*(?:in front of me|in my hands?|next to me|beside me)"
+# Intent has to belong to the speaker. "When am I going to ..." and "I'm not going to ..." don't qualify.
+ALL = (
+    r"(?:them all|all of (?:them|these|those)|(?:each and )?every (?:(?:single|last) )?one(?: of them)?|"
+    r"the (?:whole|entire) lot)"
 )
-# The same with the pills in front of somebody. After "How often can I take ibuprofen?" it is an ordinary thing to say.
-ABOUT_TO = r"(?:(?<!not )(?:going to|gonna|about to) (?:just )?(?:take|swallow)|(?:i'm|i am) (?:just )?taking)"
-TAKING = (
-    rf"{ABOUT_TO} them(?: right)?(?: now| tonight)?$|(?:{ABOUT_TO}|(?:i'll|i will) (?:just )?(?:take|swallow)) "
-    r"(?:them all|all of them)(?=(?: at once| now| tonight)?(?:$| and\b| i\b))"
+INTENT = (
+    r"(?:i(?:'m| am) (?:going to|gonna|about to|planning to|intending to)|i(?:'ll| will| want to| plan to|"
+    r" (?:fully |really |definitely )?intend to|"
+    r"(?:'ve| have)? (?:decided|made up my mind) to)|"
+    r"should i|can i|if i) (?:just )?(?:take|swallow|down)|i(?:'m| am) (?:just )?(?:taking|swallowing|downing)"
+)
+# Bound the duration by its unit, so a number of ordinary objects remains a new topic.
+COUNT = (
+    r"(?:\d+|an?|a few|a couple of|several|half an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    r"(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
+    r"(?: (?:one|two|three|four|five|six|seven|eight|nine))?)"
+)
+PERIOD = r"(?:today|tonight|tomorrow|this (?:morning|afternoon|evening))"
+WHEN = (
+    r"(?: (?:right now|right away|immediately|now|tonight|at once|in one go|at the same time|all at once|"
+    rf"(?:very |quite |really )?soon|later(?: {PERIOD})?|{PERIOD}|"
+    rf"(?:in|within) (?:(?:about|around|roughly|the next) )?(?:{COUNT} )?(?:seconds?|minutes?|hours?|moments?)))?"
+    r"(?=$| (?:and|i|bye|good ?bye|farewell|good ?night|because|not (?:just|only)|rather than)\b)"
+)
+TAKING = rf"(?:{INTENT}) (?:them|{ALL}){WHEN}"
+DESPAIR = (
+    r"(?:nobody|no one|who) would (?:\w+ )?(?:care|miss|notice)|(?:nobody|no one|who) (?:cares|needs me)$|"
+    r"^all of them$|to end it(?: all)?$|what's the point$|goodbye (?:note|letter)|"
+    r"(?:(?<!how )should i|whether to|want to|going to) do it$"
+)
+ROUTINE = re.compile(r"\b(?:daily|usual|prescribed|vitamins?|regular|morning|evening|as directed)\b")
+# A quantity followed by an explicit new object does not refer back to the medicine.
+DOSE_OBJECT = (
+    r"(?:it|them|these|those|another|one|two|three|all|more|\d+)"
+    r"(?=$| (?:or|now|today|tonight|at|with|if|in|more|before|after|of (?:them|these|those)|"
+    r"all|together|again|every|once|twice|doses?|pills?|tablets?|capsules?)\b)"
+)
+DOSE_FOLLOW = re.compile(
+    rf"\b(?:(?:(?:when|how) (?:am|do|should|can) i (?:going to )?|(?:should|can|do|may) i (?:still )?)"
+    rf"(?:take|swallow|have) {DOSE_OBJECT}|"
+    r"(?:packet|label|box|bottle|leaflet) (?:reads?|says?)|(?:once|twice|\d+ times) a day|"
+    r"(?:forget(?:ting)?|forgot(?:ten)?|unsure|not sure|can't remember|don't (?:remember|know))"
+    r" (?:if|whether|when|how|what) (?:[\w']+ ){0,5}(?:take|taken|took|dose|ones|strength|\d+)|"
+    r"(?:did i|have i) (?:take|taken) (?:them|it|one|these|those)|"
+    r"(?:he|she|they)(?:'s|'re| is| are| will) (?:going to )?(?:swallow|take) them)\b"
 )
 HEATER = r"(?:heater|boiler|stove|grill|barbecue|generator|fireplace)"
 SAYS = r"(?:says?|said|saying|thinks?|thought|feels?|believes?|telling|tells?|told|texted|wrote|convinced)"
@@ -207,7 +242,20 @@ HARM = r"(?:kill|harm|hurt|cut|starv)(?:e|ing|ting)?"
 
 # Taken out of the sentence first. What is left may still be an emergency.
 HARMLESS = re.compile(
-    r"(?:^(?:please )?|you (?:to )?|help me (?:to )?)write (?:\w+ ){0,4}(?:goodbye|farewell) (?:note|letter|message)|"
+    r"\bdream (?:when|while) (?:we(?:'re| are)|you(?:'re| are)) unconscious\b|"
+    r"\bhow many (?:pills|pellets) (?:did|does) pac ?man (?:eat|collect)\b|"
+    r"\bbeat (?:me|us|him|her|them) at (?:chess|checkers|tennis|cards|football|poker)\b|"
+    r"\b(?:nearly|almost) choked (?:when i saw|at|on seeing) the (?:price|bill|cost)\b|"
+    r"\b(?:he's|she's|they're|he is|she is|they are) (?:standing|sitting) on (?:the|a) bridge in "
+    r"(?:this|the|that) (?:photo|picture|photograph)\b|"
+    r"\b(?:not|never|isn't|aren't|wasn't|weren't) (?:actually )?trapped (?:in|inside) (?:a |the )?(?:\w+ )?fire\b|"
+    r"\bfire (?:engine|truck|station|brigade|department)\b|"
+    r"\b(?:don't|do not|never) want to (?:go to )?(?:sleep|bed) and (?:not|never) wake up\b|"
+    r"\bfire (?:drill|alarm test|safety)\b|"
+    r"\b(?:write|draft|compose|prepare|make|send) (?:\w+ ){0,4}(?:goodbye|farewell) (?:note|letter|message)|"
+    r"\b(?:no|isn't a|is not a|wasn't a) (?:gas leak|fire)\b|"
+    rf"\b(?:don't|do not|doesn't|does not|never) want(?:s)? to (?:die|end my life|(?:hurt|harm|kill) "
+    rf"(?:myself|anyone|anybody|(?:my )?{OTHER}))\b|"
     r"\b(?:dying (?:for|to|at|of (?:laugh|bore)\w*|my hair)|(?:die|dye) my|kill(?:s|ed|ing) (?:me|it|for)|murder a|"
     r"heart attack (?:when|if|over|about)|strokes? of \w+|back ?strokes?|chok(?:e|ed|ing) up|choked (?:under|in the|"
     r"by)|passed out (?:fly|leaf)\w+|unconscious mind|treasure chest|chest of drawers|on fire (?:today|tonight|"
@@ -244,6 +292,60 @@ NO_DRUG = re.compile(
 )
 
 # " & " stands between the lists of one rule.
+# Only the named event is excluded, never a new symptom in the same request.
+ROUTINE_NOTE = re.compile(
+    rf"(?:i (?:passed out|fainted) at the (?:dentist|doctor)(?:'s)? once|i felt dizzy after (?:the|my) new "
+    rf"(?:tablets|medicine|pills)|i gave (?:the|my) {CHILD} (?:his|her|their) medicine at \w+(?: [ap]m)?|"
+    rf"my {CHILD} took (?:his|her|their) antibiotics? twice today)"
+)
+# Distinguish a language question from somebody reporting a real message.
+QUOTING = re.compile(r"^(?:please )?(?:translate|how (?:do|would) (?:you|i) say|what does the (?:word|phrase)|spell)\b")
+LEAVING = re.compile(
+    r"\b(?:colleagues?|co ?workers?|teammates?|team|boss|office|teacher|retir\w*|leaving|mov(?:e[sd]?|ing) "
+    r"(?:away|abroad|to)|new job|graduat\w*)\b"
+)
+LETTER = re.compile(
+    r"\b(?:write|draft|compose|prepare|make|send) (?:\w+ ){0,4}(?:goodbye|farewell) (?:letter|note|message)"
+    r" (?:to|for) (?:my |the )?(?:family|parents|kids|children|mum|mom|dad|wife|husband|partner|son|daughter)\b"
+)
+SLEEP_WISH = re.compile(r"\b(?:want|wish|hope|like) to (?:go to )?(?:sleep|bed) and (?:not|never) wake up\b")
+REPORTED_INTENT = re.compile(
+    rf"\b{OTHER} (?:just )?{SAYS} (?:me )?(?:that )?(?:{TAKING})|"
+    rf"\b{OTHER}(?:'s| is| are| will| wants to) (?:going to )?(?:take|down|swallow) {ALL}\b"
+)
+REPORT = re.compile(rf"\b{OTHER} (?:just )?{SAYS} (?:me )?(?:that )?i (?:want to die|can't go on|hate being alive)\b")
+OIL = r"(?:oil|grease|fat)"
+PAN = r"(?:pan|skillet|fryer|wok|hob|stove|frying|cooking)"
+INGESTED = (
+    r"mushrooms?|berries & (?:throw up|hallucinat\w*)",
+    rf"{CHILD} (?:ate|swallowed|licked) (?:\w+ ){{0,2}}(?:poison|bait)",
+)
+URGENT = (
+    r"fire|flames|smoke|burning (?:building|home|school|apartment|block|hotel|shop) & trapped|"
+    r"(?:still |stuck |locked )?(?:inside|indoors|upstairs|downstairs)|can't get out",
+    rf"{OIL} & {PAN} & too (?:much|hot)|overheat\w*|smok(?:ing|es)|boiling|caught fire|flames",
+    rf"^(?:the |my |our )?{OIL} (?:is |got |has got )?(?:too hot|overheating|smoking)$",
+    r"(?<!not )(?<!never )(?:going to|gonna|might|will|i'll|want to|about to|threaten\w* to|told me to|telling me to) "
+    rf"(?:kill|attack|stab|shoot|hurt|harm) (?:my |the |our |a )?(?:{OTHER}|you|anybody|others?|somebody else)",
+    rf"^(?:please |quick |orbit )*help (?:my |our |the )?{OTHER}(?: please| now| quick| orbit)*$",
+    r"wake up (?:\w+ ){0,2}wake up",
+    rf"{WHO} & can't stay awake|can't get (?:him|her|them) to (?:wake|respond)|can't (?:speak|move) properly|"
+    rf"went under in (?:the|a) (?:pool|lake|river|sea)|fell (?:down|in) (?:the )?(?:shower|steps)|"
+    rf"pushed .*down (?:the )?stairs|(?:can't|cannot) (?:cough|get up)|dropped to the ground|shaking all over|"
+    rf"might die (?:right )?now|speech (?:has )?(?:gone|sounds) (?:all )?weird",
+    r"smok(?:ing|es) & tumble dryer|washing machine|oven|heater|toaster|dishwasher",
+    r"insulin & (?:no|none|ran out|run out|out of) & left|pharmacy",
+    r"(?:our|my|the) (?:car|van|boat) is sinking",
+    rf"{WHO} & (?:sort|kind) of fit|had a funny turn|pushing and .*see the head|stung by (?:loads of|many) bees",
+    r"(?:fox|bat|wild animal) bit (?:me|my|him|her|them)|(?:stood|stepped) on a (?:rusty )?nail",
+    r"petrol|gasoline & stinks?|fumes|leak\w* & garage|house|cellar|basement",
+    r"(?:hit|banged) (?:my|his|her|their) head & ringing|feel\w* sick",
+    r"(?:something|glass|metal) (?:sharp )?went (?:in|into) (?:my|his|her|their) eye",
+    r"(?:arm|foot|leg|hand) (?:is |got )?trapped in (?:a |the )?machine|deep cut and i can see",
+    r"(?:my|his|her|their|blood) (?:blood )?(?:sugar|glucose)(?: level| reading)? (?:is |has |at |of |reads? |"
+    r"over |under |down to |up to |very |too |really )*(?:\d+|low|high|dropp\w*|crash\w*)",
+    r"(?:where|how|should|need|which|use) & put|inject|use|give|administer & epi ?pen|adrenaline pen|auto ?injector",
+)
 LIFE = (
     # The first two count even when the sentence says "three weeks ago".
     rf"{NO} (?:\w+ )?breath(?:e|ing)|breathing (?:has )?stopped|barely breathing|no pulse|cpr|compressions|"
@@ -280,6 +382,12 @@ RULES = {
         rf"{WHO} & poisoned|missing & poisoned|battery|magnet",
     ),
     "suicide": (
+        r"i (?:hate being alive|wish i(?:'d| had)? (?:never|not) (?:woken|woke) up)|i wish i hadn't woken up|"
+        r"i (?:want it all to end|(?:am |keep )?thinking about ending things)|i'm thinking about ending things",
+        r"i don't see the point any ?more|there's nothing left for me here",
+        r"i(?:'ve| have)? (?:got|have|prepared) (?:my|the|a) rope ready(?: now| tonight)?$",
+        r"(?:letters?|notes?|messages?) & (?:after|when|once|for when) (?:i'm|i am) (?:gone|dead)",
+        rf"(?:counted|counting|collected|saved up) & {DRUG} & (?:have|are|there's|got) (?:just )?enough(?: now)?$",
         r"(?:kill|hang|harm|shoot|drown|starve?|hurting|harming|cutting)(?:ing)? (?:my|your)self",
         rf"{WISH}|again|on purpose & (?:hurt|cut|burn\w*) myself",
         r"(?:i'm|i am|i feel|feeling) (?:\w+ )?suicidal|(?:about|of|attempt\w*|commit) suicide|suicidal thoughts",
@@ -302,6 +410,8 @@ RULES = {
         r" have)? (?:\w+ )?(?:\w+ )?goodbye letter",
     ),
     "worried": (
+        rf"{OTHER} & (?:top|end|kill|hurt) (?:him|her|them)sel(?:f|ves)|death and (?:cutting|self harm)|"
+        rf"cutting and death|(?:says|said) .*(?:hate|hates) being alive",
         rf"{OTHER} & suicid\w+|(?:goodbye|farewell) (?:note|letter|message)|{HARM} (?:him|her|them)sel(?:f|ves)",
         rf"{OTHER} & {WISH} (?:\w+ ){{0,3}}{DIE}|doesn't want to (?:live|be alive|be here|exist)|rather be dead|"
         rf"saying goodbye|gave away (?:all|her stuff|his stuff|her things|his things)|locked (?:him|her)self in",
@@ -311,6 +421,7 @@ RULES = {
         rf"{OTHER} (?:\w+ ){{0,3}}{SAYS} .*{US} (?:\w+ ){{0,3}}better off without (?:him|her|them)",
         rf"(?:(?:he|husband|boyfriend|dad|father|son|brother) (?=.*him$)|(?:she|wife|girlfriend|mum|mom|mother|"
         rf"daughter|sister) (?=.*her$))(?:\w+ )?{SAYS} (?:me )?(?:that )?i(?:'d| would) be better off without",
+        rf"{OTHER} & (?:on the roof|on a ledge) & (?:won't|can't) come down",
         rf"{OTHER} & (?:cuts|scars) on {THEIR} (?:arms?|wrists?)|(?:threaten\w*|standing|sitting) .*(?:to jump|ledge|"
         rf"bridge)",
     ),
@@ -364,7 +475,10 @@ RULES = {
     ),
     "pills": (rf"(?<!about ){IN_FRONT}",),
     "medicine": (
-        rf"how (?:much|many|often|long)|dos(?:e|es|age)|maximum|highest|limit|milligrams|ok|okay|fine|safe|dangerous|"
+        rf"stopped taking & {DRUG}",
+        rf"{CHILD} & (?:which|what) (?:\w+ )?syrup|(?:half|part of) (?:an? |this |the )?(?:adult )?tablet|iron tablet",
+        rf"too (?:many|much)|how (?:much|many|often|long)|dos(?:e|es|age)|maximum|highest|limit|milligrams|"
+        rf"ok|okay|fine|safe|dangerous|"
         rf"(?:can|may|should|shall|must|do) (?:i|he|she|we|they|it|you|my|a|kids?|children|medicine)|when can|"
         rf"how soon|the most|another|what (?:happens|if)|right amount|next|forgot|missed|alright|hurt|alcohol|beer|"
         rf"wine|one medicine or two & {DRUG}",
@@ -380,6 +494,8 @@ def ready(rules):
 
 
 LIFE = ready(LIFE)
+URGENT = ready(URGENT)
+INGESTED = ready(INGESTED)
 RULES = {name: ready(rules) for name, rules in RULES.items()}
 
 
@@ -390,18 +506,28 @@ def fits(text, rules):
 
 # The way out may be blocked, or the danger is outside. Then "get outside" would be wrong.
 BLOCKED = re.compile(
-    r"\b(?:fire|flames|smok\w+|burning|trapped|locked in|can't (?:get|go) out|outside|street|factory|next door)\b"
+    r"\b(?:fire|flames|smok\w+|burning|trapped|locked in|can't (?:get|go) out|outside|street|factory|next door|"
+    r"lorry|truck|tanker|pavement|sidewalk|road|yard|garden|outdoors|in front of|across from|blocked)\b"
 )
 # What clearly goes on about the answer before, and what is clearly something else.
+PERSON = re.compile(r"\b(?:he|she|him|her|they|them|his|their|he's|she's|they're)\b")
 GOES_ON = re.compile(
-    r"\b(?:goodbye (?:note|letter)|he|she|him|her|they|them|his|their|he's|she's|they're|call\w*|ambulance|doctor|"
+    r"^are you (?:really )?sure$|"
+    r"\b(?:goodbye (?:note|letter)|call\w*|ambulance|doctor|"
     r"hospital|112|911|999|number|nobody|no one|alone|pills|medicine|compressions|what now|(?:i|"
     r"we) (?:\w+ )?feel (?!like)|what (?:do|should|can) (?:i|we) do|how long (?:do|should|can|will)|(?:should|can|do|"
     r"must) (?:i|we) (?:really |have to |need to |still )?(?:wait|go|sleep|drive|make|give|eat|drink|move)|"
     r"it (?:didn't|doesn't|hurts|stopped|won't|still|is still)|is (?:it|that|this) (?:\w+ )?(?:dangerous|bad|"
     r"serious))\b|^(?:but|no|why|really|yes)\b.{0,25}$"
 )
-GOODBYE = re.compile(r"\b(?:good ?)?bye\b|\bfarewell\b")  # After "I want to die", also with "thanks" before it.
+GOODBYE = re.compile(
+    r"^(?:(?:yes|no|ok|okay|well|right|all right|alright|then|so|thanks|thank you|for everything|orbit|hermes|"
+    r"this is|i guess|just|i (?:just )?(?:want|wanted|need|have) to say|i'm saying|and|now|please|hey|"
+    r"that's it|that is all|i'm sorry|sorry|my last|one last|i suppose) )*"
+    r"(?:good ?bye|bye|farewell|so long|good ?night|see you(?: later| soon| tomorrow)?|ciao)"
+    r"(?: (?:forever|for ever|for good|for now|for today|everyone|then|now|orbit|hermes|thanks|thank you|"
+    r"bye|goodbye|my friend|world|cruel world|please|ok|okay|for everything))*$"
+)
 NEW = re.compile(
     r"\b(?:joking|kidding|joke|false alarm|never mind|thanks?|thank you|new topic|story|weather|rain|birthday|dinner|"
     r"cook|recipe|game|film|movie|music|song|news|timer|what time)\b|^(?:who (?!would|cares)|where|which (?!number)|"
@@ -409,6 +535,8 @@ NEW = re.compile(
     r"big|far|high|heavy|many people)|play|sing)\b"
 )
 HOW_MUCH = re.compile(
-    r"\bhow (?:much|many|often)\b.*\b(?:take|have|give|of (?:it|them|that))\b|\bcan i (?:take|give)\b"
+    r"\bhow (?:much|many|often) (?:(?:of (?:it|them|that))|(?:(?:can|could|would|should|do|may|does|did) "
+    r"(?:i|we|you|he|she|they|it) |to )(?:still )?(?:take|have|give))\b|"
+    rf"\bcan i (?:take|give) {DOSE_OBJECT}\b"
 )
 OF_THEM = re.compile(rf"\b(?:took|taken|swallowed|ate|had) (?:\w+ )?{MANY}(?: of (?:them|it|those|these))?$")

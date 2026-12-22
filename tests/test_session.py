@@ -2,8 +2,10 @@
 
 import json
 import os
+import select
 import signal
 import sys
+import textwrap
 import threading
 import time
 from unittest import mock
@@ -36,6 +38,11 @@ class Handler(BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         note("reads", json.dumps(request))
         self.do_GET()
+        if os.path.exists({log!r} + ".eof"):
+            self.connection.shutdown(1)
+            while not os.path.exists({log!r} + ".received"):
+                time.sleep(0.001)
+            os._exit(0)
         if os.path.exists({log!r} + ".broken"):
             os._exit(1)
     def log_message(self, *arguments):
@@ -58,8 +65,27 @@ for line in sys.stdin:
         urllib.request.urlopen("http://127.0.0.1:18549/", json.dumps({"question": request}).encode()).read()
     except OSError:
         pass
+    # Observe exit here only in tests of a dead server.
     print(json.dumps({"answer": "An answer."}), flush=True)
 """
+
+# The fake server writes valid HTTP headers before it exits. EOF alone does
+# not mean that its parent can observe process exit. Wait in the test client.
+WAIT_FOR_EXIT = """
+import os, select
+with open(LOG) as f:
+    pid = int([line.split()[-1] for line in f if " starts " in line][-1])
+try:
+    fd = os.pidfd_open(pid)
+except ProcessLookupError:
+    pass
+else:
+    try:
+        assert select.select([fd], [], [], 5)[0], "server did not exit"
+    finally:
+        os.close(fd)
+"""
+
 
 BISCUIT = [{"role": "user", "content": "My dog is called Biscuit."}]
 SILENT = HERMES.replace('    print(json.dumps({"part": "An "}), flush=True)\n', "")  # No word before the whole answer.
@@ -311,9 +337,90 @@ class SessionTest(Fixture):
         self.assertLess(time.monotonic() - began, 40)
         self.assertEqual([did for _, did in self.seen()].count("starts"), 3)
 
-    def test_a_model_that_ends_at_every_question_is_tried_twice(self):
-        self.hermes.command = stand_in(self.data, hermes=SILENT)
+    def failing_server(self, client):
         (self.data / "log.broken").touch()
+        wait = WAIT_FOR_EXIT.replace("LOG", repr(str(self.log)))
+        client = client.replace(
+            "    # Observe exit here only in tests of a dead server.", textwrap.indent(wait, "    ")
+        )
+        self.hermes.command = stand_in(self.data, hermes=client)
+
+    def test_complete_http_before_server_exit_is_an_answer(self):
+        (self.data / "log.eof").touch()
+        parts = []
+        try:
+            self.assertEqual(self.hermes.reply("Hi", [], "balanced", parts.append), "An answer.")
+            self.assertEqual(parts, ["An "])
+            self.assertEqual([did for _, did in self.seen()].count("starts"), 1)
+            pid = int(self.log.read_text().split(" starts ")[-1].split()[0])
+            fd = os.pidfd_open(pid)
+            try:
+                self.assertFalse(select.select([fd], [], [], 0)[0])
+            finally:
+                os.close(fd)
+        finally:
+            (self.data / "log.received").touch()
+
+    def conversation(self, outcome, prefix="", after_exit=False):
+        # Real conversation.py and session.py, with a tiny stand-in for the
+        # cached Hermes API. Its failure result can contain speakable text.
+        source = self.data / "fake"
+        source.mkdir(exist_ok=True)
+        wait = ""
+        if after_exit:
+            (self.data / "log.broken").touch()
+            wait = textwrap.indent(WAIT_FOR_EXIT.replace("LOG", repr(str(self.log))), "        ")
+        (source / "run_agent.py").write_text(f"""
+import urllib.request
+class AIAgent:
+    def __init__(self, **options):
+        self.part = options["stream_delta_callback"]
+    def run_conversation(self, words, conversation_history):
+        self.part({prefix!r})
+        with urllib.request.urlopen("http://127.0.0.1:18549/", b"{{}}") as response:
+            response.read()
+{wait}
+        return {outcome!r}
+""")
+        command = stand_in(self.data)
+        self.hermes.command = lambda models: [
+            *command(models)[:-2],
+            str(speech.WORKERS / "conversation.py"),
+            str(source),
+        ]
+
+    def test_explicit_transport_failure_is_never_an_answer(self):
+        for prefix, retry, starts in [("", True, 2), ("An ", True, 1), ("", False, 1)]:
+            with self.subTest(prefix=prefix, retry=retry):
+                self.hermes.stop()
+                self.log.write_text("")
+                self.conversation(
+                    dict(
+                        final_response="Check your settings.",
+                        failed=True,
+                        completed=False,
+                        error="failed",
+                        failure_reason="timeout",
+                        failure_retryable=retry,
+                    ),
+                    prefix,
+                )
+                parts = []
+                with self.assertRaisesRegex(RuntimeError, "did not answer"):
+                    self.hermes.reply("Hi", [], "balanced", parts.append)
+                self.assertEqual(parts, [prefix] if prefix else [])
+                self.assertEqual([did for _, did in self.seen()].count("starts"), starts)
+                self.assertIsNone(self.hermes.process)
+
+    def test_confirmed_completion_survives_subsequent_server_exit(self):
+        self.conversation(dict(final_response="An answer.", completed=True, failed=False), "An ", after_exit=True)
+        parts = []
+        self.assertEqual(self.hermes.reply("Hi", [], "balanced", parts.append), "An answer.")
+        self.assertEqual(parts, ["An "])
+        self.assertEqual([did for _, did in self.seen()].count("starts"), 1)
+
+    def test_a_model_that_ends_at_every_question_is_tried_twice(self):
+        self.failing_server(SILENT)
         with self.assertRaisesRegex(RuntimeError, "did not answer"):
             self.hermes.reply("Hi", [], "balanced")
         self.assertEqual([did for _, did in self.seen()].count("starts"), 2)
@@ -321,8 +428,7 @@ class SessionTest(Fixture):
     def test_a_model_that_ends_while_it_answers_is_an_error_at_once(self):
         tries_for_minutes = HERMES.replace("        pass\n", "        import time; time.sleep(60)\n")
         self.assertNotEqual(tries_for_minutes, HERMES)
-        self.hermes.command = stand_in(self.data, hermes=tries_for_minutes)
-        (self.data / "log.broken").touch()
+        self.failing_server(tries_for_minutes)
         began = time.monotonic()
         with self.assertRaisesRegex(RuntimeError, "did not answer"):
             self.hermes.reply("Hi", [], "balanced")
@@ -381,6 +487,42 @@ class SessionTest(Fixture):
                 fits.assert_called_once_with("deep")
             self.assertEqual([model for model, event in self.seen() if event == "starts"], ["everyday.gguf"])
 
+    def test_a_preload_timer_that_fires_during_start_cannot_unload_the_answered_model(self):
+        hermes = self.hermes
+        fire, entered = threading.Event(), threading.Event()
+        unload = hermes._unload
+        observed = []
+
+        def expired(process):
+            if fire.wait(10):
+                observed.append((threading.current_thread() is hermes.timer, hermes.lock.locked()))
+                entered.set()
+                unload(process)
+
+        with mock.patch.object(agent, "UNLOAD_AFTER", 0), mock.patch.object(hermes, "_unload", expired):
+            hermes.load([], "balanced")
+        timer, worker = hermes.timer, hermes.process
+        poll = worker.poll
+
+        def during_start():
+            # _start checks the preloaded worker under the lock, before _dispatch cancels the timer.
+            fire.set()
+            self.assertTrue(entered.wait(5))
+            return poll()
+
+        try:
+            with mock.patch.object(worker, "poll", during_start):
+                self.assertEqual(hermes.reply("Hi", [], "balanced"), "An answer.")
+        finally:
+            fire.set()
+            timer.join(5)
+        self.assertFalse(timer.is_alive())
+        self.assertEqual(observed, [(True, True)])
+        self.assertIs(hermes.process, worker)
+        self.assertEqual(hermes.reply("Again", [], "balanced"), "An answer.")
+        self.assertIs(hermes.process, worker)
+        self.assertEqual([did for _, did in self.seen()].count("starts"), 1)
+
     def test_without_a_question_it_leaves_memory(self):
         with mock.patch.object(agent, "UNLOAD_AFTER", 0.1):
             self.hermes.load([], "balanced")
@@ -401,7 +543,7 @@ class SessionTest(Fixture):
 
     def test_a_server_that_stops_is_not_an_answer(self):
         """Hermes then returns a sentence about steps and settings, which must not be read aloud."""
-        (self.data / "log.broken").touch()
+        self.failing_server(HERMES)
         parts = []
         with self.assertRaisesRegex(RuntimeError, "did not answer"):
             self.hermes.reply("Hi", [], "balanced", parts.append)
@@ -409,6 +551,7 @@ class SessionTest(Fixture):
         started = [did for _, did in self.seen()].count("starts")
         self.assertEqual(started, 1, "a second try would say the beginning again")
         (self.data / "log.broken").unlink()
+        self.hermes.command = stand_in(self.data)
         self.assertEqual(self.hermes.reply("Hi", [], "balanced"), "An answer.", "the next question recovers")
 
     def test_a_model_that_cannot_load_is_an_error(self):

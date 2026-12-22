@@ -27,6 +27,7 @@ def fake_paplay(test, folder):
 
 # A microphone that does what the file "mic" says: "speech" is a moment of silence, a second of sound, and
 # silence again,
+# "held speech" keeps sending sound after the initial silence,
 # "noise" is sound without end, "gone" is a device that has disappeared, "stalled" is one that sends nothing,
 # "late" is one that needs a second for its first sample.
 # Anything else is silence.
@@ -44,8 +45,9 @@ while True:
     if mode == "stalled":
         time.sleep(0.01)
         continue
-    spoken = spoken + 1 if mode == "speech" else 0
-    os.write(1, loud if mode == "noise" or 100 < spoken <= 130 else quiet)
+    spoken = spoken + 1 if mode in ("speech", "held speech") else 0
+    audible = mode == "noise" or (spoken > 100 and (mode == "held speech" or spoken <= 130))
+    os.write(1, loud if audible else quiet)
     time.sleep(0.001)
 """
 # Speaks the language of workers/endpoint.py: sound is speech, and three silent blocks after it are a pause.
@@ -77,7 +79,9 @@ def fake_mic(test, folder, app):
     mode.write_text("silence")
     _program(test, folder, "parec", PAREC)
     command = [sys.executable, "-u", "-c", DETECTOR]
-    app.speech_engine.start_detector = lambda: processes.start(command, stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
+    app.speech_engine.start_detector = lambda **options: processes.start(
+        command, stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0, **options
+    )
     return mode.write_text
 
 

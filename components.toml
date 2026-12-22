@@ -6,6 +6,8 @@
 # needs     other components that come along with this one.
 #
 # Every file is pinned by address and sha256. An unpacked archive is checked before unpacking.
+# Native archives name an ELF file to verify and have one table per architecture.
+# A pending review of one build overrides the component's clearance for that build only.
 
 [[component]]
 id = "llama-cpp"
@@ -21,12 +23,21 @@ cleared = true
 decision = "licence report 2026-12-16"
 
 [[component.file]]
-url = "https://github.com/ggml-org/llama.cpp/releases/download/b13361/llama-b13361-bin-ubuntu-x64.tar.gz"
-sha256 = "873e899923e62c25cf0619b2ce06af144f1442c0ebc6d80501e91a9e1f6066bb"
-size = 24399106
 path = "llama"
 unpack = "tar"
 strip = 1
+elf = "llama-server"
+
+[component.file.build.x86_64]
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b13361/llama-b13361-bin-ubuntu-x64.tar.gz"
+sha256 = "873e899923e62c25cf0619b2ce06af144f1442c0ebc6d80501e91a9e1f6066bb"
+size = 24399106
+
+[component.file.build.aarch64]
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b13361/llama-b13361-bin-ubuntu-arm64.tar.gz"
+sha256 = "4968070211299844f27eace7a427f02d1dbd67fa1e1eac0d94360c41f1efb01d"
+size = 19857970
+review = { status = "pending", reviewer = "", date = "", sha256 = "4968070211299844f27eace7a427f02d1dbd67fa1e1eac0d94360c41f1efb01d", scope = "aarch64:llama-cpp:local-install" }
 
 [[component]]
 id = "llama-vulkan"
@@ -43,12 +54,21 @@ cleared = true
 decision = "maintainer, 2026-12-17"
 
 [[component.file]]
-url = "https://github.com/ggml-org/llama.cpp/releases/download/b13361/llama-b13361-bin-ubuntu-vulkan-x64.tar.gz"
-sha256 = "8a5ea845a3630203d1e0c5fe492b6e31b148a267374456106e0b6dcfe0259274"
-size = 28895798
 path = "llama-vulkan"
 unpack = "tar"
 strip = 1
+elf = "llama-server"
+
+[component.file.build.x86_64]
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b13361/llama-b13361-bin-ubuntu-vulkan-x64.tar.gz"
+sha256 = "8a5ea845a3630203d1e0c5fe492b6e31b148a267374456106e0b6dcfe0259274"
+size = 28895798
+
+[component.file.build.aarch64]
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b13361/llama-b13361-bin-ubuntu-vulkan-arm64.tar.gz"
+sha256 = "b5a9f8d41f82c24392af56e04a4a9ba852c4362ee5a93976bfd296c920a59fb1"
+size = 24343991
+review = { status = "pending", reviewer = "", date = "", sha256 = "b5a9f8d41f82c24392af56e04a4a9ba852c4362ee5a93976bfd296c920a59fb1", scope = "aarch64:llama-vulkan:local-install" }
 
 [[component]]
 id = "qwen-quick"
@@ -141,12 +161,21 @@ cleared = true
 decision = "licence report 2026-12-16"
 
 [[component.file]]
-url = "https://github.com/JustVugg/colibri/releases/download/v2.4.0/colibri-v2.4.0-linux-x86_64.tar.gz"
-sha256 = "0391c357e8100bdc45c31dfa90aca9968a8012fd359171c6fd174b49ce105a76"
-size = 18855381
 path = "colibri"
 unpack = "tar"
 strip = 0
+elf = "qwen36"
+
+[component.file.build.x86_64]
+url = "https://github.com/JustVugg/colibri/releases/download/v2.4.0/colibri-v2.4.0-linux-x86_64.tar.gz"
+sha256 = "0391c357e8100bdc45c31dfa90aca9968a8012fd359171c6fd174b49ce105a76"
+size = 18855381
+
+[component.file.build.aarch64]
+url = "https://github.com/JustVugg/colibri/releases/download/v2.4.0/colibri-v2.4.0-linux-aarch64.tar.gz"
+sha256 = "42c12f1617d7b97e688c2f04a562769508c0fdaf6c65eca34103ecc6df84c3c8"
+size = 7301440
+review = { status = "pending", reviewer = "", date = "", sha256 = "42c12f1617d7b97e688c2f04a562769508c0fdaf6c65eca34103ecc6df84c3c8", scope = "aarch64:colibri:local-install" }
 
 [[component.file]]
 url = "https://raw.githubusercontent.com/JustVugg/colibri/3f367b9bd0b426db1856948c0df94219e1b1a0b7/NOTICE"
@@ -278,13 +307,22 @@ cleared = true
 decision = "licence report 2026-12-16"
 
 [[component.file]]
-url = "https://files.pythonhosted.org/packages/de/1e/25ec5ab07528c0fbb215a61800a38eca05c8a99445515a02d7fa5debcb32/espeakng_loader-0.2.4-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
-sha256 = "08721baf27d13d461f6be6eed9a65277e70d68234ff484fd8b9897b222cdcb6d"
-size = 10078484
 path = "espeak-ng"
 unpack = "zip"
 strip = 1
 member = "espeakng_loader/"
+elf = "libespeak-ng.so"
+
+[component.file.build.x86_64]
+url = "https://files.pythonhosted.org/packages/de/1e/25ec5ab07528c0fbb215a61800a38eca05c8a99445515a02d7fa5debcb32/espeakng_loader-0.2.4-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "08721baf27d13d461f6be6eed9a65277e70d68234ff484fd8b9897b222cdcb6d"
+size = 10078484
+
+[component.file.build.aarch64]
+url = "https://files.pythonhosted.org/packages/d9/ad/1b768d8daffc2996e07bbcb6f534d8de3202cd75fce1f1c45eced1ce6465/espeakng_loader-0.2.4-py3-none-manylinux_2_28_aarch64.whl"
+sha256 = "d1e798141b46a050cdb75fcf3c17db969bb2c40394f3f4a48910655d547508b9"
+size = 10037736
+review = { status = "pending", reviewer = "", date = "", sha256 = "d1e798141b46a050cdb75fcf3c17db969bb2c40394f3f4a48910655d547508b9", scope = "aarch64:espeak-ng:local-install" }
 
 [[component.file]]
 url = "https://raw.githubusercontent.com/espeak-ng/espeak-ng/1.52.0/COPYING"
@@ -389,11 +427,21 @@ cleared = true
 decision = "maintainer, 2026-12-17"
 
 [[component.file]]
+path = "libzim"
+unpack = "zip"
+elf = "libzim.abi3.so"
+
+[component.file.build.x86_64]
 url = "https://files.pythonhosted.org/packages/52/bd/a87402490110377c1411ef83b802f64ac1cc76ab7654ce1802a8b42ac9a7/libzim-4.1.0-cp311-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
 sha256 = "cd26c60e90a2d7f619a6db98e89892d1f429cdbb80d47a4318a659b1d985db1f"
 size = 20020495
-path = "libzim"
-unpack = "zip"
+
+[component.file.build.aarch64]
+url = "https://files.pythonhosted.org/packages/cb/2b/4a36963684f181b023cfd9be3db930ae817a437a9bac788d8b2e89bc1c31/libzim-4.1.0-cp311-abi3-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl"
+sha256 = "791fccae1b3364c310320326dfea0277bc4677cb72719472ab9591750dd4a5e8"
+size = 19550057
+review = { status = "pending", reviewer = "", date = "", sha256 = "791fccae1b3364c310320326dfea0277bc4677cb72719472ab9591750dd4a5e8", scope = "aarch64:libzim:local-install" }
+hosted_test_review = { status = "pending", reviewer = "", date = "", sha256 = "791fccae1b3364c310320326dfea0277bc4677cb72719472ab9591750dd4a5e8", scope = "aarch64:libzim:hosted-test" }
 
 [[component]]
 id = "wiki-simple"

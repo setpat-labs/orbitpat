@@ -4,6 +4,8 @@ import io
 import os
 import re
 import struct
+import subprocess as sp
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -147,6 +149,7 @@ class DownloadTest(unittest.TestCase):
 
     def test_colibri_import_writes_only_its_own_folder(self):
         settings = config.Config(data_dir=self.data.resolve())
+        (settings.data_dir / ".architecture").write_text(config.architecture() + "\n")
         model, bundle = settings.model_path("quick"), settings.model_path("quick").with_suffix(".colibri")
         for path in (settings.colibri_dir / "coli", model):
             path.parent.mkdir()
@@ -237,6 +240,21 @@ class LauncherTest(unittest.TestCase):
         ):
             self.assertEqual(install.main(list(arguments)), 0)
         return output.getvalue()
+
+    def test_checks_explain_how_to_repair_a_missing_installation(self):
+        for flag in ("--check", "--check-hermes"):
+            with self.subTest(flag):
+                result = sp.run(
+                    [sys.executable, "-B", "-m", "orbitpat", flag],
+                    cwd=install.ROOT,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("Check failed", result.stderr)
+                self.assertIn("./install.sh", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
 
     def test_install_adds_the_icon(self):
         self.run_installer()

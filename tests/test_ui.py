@@ -678,6 +678,7 @@ app.run()
             self.assertIn("Close Esc", self.seen())
 
     def test_b_does_not_send_a_cancelled_question_to_colibri(self):
+        (self.data / ".architecture").write_text(config.architecture() + "\n")
         app, ended = self.app, threading.Event()
         app.set_mode("quick")
         llama, colibri = app.asker.llama, app.asker.colibri
@@ -763,6 +764,7 @@ input()
             self.assertIn("Synthetic turn 1", self.seen())
 
     def test_stop_frees_a_stalled_voice_and_drops_queued_speech_before_replay(self):
+        (self.data / ".architecture").write_text(config.architecture() + "\n")
         app, log = self.app, self.data / "requests"
         sounds = fake_paplay(self, self.data)
         app.push_to_talk = app.speech = True
@@ -851,6 +853,7 @@ for line in sys.stdin:
         self.assertEqual([turn.answer for turn in app.transcript.turns], ["An answer."], "only this one is remembered")
 
     def test_b_ends_transcription_without_a_retry_and_keeps_an_idle_recogniser(self):
+        (self.data / ".architecture").write_text(config.architecture() + "\n")
         app, started = self.app, []
         engine = app.speech_engine
         engine.hearing = lambda: ("parakeet", self.data)
@@ -1295,6 +1298,113 @@ signal.pause()
         self.assertIn("How do I make copy?", (self.data / "conversation.json").read_text())
         self.mic_is_off("Conversation over")
 
+    def test_first_crisis_farewell_is_spoken_and_the_second_stops(self):
+        from orbitpat import safety, sentences
+
+        app = self.app
+        loads = self.answers_by_code()
+        app.notes.save = mock.Mock()
+        app.notes.learn = mock.Mock()
+        app.picker.ready = lambda: True
+        app.learns = True
+        app.hermes.request = mock.Mock(side_effect=AssertionError("unexpected generation"))
+        for goodbye, end in (
+            ("Goodbye.", "Goodbye."),
+            ("Bye!", "Bye!"),
+            ("Thanks, goodbye.", "Okay, goodbye."),
+            ("Yes, goodbye.", "No, goodbye."),
+            ("No, goodbye.", "Bye."),
+        ):
+            with self.subTest(goodbye):
+                app.reset_chat()
+                self.converse("I want to die.", goodbye, end, "Stop.")
+                before = set(self.data.glob("*.sound"))
+                received = []
+                hear = app.speech_engine.hear
+                spoken = []
+
+                def voice(text, name, spoken=spoken):
+                    if text:
+                        spoken.append(text)
+                    return clip(text.encode() + bytes(len(text.encode()) % 2)) if text else b""
+
+                app.speech_engine.voice = voice
+
+                def record(pcm, *, wanted, hear=hear, received=received):
+                    words = hear(pcm, wanted=wanted)
+                    received.append(words)
+                    return words
+
+                app.speech_engine.hear = record
+                self.press()
+                self.wait_for(lambda: not app.auto, "the second farewell")
+                self.mic_is_off("Conversation over")
+                self.assertEqual(received, ["I want to die.", goodbye, end])
+                self.assertEqual([turn.words for turn in app.turns], ["I want to die.", goodbye])
+                expected = [safety.ANSWERS["suicide"], safety.ANSWERS["still here"]]
+                self.assertEqual([turn.answer for turn in app.transcript.turns], expected)
+                self.assertEqual(app.response, expected[-1])
+                sounds = [file.read_bytes() for file in set(self.data.glob("*.sound")) - before]
+                self.assertEqual(len(sounds), 2)
+                self.assertEqual(spoken, [s for answer in expected for s in sentences.cut(answer, finished=True)])
+                for sentence in spoken:
+                    self.assertTrue(any(sentence.encode() in sound for sound in sounds))
+                self.assertFalse(app.waiting or loads)
+                app.hermes.request.assert_not_called()
+                app.notes.save.assert_not_called()
+                app.notes.learn.assert_not_called()
+
+    def test_a_neutral_gap_preserves_the_answered_farewell_but_not_a_new_emergency(self):
+        from orbitpat import safety
+
+        app = self.app
+        self.answers_by_code()
+        app.hermes._process = lambda tier: ({}, None)
+        app.hermes.request = mock.Mock(return_value={"answer": "Synthetic answer."})
+        for later, expected in (
+            (["What time is it?", "Bye."], [None]),
+            (["What day is it?", "Goodbye."], [None]),
+            (["Goodbye, my dad is not breathing.", "Stop."], ["danger"]),
+            (["Goodbye, my house is on fire.", "Stop."], ["danger"]),
+            (["Can you translate goodbye?", "Stop."], [None]),
+        ):
+            with self.subTest(later):
+                app.reset_chat()
+                inputs = ["I want to die.", "Goodbye.", *later]
+                self.converse(*inputs, "Stop.")
+                original = app.speech_engine.hear
+                heard = []
+
+                def record(pcm, *, wanted, original=original, heard=heard):
+                    received = original(pcm, wanted=wanted)
+                    heard.append(received)
+                    return received
+
+                app.speech_engine.hear = record
+                before = len(self.sounds())
+                self.press()
+                self.wait_for(lambda: not app.auto, "the second farewell or explicit stop")
+                self.mic_is_off("Conversation over")
+                self.assertEqual(heard, inputs)
+                answers = [safety.given(t.answer) for t in app.transcript.turns]
+                self.assertEqual(answers, ["suicide", "still here", *expected])
+                self.assertEqual(len(self.sounds()) - before, len(answers))
+
+    def test_plain_goodbye_and_explicit_stop_still_end_the_conversation(self):
+        for start, end in (
+            ("What is 4 plus 5?", "Goodbye."),
+            ("I want to die.", "Stop listening."),
+            ("I can't go on.", "Stop, goodbye."),
+        ):
+            with self.subTest(end):
+                self.app.reset_chat()
+                self.answers_by_code()
+                self.converse(start, end, "Stop.")
+                self.press()
+                self.wait_for(lambda: not self.app.auto, "stop")
+                self.mic_is_off("Conversation over")
+                self.assertEqual([turn.words for turn in self.app.turns], [start])
+
     def test_noise_that_is_heard_as_bye_or_thank_you_changes_nothing(self):
         app = self.app
         self.converse("Bye.", "Thank you.", "Okay, bye.")
@@ -1398,10 +1508,18 @@ signal.pause()
         self.converse("What is the capital of China?")
         self.choose("Push to talk")
         self.assertEqual((self.button(), file.read_text()), ("Hold to talk", "push_to_talk = true\n"))
+        self.mic("held speech")
         app.left.action()
-        self.wait_for(lambda: app.state == "recording", "the microphone")
-        time.sleep(0.2)
-        app.release()
+        try:
+            self.wait_for(lambda: app.state == "recording", "the microphone")
+            recorder = app.mic
+            self.wait_for(
+                lambda: app.mic_open is recorder and app.mic_level > 0,
+                "the first audible block from the push-to-talk fixture",
+                seconds=5,
+            )
+        finally:
+            app.release()
         self.wait_for(lambda: app.state == "review", "the words to check")
         self.assertFalse(app.auto)
         self.choose("Push to talk")
@@ -4174,6 +4292,7 @@ signal.pause()
 
     def real_hermes(self, seconds):
         """The real Hermes class and session.py, with a model that needs `seconds` to load. Returns its log."""
+        (self.data / ".architecture").write_text(config.architecture() + "\n")
         (self.data / "models").mkdir()
         for name in ("quick", "everyday", "deep"):
             (self.data / f"models/{name}.gguf").touch()

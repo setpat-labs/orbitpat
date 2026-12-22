@@ -10,7 +10,7 @@ from functools import partial
 from pathlib import Path
 
 from . import processes, sandbox
-from .config import PARAKEET_MEMORY_GB, VOICES
+from .config import PARAKEET_MEMORY_GB, VOICES, native_access, setup_runtime
 from .warm import WarmModel
 
 # Both voices are recognised reliably with these words. Check that again before changing them.
@@ -42,8 +42,8 @@ class Speech:
         self.config = config
         self.misses = 0
         self.answered = None  # The recogniser that last did the work: a recording, or stepping in for a failure.
-        self.speaker = Voice(UNLOAD_AFTER)
-        self.listener = Recogniser(UNLOAD_AFTER)
+        self.speaker = Voice(UNLOAD_AFTER, data_dir=config.data_dir, setup="speech")
+        self.listener = Recogniser(UNLOAD_AFTER, data_dir=config.data_dir, setup="speech")
         self.recording = object()
 
     def stop(self):
@@ -51,9 +51,9 @@ class Speech:
         self.listener.stop()
 
     def _command(self, *paths, environment=None):
-        venv = self.config.data_dir / "speech"
+        venv, python = setup_runtime(self.config.speech_dir, "speech")
         box = sandbox.command([venv, WORKERS, *paths], threads=self.config.threads, environment=environment)
-        return [*box, str(venv.resolve() / "bin/python")]
+        return [*box, str(venv.resolve() / python.relative_to(venv))]
 
     def transcriber(self):
         """Bind the work to this recording before it is handed to another thread."""
@@ -142,9 +142,10 @@ class Speech:
         espeak = self.config.espeak_dir.resolve()
         return self._command(folder, espeak) + [str(WORKERS / "tts.py"), str(model), str(espeak)]
 
-    def start_detector(self):
+    def start_detector(self, *, _adopt=None):
         """A process that reads samples and reports when the speaker has paused."""
         self.get_ready()
-        vad = self.config.vad_model.resolve()
-        cmd = self._command(vad) + ["-u", str(WORKERS / "endpoint.py"), str(vad)]
-        return processes.start(cmd, stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
+        with native_access(self.config.data_dir, setup="speech"):
+            vad = self.config.vad_model.resolve()
+            cmd = self._command(vad) + ["-u", str(WORKERS / "endpoint.py"), str(vad)]
+            return processes.start(cmd, stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0, _adopt=_adopt)

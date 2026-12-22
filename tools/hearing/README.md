@@ -47,9 +47,9 @@ models it can load and the files each one needs. Load a language model first if 
 to be as tight as in real use.
 
 ```sh
-python=~/.local/share/orbitpat/speech/bin/python
+python=$(python3 -c 'from orbitpat.config import load; print(load().speech_python)')
 vad=~/.local/share/orbitpat/vad/silero_vad.onnx
-OMP_NUM_THREADS=4 $python tools/hearing/measure.py ~/hearing/clips base.en ~/.local/share/orbitpat/whisper $vad ~/hearing/base.en.jsonl
+OMP_NUM_THREADS=4 "$python" tools/hearing/measure.py ~/hearing/clips base.en ~/.local/share/orbitpat/whisper $vad ~/hearing/base.en.jsonl
 python3 tools/hearing/score.py ~/hearing/clips ~/hearing/*.jsonl
 ```
 

@@ -1,6 +1,5 @@
 import json
 import os
-import platform
 import subprocess as sp
 import sys
 import tempfile
@@ -9,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from orbitpat import context, processes
-from orbitpat.config import Config
+from orbitpat.config import Config, architecture
 from orbitpat.places import BOTH, Found, OnTheMap
 from orbitpat.wiki import SOURCE, Wiki, worker
 from orbitpat.wiki.rules import for_model, search_words
@@ -247,6 +246,7 @@ class WikiTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.config = Config(data_dir=Path(folder.name).resolve())
         self.config.wikipedia_dir.mkdir()
+        (self.config.data_dir / ".architecture").write_text(architecture() + "\n")
         self.config.libzim_dir.mkdir()
         self.wiki = Wiki(self.config)
         processes.closing.clear()
@@ -278,7 +278,7 @@ class WikiTest(unittest.TestCase):
 
     def test_a_real_file_in_the_sandbox(self):
         if not LIBZIM.is_dir():
-            if os.environ.get("REQUIRE_SANDBOX") and platform.machine() == "x86_64":
+            if os.environ.get("REQUIRE_SANDBOX"):
                 self.fail("libzim is missing. Run tests/setup-debian.sh first.")
             self.skipTest("needs libzim, see tests/setup-debian.sh")
         cmd = [sys.executable, "-c", MAKE_ZIM, str(LIBZIM), str(self.config.wikipedia_dir / "tiny.zim")]
