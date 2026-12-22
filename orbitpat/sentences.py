@@ -23,11 +23,18 @@ NOTE_OBJECT = (
     rf"(?:{ANSWER_OBJECT}|messages?|notes?|requests?|statements?|details?|conversations?|chats?|entr(?:y|ies))\b)"
 )
 REFERENCE = rf"(?:it|that|this|{NOTE_OBJECT})"
-STORED = r"(?:saved|recorded|stored|noted(?: down)?|logged|filed|written down|jotted(?: down)?)"
-NOTES_OWNER = r"(?:your|my|the|today['’]s)(?: daily)?"
-IN_NOTES = rf"(?:in|into|to|on) {NOTES_OWNER} (?:notes?|notebook|memory|list)"
+STORED = (
+    r"(?:saved|recorded|stored|noted(?: down)?|logged|filed|written down|jotted(?: down)?|memori[sz]ed|"
+    r"committed to memory)"
+)
+NOT_APP = r"\b(?![ -]?(?:app|application|program|software|tool)s?\b)"
+RECORD_NOUN = r"(?:notes?|notebook|journal|diary|log(?:book)?|memory|list|records?|entr(?:y|ies))"
+IN_NOTES = rf"(?:in|into|to|on|onto) (?:your|my|our|the|today['’]s)(?: daily)? {RECORD_NOUN}{NOT_APP}"
+# "The list" or "the records" is ordinary prose. Only the user's own records are Orbit's keeping.
+KEPT_IN = rf"(?:(?:your|my|our|today['’]s)(?: daily)? {RECORD_NOUN}|the (?:notes?|notebook)){NOT_APP}"
 SAVE_OBJECT = (
-    r"(?:it|(?:that|this)(?=$|[,.!?…\"”')\]]| (?:for|in|into|on|to|down)\b)|" rf"what you (?:said|told me)|{NOTE_OBJECT})"
+    r"(?:it|(?:that|this)(?=$|[,.!?…\"”')\]]| (?:for|in|into|on|to|down)\b)|"
+    rf"what you (?:said|told me)|{NOTE_OBJECT})"
 )
 APP_NAME = (
     r"(?:Orbit(?: app(?:lication)?| assistant)?|"
@@ -41,7 +48,8 @@ FUTURE = r"(?:['’]ll| (?:will|should|can))"
 YOU_FUTURE = rf"you(?:{FUTURE}|(?:['’]re| are) going to)"
 # Only the application knows what is in the notes. "You'll find it in your notes" says it was saved.
 IN_NOTES_PROMISE = (
-    rf"\b{YOU_FUTURE} (?:(?:now|also|always) )?(?:be able to )?(?:find|see|read|retrieve|access|look up) "
+    rf"(?:\b{YOU_FUTURE} (?:(?:now|also|always) )?(?:be able to )?|(?:^|[.!?…]\s*)(?:just )?)"
+    r"(?:find|see|read|retrieve|access|look up) "
     rf"(?:it|that|this|them) (?:(?:again|later|any ?time) )?{IN_NOTES}\b"
 )
 HELD = (
@@ -57,12 +65,18 @@ CLAIM = re.compile(
     r"\b(?:your|our|the) (?:notes|notebook|memory) (?:are|is|have been|has been) (?:now )?"
     r"(?:up[ -]to[ -]date|updated|saved|synced)\b|"
     r"(?:^|[.!?…]\s*)(?:(?:yes|sure|okay|ok|absolutely|certainly)[,! ]+)?"
-    rf"(?:{STORED}|added)(?:[.!]|$| (?:{SAVE_OBJECT}|in|to)\b)|"
+    rf"(?:{STORED}|added)(?:[.!]|$| (?:{SAVE_OBJECT}|in|to|away)\b)|"
     rf"{APP_DONE} (?:just |already |now |successfully )?"
     r"(?:put|added|entered|written|wrote|logged|included|placed|saved|stored|recorded) "
     rf"(?:[\w'’]+ ){{0,8}}{IN_NOTES}\b|"
-    r"\b(?:it|that|this|they)(?:['’]s|['’]re| (?:is|are|was|were|has been|have been))(?: now| already| safely)? "
-    rf"(?:in|added to|put in|down in|saved in|stored in) {NOTES_OWNER} (?:notes?|notebook)\b|"
+    r"\b(?:it|that|this|they|an? (?:copy|note|entry|record))(?:['’]s|['’]re| (?:is|are|was|were|has been|have been))"
+    rf"(?: now| already| safely| all)? (?:in|inside|part of|added to|put in|down in|saved in|stored in|on) {KEPT_IN}|"
+    rf"\b(?:your|my|our|today['’]s)(?: daily)? {RECORD_NOUN}{NOT_APP} (?:now |already )?"
+    r"(?:includes?|contains?|has|have|holds?) (?:it|this|that|them)(?=$|[,.!?…])|"
+    r"\b(?:it|that|this|they)(?:['’]s|['’]re| (?:is|are)) (?:safe|stored|kept|saved) with (?:me|us|Orbit)\b|"
+    rf"{APP_DONE} (?:just |already |now )?(?:bookmarked|archived|copied) {SAVE_OBJECT}|"
+    rf"{APP_DONE} (?:just |already |now )?committed {REFERENCE} to (?:my |your )?memory\b|"
+    rf"{APP_WILL} (?:also )?(?:keep|make|save) an? (?:copy|record|note)\b|"
     rf"{IN_NOTES_PROMISE}|{HELD}|"
     rf"{APP_DONE} (?:just |already |now )?(?:jotted|noted|written|wrote|put|taken|copied|scribbled) "
     rf"(?:{REFERENCE}|what you (?:said|told me)) down\b|"
@@ -115,27 +129,80 @@ ALERT_CLAIM = re.compile(
 )
 CONTEXTUAL_ALERT_CLAIM = re.compile(ALERT_REFERENCE, re.I)
 HOW_TO_ALERT = "Use an Orbit countdown while the app is open and the device is awake."
-# A prediction that an alert will fire, or a promise of something found again later, is only true when
-# the application scheduled or saved it. Such a sentence can start anywhere: after "Don't worry,", "Yes,"
-# or "In ten minutes,", and before or after the claim it depends on.
-ALERT_SIGNAL = r"(?:(?:an?|your|the) (?:alert|bell|chime|notification|reminder|timer|alarm|ping|beep|buzz))"
+# Orbit's alerts come only from its own countdown route, never from model text. A sentence about an alert is
+# unbacked when it says that Orbit acted, or that a concrete alert is coming for the user. A general
+# explanation ("The timer will ring when the time is up.") says neither.
+# Orbit as the actor: it scheduled something, or will contact the user later.
+SET_OBJECT = r"set (?:up )?(?:it|that|this|one|everything|things|you up)\b(?: up)?"
+ORBIT_ALERT = re.compile(
+    rf"{APP_WILL} (?:just |also )?(?:schedule|book|arrange|queue|program|{SET_OBJECT})\b|"
+    rf"{APP_DONE} (?:just |already |now )?(?:scheduled|booked|arranged|queued|programmed|{SET_OBJECT})\b|"
+    rf"{APP_WILL} (?:also |then |just )?(?:remind you|give you an? (?:shout|ping|nudge|buzz|call|ring|heads[- ]up|"
+    r"reminder|alert|notification)|let you know|tell you when|"
+    r"(?:ping|nudge|buzz|call|text|message|wake|alert|notify) you|"
+    r"get back to you|check (?:back )?in with you|send you an? (?:reminder|alert|notification|message))\b|"
+    rf"{APP_DONE} (?:(?:now|already|just) )?(?:got|have) (?:an?|the|your|one) {ALERT_MODIFIER}"
+    r"(?:timer|reminder|alarm|countdown|alert)s?\b(?! (?:app|setting|feature|function)s?\b)",
+    re.I,
+)
+# A specific time, so the sentence describes one alert rather than how alerts work.
+CLOCK = (
+    rf"(?:\d{{1,2}}(?:[:.]\d\d)? ?[ap]\.?m\b\.?|\d{{1,2}}[:.]\d\d|(?:{TIME_WORDS}|\d{{1,2}}) o['’]clock|"
+    r"noon|midnight)"
+)
+DELAY = (
+    r"(?:\d{1,5}|[a-z]+(?:[- ][a-z]+)?) (?:seconds?|minutes?|hours?)|an? (?:hour|minute|second)|half an hour|"
+    r"an? (?:few|couple of) (?:seconds|minutes|hours)"
+)
+WHEN = re.compile(
+    rf"\b(?:in (?:{DELAY})|(?:at|for|by|until) {CLOCK}|at (?:{TIME_WORDS}|\d{{1,2}})\b|{CLOCK}|tonight|"
+    r"tomorrow (?:morning|at)\b)",
+    re.I,
+)
+# A bare "it is set" or "all set" answers only in this turn's context.
+DONE_FOR_TIME = re.compile(
+    r"(?:^|[.!?…]\s*)(?:(?:okay|ok|yes|sure|great|right|done)[,!.]?\s+)?"
+    r"(?:all set|you['’]re (?:all )?set|scheduled|booked|sorted|confirmed)\b",
+    re.I,
+)
 ADVERB = r"(?: (?:then|now|just|automatically|still|also|definitely|only))?"
 ALERT_WHEN = (
     rf"(?:{FUTURE}|(?:['’]s|['’]re| is| are) (?:going|set|due|scheduled|about) to){ADVERB} "
-    r"(?:ring|go off|sound|chime|beep|buzz|fire|trigger|notify|wake|alert|remind|ping)\b"
-    rf"|{ADVERB} (?:rings|goes off|chimes|beeps|buzzes)\b(?! (?:a bell|true|hollow)\b)"
-    r"|(?:['’]s|['’]re| is| are) (?:ringing|going off|chiming|beeping|buzzing) "
+    r"(?:ring|go off|sound|chime|beep|buzz|vibrate|fire|trigger|notify|wake|alert|remind|ping)\b"
+    rf"|{ADVERB} (?:rings|goes off|chimes|beeps|buzzes|vibrates)\b(?! (?:a bell|true|hollow)\b)"
+    r"|(?:['’]s|['’]re| is| are) (?:ringing|going off|chiming|beeping|buzzing|vibrating) "
     r"(?:in|at|after|when|soon|shortly|later|tonight|tomorrow)\b"
 )
+ALERT_THING = r"(?:timer|reminder|alarm|alert|notification|countdown|phone|device|deck|watch|clock)s?"
+YOU_EXPECT = r"you(?:['’]ll| will| should|(?:['’]re| are) going to)"
+# The user's alert or device, or a signal the user will receive ("mine"), versus a named but unowned one.
+ALERT_INSTANCE = re.compile(
+    rf"\b(?:(?P<mine>(?:your|my|our) (?:[\w-]+ ){{0,2}}?{ALERT_THING}(?:{ALERT_WHEN}| sounds\b)|"
+    rf"(?:{YOU_EXPECT}(?: (?:then|also))? (?:hear|get|receive|see|expect)|(?:^|[.!?…]\s*)expect|"
+    r"there(?:['’]ll| will) be) (?:an?|the|your|one) (?:[\w-]+ )?"
+    r"(?:alert|chime|notification|reminder|ping|buzz|beep|alarm|nudge|shout|sound|ring)\b|"
+    rf"{YOU_EXPECT} be (?:reminded|notified|alerted|woken|pinged|buzzed)\b)|"
+    rf"(?:the|this|that|an?) (?:[\w-]+ ){{0,2}}?{ALERT_THING}(?:{ALERT_WHEN}| sounds\b))",
+    re.I,
+)
+# "It will go off", "it's scheduled for 7 pm": Orbit's state only if this turn makes Orbit the referent.
 ALERT_FOLLOW_ON = re.compile(
-    # "own": the user's alert, which only Orbit could have set. "named": a signal to the user, which another
-    # device can give. Otherwise the subject needs context.
-    rf"\b(?:(?P<own>(?:your|my|our) {ALERT_MODIFIER}{alerts.ALERT}s?(?:{ALERT_WHEN}))|(?P<named>{YOU_FUTURE}{ADVERB} "
-    rf"(?:hear {ALERT_SIGNAL}|(?:get|receive|see|be sent) (?:an? |the |your )"
-    r"(?:reminder|alert|notification|chime|ping|nudge|alarm)|be (?:reminded|notified|alerted|woken|pinged))\b|"
-    rf"(?:please )?wait for {ALERT_SIGNAL}\b)|"
-    rf"(?:it|that|this|they|(?:the|this|that) {ALERT_MODIFIER}{alerts.ALERT}s?)(?:{ALERT_WHEN})|"
-    rf"{YOU_FUTURE}{ADVERB} hear (?:it|them)\b(?! from\b))",
+    rf"\b(?:(?:it|that|this|they|(?:the|this|that) {ALERT_MODIFIER}{alerts.ALERT}s?)(?:{ALERT_WHEN})|"
+    r"(?:it|that|this|they)(?:['’]s|['’]re| is| are| was| has been| will be)(?: (?:now|all|already))? "
+    r"(?:scheduled|set|booked|queued|due|planned)\b(?! (?:up|off|out|in|to)\b)|"
+    rf"(?:it|that|this|they|(?:the|an?|one|your|my) {ALERT_MODIFIER}(?:timer|reminder|alarm|countdown|alert)s?)"
+    r"(?:['’]s|['’]re| is| are)(?: (?:now|still|already))? "
+    r"(?:underway|running|ticking|counting down|pending|due|in progress|active|on its way)\b|"
+    rf"{YOU_FUTURE}{ADVERB} hear (?:it|them)\b(?! from\b)|(?:please )?wait for (?:an?|your|the) "
+    r"(?:alert|bell|chime|notification|reminder|timer|alarm|ping|beep|buzz)\b)",
+    re.I,
+)
+# The user asked Orbit itself for a later alert, so "it" in the answer is that alert.
+ALERT_REQUEST = re.compile(
+    r"^(?:please )?remember to\b|\b(?:remind me\b(?! (?:where|who|whose|which|what|how|why|of|about)\b)|"
+    r"(?:wake|ping|nudge|alert|notify|buzz) me\b|"
+    r"(?:let|tell) me (?:know )?when\b|help me remember\b|make sure I (?:remember|don['’]t forget)\b|"
+    r"don['’]t let me forget\b)",
     re.I,
 )
 SAVE_FOLLOW_ON = re.compile(
@@ -154,10 +221,8 @@ THIRD_PARTY_ALERT = re.compile(
     rf"(?:a|an|the|his|her|their|its|one) (?:[\w-]+ ){{0,2}}{alerts.ALERT}s?\b|.*{PASSIVE_ALERT} by \w)",
     re.I,
 )
-ALERT_TOPIC = re.compile(
-    rf"\b(?:{alerts.ALERT}s?|remind\w*|alerts?|notif\w*|chimes?|countdowns?|wake me|ping me|nudge me)\b"
-    r"|\bremember to\b",
-    re.I,
+STATUS_STATE = re.compile(
+    rf"\b(?:pending|due|running|scheduled|set|active|underway|ticking|(?:{DELAY}) (?:left|remaining|to go))\b", re.I
 )
 ALERT_STATUS = re.compile(rf"^(?:what|when|is|was|will|did|has|how)\b.*\b(?:my|our) {alerts.ALERT}\b", re.I)
 OFFER = re.compile(r"\b(?:if|when|once) you (?:say|start with|begin with) [\"“'‘]?remember that\b", re.IGNORECASE)
@@ -258,27 +323,35 @@ PENDING = re.compile(
 
 def claim_intent(question):
     body = request_body(question)
-    return requested_guidance(question), bool(ALERT_STATUS.match(body)), bool(ALERT_TOPIC.search(body))
+    return requested_guidance(question), bool(ALERT_STATUS.match(body)), bool(ALERT_REQUEST.search(body))
 
 
 def unsupported_claim(
-    sentence, action=None, status=False, topic=False, *, effects=(), draft_extra=False, third_party=False
+    sentence, action=None, status=False, request=False, *, effects=(), draft_extra=False, third_party=False
 ):
     """The same decision gates streamed sentences and the completed answer.
 
+    Only model text gets here. A real save or countdown is made without a model, so in this turn Orbit has
+    saved and scheduled nothing, and a sentence that says Orbit did, or that holds Orbit's state, is unbacked.
     `effects` holds the guidance for claims anywhere in the answer, before or after this sentence.
     """
     if action == alerts.HOW_TO_ALERT and CONTEXTUAL_ALERT_CLAIM.search(sentence):
         return action
-    if ALERT_CLAIM.search(sentence):
+    if ALERT_CLAIM.search(sentence) or ORBIT_ALERT.search(sentence):
         return HOW_TO_ALERT
-    if follow_on := ALERT_FOLLOW_ON.search(sentence):
+    if status and (WHEN.search(sentence) or STATUS_STATE.search(sentence)):
+        return HOW_TO_ALERT
+    if WHEN.search(sentence):
+        instance = ALERT_INSTANCE.search(sentence)
+        if instance and (instance["mine"] or not third_party) or DONE_FOR_TIME.match(sentence):
+            return HOW_TO_ALERT
+    if ALERT_FOLLOW_ON.search(sentence):
         if action == alerts.HOW_TO_ALERT:
             return action
         if status or draft_extra or HOW_TO_ALERT in effects:
             return HOW_TO_ALERT
-        # Without an alert that someone else set, only Orbit could make it fire. Orbit did not.
-        if follow_on["own"] or not third_party and (topic or follow_on["named"]):
+        # The user asked Orbit for this alert. Unless someone else set one, "it" can only be Orbit's.
+        if request and not third_party:
             return HOW_TO_ALERT
     if action and AFFIRMATION.fullmatch(sentence):
         return action
