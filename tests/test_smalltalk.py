@@ -1,5 +1,7 @@
 """Orbit's own lines: when the app says one instead of asking a model, and which of the three versions."""
 
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,9 +9,9 @@ from unittest import mock
 
 from orbitpat import agent, context, safety, smalltalk
 from orbitpat.config import Config, load, save_setting
-from orbitpat.lines import DEFAULT, JOKES, LINES, STEPS
+from orbitpat.lines import DEFAULT, JOKES, LINES, NOT_NOW, STEPS
 from orbitpat.sentences import LONGEST
-from orbitpat.transcript import Transcript, Turn, pair
+from orbitpat.transcript import RECENT, Summariser, Transcript, Turn, pair
 
 # Written before the matching.
 REAL = (
@@ -166,7 +168,7 @@ class LinesTest(unittest.TestCase):
             self.assertEqual(orbit().reply("Tell me a joke.", (), "fast"), JOKES[6])
         dice.assert_called_once_with(len(JOKES))
 
-    def test_after_a_fixed_answer_a_joke_is_for_the_model(self):
+    def test_after_a_fixed_answer_there_is_no_joke(self):
         hermes = orbit()
         source = mock.Mock(return_value=[])
         for name in ("danger", "medicine", "suicide", "poison"):
@@ -174,10 +176,11 @@ class LinesTest(unittest.TestCase):
             history = said(trouble, ("Okay.", "Stay with them."), ("Hm.", "I am here."))
             for words in ("Tell me a joke.", "Make me laugh."):
                 with self.subTest(name, words=words):
-                    self.assertEqual(hermes.known(words, history), "")
+                    for hermes.personality in STEPS:
+                        self.assertEqual(hermes.known(words, history), NOT_NOW)
                     source.reset_mock()
                     context.gather([source], words, history)
-                    source.assert_called_once()  # As for any other question.
+                    source.assert_not_called()
         later = said(("Help.", safety.ANSWERS["danger"]), *[("And?", "Yes.")] * 3)
         self.assertIn(hermes.known("Tell me a joke.", later), JOKES)
 
@@ -212,6 +215,96 @@ class LinesTest(unittest.TestCase):
         asked = [message["content"] for message in history if message["role"] == "user"]
         self.assertEqual(asked, ["Who wrote Hamlet?", "Thanks."])
 
+    def test_a_model_that_sends_the_user_to_help_is_followed_by_the_model(self):
+        hermes, source = orbit(personality="funny"), mock.Mock(return_value=[])
+        for answer in (
+            "Please call the emergency number now.",
+            "I hear you. Please call 112 or 911 right now, or talk to a doctor.",
+            "You should ring 999 and stay where you are.",
+            "Please reach out to a crisis line tonight.",
+            "A suicide prevention helpline can talk with you.",
+            "Please go to the nearest hospital.",
+            "Seek immediate medical attention.",
+            "Please get medical help right away.",
+        ):
+            history = said(("Something.", answer), ("Hm.", "I am here."), ("Okay.", "Yes."))
+            for words in ("Goodbye.", "Thanks.", "How are you?"):
+                with self.subTest(answer, words=words):
+                    self.assertEqual(hermes.known(words, history), "")
+            self.assertEqual(hermes.known("Tell me a joke.", history), NOT_NOW)
+            source.reset_mock()
+            context.gather([source], "Goodbye.", history)
+            source.assert_called_once()  # As without lines.
+        later = said(("Help.", "Call 112."), *[("And?", "Yes.")] * 3)
+        self.assertEqual(hermes.known("Thanks.", later), LINES["thanks"][2])
+
+    def test_an_ordinary_answer_about_help_or_numbers_is_no_trouble(self):
+        hermes = orbit(personality="funny")
+        for answer in (
+            "A doctor studies medicine for at least five years.",
+            "The fire brigade puts out fires and rescues people from emergencies.",
+            "Fifty-six times two is 112.",
+            "The Porsche 911 is a sports car with its engine at the back.",
+            "See your doctor for a check-up once a year.",
+            "An ambulance siren switches between two tones.",
+            "Keep three to six months of costs in an emergency fund.",
+            "If the leak goes on, call a plumber.",
+            "A hospital emergency room sees the most urgent patients first.",
+        ):
+            with self.subTest(answer):
+                self.assertEqual(hermes.known("Thanks.", said(("A question?", answer))), LINES["thanks"][2])
+        for versions in (*LINES.values(), JOKES):
+            self.assertFalse([text for text in versions if smalltalk.HELP.search(text)])
+
+    def test_trouble_is_remembered_when_the_history_starts_again(self):
+        for answer, thanks in ((safety.ANSWERS["suicide"], LINES["thanks"][0]), ("Call 112 now.", "")):
+            hermes = orbit(personality="funny")
+            hermes.lately.extend((answer, "Yes.", "No."))
+            self.assertEqual(hermes.known("Thanks.", ()), thanks)
+            self.assertEqual(hermes.own_line("Tell me a joke.", []), NOT_NOW)
+            joked = said(("A joke?", JOKES[0]))  # Told in this tab before the trouble in another.
+            for words in ("Another one.", "Tell me another."):
+                self.assertEqual(hermes.known(words, joked), NOT_NOW)
+                self.assertEqual(hermes.known(words, said(("A planet?", "Mars."))), "")
+            hermes.lately.append("Fine.")
+            self.assertEqual(hermes.known("Thanks.", ()), LINES["thanks"][2])
+
+    def test_the_approved_words_do_not_change_unnoticed(self):
+        words = json.dumps([LINES, JOKES, NOT_NOW], sort_keys=True, ensure_ascii=False).encode()
+        self.assertEqual(
+            hashlib.sha256(words).hexdigest(),
+            "a638a8fa9bbb2c1a57c170e4f42beb9fe72348a6a3ddd6272a1b839a049a8b44",
+            "Ben approves each word: ask before changing one",
+        )
+
+    def test_turns_with_a_line_are_left_out_of_the_summary(self):
+        lines = [NOT_NOW, *JOKES, *(line for versions in LINES.values() for line in versions)]
+        summariser = Summariser.__new__(Summariser)
+        summariser.run = mock.Mock(side_effect=AssertionError("no model"))
+        for line in lines:
+            self.assertEqual(summariser.ask(Turn("Good morning.", "Hermes", answer=line), None), "", line)
+        with tempfile.TemporaryDirectory() as folder:
+            chat = Transcript(Path(folder) / "conversation.json")
+            for number in range(9):
+                chat.add(Turn("Good morning.", "Hermes", answer=lines[number]))
+            while len(chat.turns) > RECENT:
+                turn = chat.turns[0]
+                chat.fold(turn, summariser.ask(turn, None))
+            chat.save()
+            saved = Transcript(chat.path)
+            sent = saved.messages("What did we talk about?")
+        self.assertEqual((saved.summary, [turn.answer for turn in saved.turns]), ([], lines[5:9]))
+        self.assertNotIn("Yes, I remember it.", str(sent))
+        self.assertIn("You said: Good morning.", str(sent))
+
+    def test_tell_me_another_after_a_restart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            chat = Transcript(Path(folder) / "conversation.json")
+            chat.add(Turn("Tell me a joke.", "Hermes", answer=JOKES[2]))
+            chat.save()
+            history = Transcript(chat.path).messages("Tell me another.")
+        self.assertEqual(orbit().reply("Tell me another.", history, "fast"), JOKES[3])
+
     def test_nothing_is_searched_for_a_line(self):
         source = mock.Mock(return_value=[])
         context.gather([source], "Who are you?")
@@ -219,6 +312,14 @@ class LinesTest(unittest.TestCase):
 
 
 class SettingTest(unittest.TestCase):
+    def test_a_number_in_the_file_does_not_stop_a_new_choice(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "config.toml"
+            for written in ("5", "-1.5", "2026-12-23"):
+                file.write_text(f"personality = {written}  # mine\n")
+                save_setting(file, "personality", "funny")
+                self.assertEqual(file.read_text(), 'personality = "funny"  # mine\n')
+
     def test_saved_in_the_config_file_and_balanced_for_anything_else(self):
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder) / "config.toml"

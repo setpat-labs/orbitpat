@@ -11,7 +11,8 @@ import re
 import textwrap
 from dataclasses import asdict, dataclass
 
-from . import follow, processes, safety
+from . import follow, processes, safety, smalltalk
+from .lines import OWN
 from .models import SideModel, tidy
 from .places import MAP_HISTORY_UNAVAILABLE, question
 
@@ -342,7 +343,8 @@ class Transcript:
         if summary:
             before = "Yes, I remember it. " + " ".join(summary)
             messages = pair("Do you remember our last conversation?", before) + messages
-        if (summary or self.restored) and RECALL.search(words):
+        # "Tell me another" is about the joke right before, which a reminder would push away.
+        if (summary or self.restored) and RECALL.search(words) and not smalltalk.match(words, messages):
             said = " ".join(turn.words for turn in self.turns[-RECENT:] if not turn.withheld)
             before = f"Yes, I remember our conversations, also on another day. You said: {said}"
             messages += pair("Do you remember all of this, also tomorrow?", before)
@@ -366,7 +368,8 @@ class Summariser(SideModel):
 
     def ask(self, turn, stopped):
         """One sentence about the exchange."""
-        if turn.withheld:
+        # A sentence about one of Orbit's own words makes a fact about the user, such as "The user skipped breakfast."
+        if turn.withheld or turn.answer in OWN:
             return ""
         text = turn.answer
         answer = "" if not text or REFUSAL.search(text) else f"\nAssistant: {text}"

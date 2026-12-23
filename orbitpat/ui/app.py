@@ -316,6 +316,7 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.woken |= key == "answer"
             turn = self.turn
             self.write(clean(data), finished=True)
+            self.hermes.lately.append(self.turns[-1].answer)
             if turn != self.turn or self.stale_reply():
                 return
             del self.turns[:-MOST_TURNS]

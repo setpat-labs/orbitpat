@@ -474,7 +474,7 @@ def save_setting(path, key, value):
     text = path.read_bytes().decode() if path.exists() else ""
     table = re.search(r"^[ \t]*\[", text, re.MULTILINE)
     cut = table.start() if table else len(text)
-    setting = rf"""^([ \t]*{key}[ \t]*=[ \t]*)(?:"[^"\n]*"|'[^'\n]*'|true|false)"""
+    setting = rf"""^([ \t]*{key}[ \t]*=[ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[\w+.:-]+)"""
     head, found = re.subn(setting, rf"\g<1>{written}", text[:cut], count=1, flags=re.MULTILINE)
     changed = ("" if found else f"{key} = {written}\n") + head + text[cut:]
     if tomllib.loads(changed) != {**tomllib.loads(text), key: value}:

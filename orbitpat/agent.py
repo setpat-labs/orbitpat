@@ -3,6 +3,7 @@
 import datetime
 import json
 import secrets
+from collections import deque
 
 from . import config, processes, reckon, safety, sandbox, smalltalk
 from .lines import JOKES
@@ -29,6 +30,7 @@ class Hermes(WarmModel):
         self.personality = config.personality  # The step of Orbit's own lines. Settings changes it here.
         # The next one to tell. Anywhere in the list, or every start of Orbit would begin with the same one.
         self.joke = secrets.randbelow(len(JOKES))
+        self.lately = deque(maxlen=3)  # What the window answered last, whichever tab it was in.
 
     def models(self):
         """The model file of every size that is installed."""
@@ -89,7 +91,7 @@ class Hermes(WarmModel):
         """One of Orbit's own lines for an Ask Once tab, or empty. An emergency is never answered with one."""
         if safety.answer(words, history):
             return ""
-        line = smalltalk.answer(words, history, self.personality, self.joke)
+        line = smalltalk.answer(words, history, self.personality, self.joke, self.lately)
         self._told(line)
         return line
 
@@ -105,7 +107,7 @@ class Hermes(WarmModel):
         return (
             safety.answer(words, history)
             or reckon.answer(words)
-            or smalltalk.answer(words, history, self.personality, self.joke)
+            or smalltalk.answer(words, history, self.personality, self.joke, self.lately)
         )
 
     @staticmethod

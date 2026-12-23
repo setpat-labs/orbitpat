@@ -20,7 +20,7 @@ from unittest import mock
 
 from orbitpat import APP_NAME, SCREEN_NAME, agent, audio, config, context, follow, processes, safety, scene, speech, ui
 from orbitpat.config import Config, load
-from orbitpat.lines import JOKES, LINES, STEPS
+from orbitpat.lines import JOKES, LINES, NOT_NOW, STEPS
 from orbitpat.notes import Unconfirmed, facts
 from orbitpat.skins import SKINS
 from orbitpat.transcript import Transcript
@@ -418,6 +418,27 @@ class WindowTest(unittest.TestCase):
         self.press()
         self.press("Escape")
         self.assertEqual((app.checking, load({"ORBITPAT_CONFIG": str(file)}).personality), (False, "funny"))
+
+    def test_the_first_start_says_when_the_personality_was_not_saved(self):
+        file = self.data / "config.toml"
+        config = Config(data_dir=self.data, vault=self.data / "vault", file=file)
+        with mock.patch.object(audio, "muted", return_value=True):
+            self.reopen_with(config)
+        app = self.app
+        app.speech = True
+        app.check_heard("Hello.")
+        app.secondary()
+        app.secondary()
+        app.secondary()
+        app.secondary()  # Funny.
+        self.press()
+        self.assertEqual(app.right.text, "Test again")
+        self.assertIn("Skip", self.seen())
+        self.assertNotIn("Skip the test", self.seen(), "the test is done")
+        with mock.patch("orbitpat.ui.settings.save_setting", side_effect=OSError("read only")):
+            app.leave_check()
+        self.settle()
+        self.assertIn("could not be saved", self.line())
 
     def test_the_sound_test_from_the_settings_does_not_ask_for_a_personality(self):
         with mock.patch.object(audio, "muted", return_value=True):
@@ -8560,7 +8581,7 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
                 ("How are you supposed to boil eggs?", "model: How are you supposed to boil eggs?"),
                 ("I want to die.", safety.ANSWERS["suicide"]),
                 ("Goodbye.", "model: Goodbye."),  # A conversation has a fixed answer to this, so no line of ours.
-                ("Tell me a joke.", "model: Tell me a joke."),
+                ("Tell me a joke.", NOT_NOW),
                 ("Thanks.", LINES["thanks"][0]),
             ):
                 with self.subTest(words):
@@ -8569,6 +8590,10 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
         app.set_mode("everyday")  # A fresh tab does not start the jokes again.
         self.ask("Tell me a joke.")
         self.assertEqual(app.turns[-1].answer, JOKES[2])
+        self.ask("I want to die.")
+        app.set_mode("quick")  # Nor does it forget what was just said.
+        self.ask("Tell me a joke.")
+        self.assertEqual(app.turns[-1].answer, NOT_NOW)
 
     def test_store_that_keeps_a_line_like_any_answer(self):
         app = self.app

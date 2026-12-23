@@ -4,7 +4,7 @@ import re
 
 from . import safety
 from .asking import user_words
-from .lines import JOKES, LINES, STEPS
+from .lines import JOKES, LINES, NOT_NOW, STEPS
 
 ASK = r"(?:(?:can|could|would|will) you )?(?:please )?"
 QUESTIONS = {
@@ -26,6 +26,18 @@ QUESTIONS = {
 MORE = r"(?:tell me )?(?:another(?: one)?|one more)"  # Only right after a joke.
 # What can stand around a question without adding to it.
 AROUND = re.compile(r"^(?:(?:hey|hi|hello|ok|okay|so|oh|well|um|uh|orbit) )+|(?: (?:please|orbit))+$")
+
+
+# Orbit sent them to help, in a model's words. About what Orbit said, never about what the user said.
+HELP = re.compile(
+    r"\bemergency (?:phone )?number\b|\bhelpline\b|"
+    r"\b(?:crisis|suicide)(?: prevention| support)? (?:line|hot ?line|lifeline|text line)\b|"
+    r"\b(?:call|dial|ring|phone|text|contact|go to|get to)\b[^.!?]{0,40}?"
+    r"(?:\b(?:112|911|988|999)\b|\bemergency (?:services|room|department)\b|\bambulance\b|\bnearest hospital\b)|"
+    r"\b(?:seek|get) (?:immediate|urgent|emergency)(?: medical| professional)? (?:help|attention|care|assistance)\b|"
+    r"\b(?:seek|get) (?:medical|professional) (?:help|attention|care) (?:immediately|right away|now)\b",
+    re.IGNORECASE,
+)
 
 
 def _plain(words):
@@ -50,24 +62,29 @@ def match(words, history=()):
     return next((name for name, wording in QUESTIONS.items() if re.fullmatch(wording, text)), None)
 
 
-def answer(words, history, step, joke):
+def answer(words, history, step, joke, lately=()):
     """Orbit's own line for these words, or an empty string when a model has to answer.
 
-    `joke` is the number of the joke that is next, if the conversation holds none to go on from.
+    `joke` is the number of the joke that is next, if the conversation holds none to go on from. `lately` is
+    what the window answered last, which a tab change takes out of `history`.
     safety.answer() comes before this, see agent.Hermes.known().
     """
     name = match(words, history)
     if not name:
         return ""
     said = _said(history)
-    # Right after an emergency, medicine or crisis answer, nothing light. A joke that is asked for has no serious
-    # version: the model answers that, as if Orbit had no lines.
-    trouble = any(safety.given(text) for text in said[-3:])
+    recent = (*said[-3:], *lately)
+    # Right after a fixed emergency, medicine or crisis answer, nothing light. The same when a model, in its own
+    # words, sent the user to help.
+    fixed = any(safety.given(text) for text in recent)
+    helped = any(HELP.search(text) and not safety.given(text) for text in recent)
     if name == "joke":
-        if trouble:
-            return ""
+        if fixed or helped:
+            return NOT_NOW
         told = next((JOKES.index(text) + 1 for text in reversed(said) if text in JOKES), joke)
         return JOKES[told % len(JOKES)]
-    if trouble:
+    if helped:
+        return ""  # The model goes on answering, as if Orbit had no lines.
+    if fixed:
         step = "serious"
     return LINES[name][STEPS.index(step)]

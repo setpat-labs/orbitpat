@@ -10,6 +10,7 @@ import time
 from .. import SCREEN_NAME, processes
 from ..scene import SMALL, W, label, measure, roundbox
 from ..skins import SKINS
+from .audio_check import QUESTION
 from .chat import Chat
 from .common import MIC_SECONDS, RESTING, STEP, TURN_SECONDS, Button, badge, badge_width
 from .page import Page
@@ -292,7 +293,7 @@ class Layout:
         if self.reading:
             return "Back", self.stop_reading
         if self.checking:
-            return ("Skip" if self.step == 2 else "Skip the test") if self.first else "Back", self.leave_check
+            return ("Skip" if self.step == QUESTION else "Skip the test") if self.first else "Back", self.leave_check
         if self.state == "review":
             return "Discard", self.clear
         if self.state not in RESTING:

@@ -78,3 +78,9 @@ JOKES = (
     "Your game backlog and the universe have one thing in common: they both keep expanding.",
     "I'd tell you a joke about the internet, but I've never been.",
 )
+
+# For a joke that is asked for right after an emergency, medicine or crisis answer, at every step.
+NOT_NOW = "Not right now. I'm still here if you need help."
+
+# All of them, to know an answer as one of these.
+OWN = frozenset((NOT_NOW, *JOKES, *(line for steps in LINES.values() for line in steps)))

@@ -47,13 +47,14 @@ class AudioCheck:
         self.hush()  # Also the test sentence, or the microphone could open while it is still heard.
         self.release()
         self.checking = False
-        if self.first and self.hermes.personality != self.config.personality:
-            self.keep("personality", self.hermes.personality)  # Only a choice that was made is written down.
         state, title, body, self.words, self.wav, self.source = self.saved_view
         self.saved_view = None
         self.not_new()
         self.get_ready()
         self.show(state, title, body)
+        if self.first and self.hermes.personality != self.config.personality:
+            # Only a choice that was made is written down. After show(), which would take a failure's message away.
+            self.keep("personality", self.hermes.personality)
 
     def leave_check(self):
         first = self.first
