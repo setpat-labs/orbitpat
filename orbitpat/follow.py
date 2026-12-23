@@ -312,17 +312,20 @@ def repaired(turn, words, atlas):
         return None
     if not (asked or written or wanted or rest != said):
         return None  # "I'm in Berlin" after "Show me Hogwarts".
-    if misheard.is_land(atlas, name):
+    key = fold(name).removeprefix("the ")
+    other = asked and sound(key) != sound(fold(asked[2]).removeprefix("the "))
+    said_again = asked and not other or f" {key}" in fold(before)
+    a_town = key in atlas.towns and key not in atlas.country_names and not said_again  # Chennai sounds like China.
+    if turn.answer != OTHER and not a_town and misheard.is_land(atlas, name):
         # "No, I said Spain" is about the end of "Vigo Spen". Without a town that fits, Orbit asks for the place.
         first, *more = re.split(r",? (?:in|and) |, ", before)
-        other = asked and sound(fold(name).removeprefix("the ")) != sound(fold(asked[2]).removeprefix("the "))
         for town in (first, atlas.town_name(before), before.rpartition(" ")[0]):
             place = f"{town}, {name}"
             if town and (atlas.named(place)[0] or not other and misheard.guess(atlas, place, False)):
                 return f"Show me a map of {place}."
         if other:
             return None  # explain() asks for the place.
-        if more or f" {fold(name)}" in fold(before):
+        if more or said_again:
             return f"Show me a map of {before}."
     # On the map, nearly on it, or at least said to be the right name.
     named = (asked or wanted) and (map_subject(name) or misheard.in_land(atlas, name))

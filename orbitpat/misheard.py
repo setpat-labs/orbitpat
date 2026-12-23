@@ -18,10 +18,10 @@ AGAIN = 0.7  # The same for a whole request and its correction.
 QUESTION = "Do you mean {} in {}?"
 ASKED = re.compile(r"Do you mean (.+) in (.+?)\?")
 YES = re.compile(r"(?:(?:yes|yeah|yep|yup|right|correct|exactly|sure|please|i do|that's (?:it|right))\b[,.! ]*)+", re.I)
-OPENING = re.compile(r"(?:(?:no|nope|sorry|oh|well|wait|actually|orbit)\b[,.!]* )+", re.IGNORECASE)
+OPENING = re.compile(r"^(?:(?:no|nope|sorry|oh|well|wait|actually|orbit)\b[,.!]* )+", re.IGNORECASE)
 
 # "I mean" becomes "I'm in", "I meant" becomes "I met", and "I said" becomes "I set".
-MEANT = re.compile(r"i(?:'m in| meant?| met| said| set)\b[,:]? (?P<name>.+)", re.IGNORECASE)
+MEANT = re.compile(r"^i(?:'m in| meant?| met| said| set)\b[,:]? (?P<name>.+)", re.IGNORECASE)
 LONGEST = 80  # Letters of a name. The time to look for a misheard one grows with the square of this.
 
 
@@ -130,6 +130,5 @@ def without_no(said):
     Only before a comma or "I mean", because "New" sounds like that too: "New York."
     """
     said = OPENING.sub("", said)
-    first, _, rest = said.partition(" ")
-    is_no = sound(first) == sound("no") and (first.endswith(",") or re.match(r"i\b", rest, re.I))
-    return rest if is_no else said
+    no = re.match(r"(n\w{1,2})(?:, | (?=i\b))", said, re.IGNORECASE)
+    return said[no.end() :] if no and sound(no[1]) == sound("no") else said

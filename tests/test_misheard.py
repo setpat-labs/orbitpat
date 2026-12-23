@@ -22,12 +22,14 @@ from .test_places import SHAPES, map_file
 TOWNS = """
 austin|Austin|US|Texas|30.2672|-97.7431|974447|
 berlin|Berlin|DE|State of Berlin|52.5244|13.4105|3426354|c
+chino hills|Chino Hills|US|California|33.9938|-117.7589|78822|
 beckum|Beckum|DE|North Rhine-Westphalia|51.7557|8.0408|37280|
 burnie|Burnie|AU|Tasmania|-41.0558|145.9038|20417|
 callao|Callao|PE|Callao|-12.0522|-77.1392|813264|
 cali|Cali|CO|Valle del Cauca Department|3.4305|-76.5199|2392877|
 carmen|Ciudad del Carmen|MX|Campeche|18.6459|-91.8299|191238|?
 carmen|El Carmen de Bolívar|CO|Bolívar|9.7174|-75.1202|47957|?
+chennai|Chennai|IN|Tamil Nadu|13.0878|80.2785|4681087|
 christchurch|Christchurch|NZ|Canterbury|-43.5333|172.6333|419200|
 columbia|Columbia|US|South Carolina|34.0007|-81.0348|142416|
 utrecht|Utrecht|NL|Utrecht|52.0908|5.1222|290529|
@@ -42,6 +44,7 @@ nice|Nice|FR|Provence-Alpes-Côte d'Azur|43.7031|7.2661|342669|
 paris|Paris|FR|Île-de-France|48.8534|2.3488|2138551|c
 porto|Porto|PT|Porto|41.1485|-8.6110|252687|
 reading|Reading|US|Massachusetts|42.5256|-71.0953|24747|?
+seymour|Seymour|US|Indiana|38.9592|-85.8903|19750|
 split|Split|HR|Split-Dalmatia|43.5089|16.4392|149830|
 vicar|Vícar|ES|Andalusia|36.8316|-2.6427|22853|?
 vienna|Vienna|AT|Vienna|48.2085|16.3721|1691468|c
@@ -50,11 +53,13 @@ york|York|GB|England|53.9576|-1.0827|153717|
 """
 OTHERS = {
     "AT": "Austria",
+    "CN": "China",
     "CO": "Colombia",
     "DK": "Denmark",
     "HR": "Croatia",
     "NL": "the Netherlands",
     "ID": "Indonesia",
+    "IN": "India",
     "KE": "Kenya",
     "MX": "Mexico",
     "PE": "Peru",
@@ -119,6 +124,8 @@ SAID = {
     # The first word of a name is no "No".
     ("Show me a map of Vico, Spain.", "New York."): "Show me a map of New York.",
     ("Show me a map of Hogwarts.", "No, New York."): "Show me a map of New York.",
+    ("Show me a map of Hogwarts.", "Chino Hills."): "Show me a map of Chino Hills.",
+    ("Show me a map of Vico, Spain.", "Chennai."): "Show me a map of Chennai.",  # Not China.
     ("Show me a map of Hogwarts.", "Now, I mean New York."): "Show me a map of New York.",
     # A request that Orbit did not take for one about a place: the town and its country are said, or nearly the same.
     ("Show me a joke.", "I meant Paris in France."): "Show me a map of Paris in France.",
@@ -205,7 +212,13 @@ class MisheardTest(unittest.TestCase):
 
     def test_the_answer_to_a_question_of_orbit(self):
         other = self.turn("No.", follow.OTHER)
-        for said, request in (("Vigo.", "Show me a map of Vigo."), ("Thanks.", None), ("Never mind.", None)):
+        for said, request in (
+            ("Vigo.", "Show me a map of Vigo."),
+            ("France.", "Show me a map of France."),
+            ("The United States.", "Show me a map of The United States."),  # Not Seymour.
+            ("Thanks.", None),
+            ("Never mind.", None),
+        ):
             self.assertEqual(follow.repaired(other, said, self.atlas), request, said)
         # follow.py waits for this town itself, and still knows what is north of what.
         which = self.turn("Show me a map of Vico, north of Paris.", f"I can't identify it. {places.CLARIFY}")
@@ -237,6 +250,11 @@ class MisheardTest(unittest.TestCase):
         ):
             with self.subTest(before, answer=answer):
                 self.assertEqual(follow.repaired(self.turn(before, answer), said, self.atlas), expected)
+
+    def test_no_name_loses_a_part(self):
+        for name in ("New York", "Nha Trang", "Nnewi, Nigeria", "Nis, Serbia", "Moreno Valley", "Kuwait City", "Wells"):
+            for said in (name, f"No, {name}", f"Nay, {name}", f"No. No, {name}", f"Oh no, {name}"):
+                self.assertEqual(misheard.without_no(said), name)
 
     def test_names_that_only_rhyme_are_not_alike(self):
         self.assertEqual(misheard.near(sound("Vigo"), sound("Riga")), 0)
