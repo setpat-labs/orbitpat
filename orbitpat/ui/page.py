@@ -9,6 +9,7 @@ from .common import badge, badge_width
 LEFT, TOP, WIDE = 40, 96, 760  # The column of rows.
 HELP_X, HELP_Y, HELP_WIDE, LIMIT = 850, 350, 390, 730
 LINE = 1.36
+APART = 56  # From one stop of a track to the next.
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,8 @@ class Row:
     step: Callable | None = field(default=None, compare=False)
     press: Callable | None = field(default=None, compare=False)
     off: bool = False  # It cannot be changed now.
+    stops: tuple = ()  # A track with a stop for each, next to the value. `value` names the one that is taken.
+    pick: Callable | None = field(default=None, compare=False)  # Gets the number of a stop that was pressed.
 
 
 class Page:
@@ -48,7 +51,10 @@ class Page:
             return
         self.shown = shown
         self.cv.delete("page")
-        pitch, height = (102, 92) if any(row.note for row in rows) else (64, 58) if len(rows) < 10 else (63, 57)
+        if any(row.note for row in rows):
+            pitch, height = 102, 92
+        else:  # Eleven rows have to end above the bottom line.
+            pitch, height = (64, 58) if len(rows) < 10 else (63, 57) if len(rows) < 11 else (58, 53)
         for i, row in enumerate(rows):
             self._row(i, row, TOP + i * pitch, height, i == chosen)
         zoom = 1.0
@@ -80,7 +86,7 @@ class Page:
             text = shorten(cv, row.value, BASE, 400, bool(live))
             label(cv, end, middle, text, BASE, ink if live else skin.dim, bool(live), "e", **options)
             end -= measure(cv, text, BASE, bool(live)) + 18
-        room = end - x - 30
+        room = end - x - 30 - (len(row.stops) * APART + 36 if row.stops else 0)
         if row.note:
             part = min(1, (h - 6) / ((BASE + SMALL) * LINE * skin.scale))  # Two lines of larger text get smaller.
             up, down = (size * part * LINE * skin.scale / 2 for size in (SMALL, BASE))
@@ -95,6 +101,26 @@ class Page:
             back = f"back{i}"
             cv.create_rectangle(*cv.at(end - 44, y, end + 14, y + h), fill="", outline="", tags=("page", back), width=0)
             cv.tag_bind(back, "<ButtonPress-1>", lambda event: self.choose(i, act=True, way=-1))
+        if row.stops:  # Drawn last, so that a press on a stop is no press on the row.
+            self._track(i, row, end - 60 - len(row.stops) * APART, y, h, fill)
+
+    def _track(self, i, row, left, y, h, fill):
+        cv, skin, middle, r = self.cv, self.cv.skin, y + h / 2, 9
+        for n, name in enumerate(row.stops):
+            x, tag = left + (n + 0.5) * APART, f"row{i}stop{n}"
+            now = name.title() == row.value
+            options = dict(tags=("page", tag))
+            box = cv.at(x - APART / 2, y + 2, x + APART / 2, y + h - 2)
+            cv.create_rectangle(*box, fill=fill, width=0, **options)  # All of it takes a finger.
+            from_x, to_x = x - APART / 2 if n else x, x + APART / 2 if n < len(row.stops) - 1 else x
+            cv.line(from_x, middle, to_x, middle, fill=skin.dim, width=3, **options)
+            paper, edge = (skin.accent, skin.accent) if now else (fill, skin.dim)
+            roundbox(cv, x - r, middle - r, 2 * r, 2 * r, r, paper, outline=edge, width=2, **options)
+            cv.tag_bind(tag, "<ButtonPress-1>", lambda event, n=n: self._pick(i, n))
+
+    def _pick(self, i, stop):
+        self.choose(i)
+        self.rows[i].pick(stop)
 
     def _arrow(self, x, y, way, options):
         self.cv.line(x - 4 * way, y - 8, x + 4 * way, y, x - 4 * way, y + 8, fill=self.cv.skin.text, **options)

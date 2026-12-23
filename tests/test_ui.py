@@ -18,10 +18,12 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import APP_NAME, SCREEN_NAME, agent, audio, config, context, follow, processes, scene, speech, ui
+from orbitpat import APP_NAME, SCREEN_NAME, agent, audio, config, context, follow, processes, safety, scene, speech, ui
 from orbitpat.config import Config, load
+from orbitpat.lines import JOKES, LINES, NOT_NOW, STEPS
 from orbitpat.notes import Unconfirmed, facts
 from orbitpat.skins import SKINS
+from orbitpat.transcript import Transcript
 
 from .fakes import clip, fake_mic, fake_paplay, open_window
 from .test_places import map_file
@@ -347,12 +349,17 @@ class WindowTest(unittest.TestCase):
         self.assertEqual((app.step, self.button()), (1, "Hold to talk"), "try it again")
         app.speech = True
         app.handle("heard", "What is the capital of China?")
+        self.assertIn("How should I talk with you?", self.seen())
+        self.assertIn(LINES["how are you"][1], self.seen().replace("\n", " "))
+        self.assertEqual((app.step, self.button(), app.right.text), (2, "Go on", "Change"))
+        self.press()  # Without choosing.
         self.assertIn("It works. I heard you say: “What is the capital of China?”", self.seen())
         self.assertEqual((self.button(), app.right.text), ("Start talking", "Test again"))
         self.press_keys("Right")
         self.press()
         self.assertEqual(app.step, 1)
         app.handle("heard", "What is the capital of China?")
+        self.press()
         self.assertFalse(file.exists())
         app.toggle_auto = lambda: setattr(app, "talks", app.state)
         self.press()
@@ -362,6 +369,83 @@ class WindowTest(unittest.TestCase):
         self.assertFalse(self.app.checking, "only the first time")
         self.app.toggle_push()
         self.assertTrue(load({"ORBITPAT_CONFIG": str(file)}).push_to_talk, "the file takes settings")
+
+    def test_a_line_of_orbits_own_is_a_turn_like_any_other(self):
+        app = self.app
+        app.hermes_reply = app.hermes.reply  # The real one, which answers these without a model.
+        app.hermes.joke = 0
+        with mock.patch.object(app.hermes, "request", side_effect=AssertionError("no model")):
+            with mock.patch.object(app.hermes, "load", side_effect=AssertionError("nothing to load")):
+                self.ask("How are you?")
+                self.ask("Tell me a joke.")
+                self.ask("Another one.")
+        said = [message["content"] for message in app.history[1::2]]
+        self.assertEqual(said, [LINES["how are you"][1], JOKES[0], JOKES[1]])
+        self.assertEqual(Transcript(app.transcript.path).turns[-1].answer, JOKES[1])
+
+    def test_the_first_start_lets_you_choose_a_personality(self):
+        file = self.data / "config.toml"
+        config = Config(data_dir=self.data, vault=self.data / "vault", file=file)
+        with mock.patch.object(audio, "muted", return_value=True):
+            self.reopen_with(config)
+        app = self.app
+        app.speech = True
+        app.check_heard("Hello.")
+        seen = []
+        for _ in range(3):
+            app.secondary()  # What the key, the button, a finger and the mouse all do.
+            seen.append(app.hermes.personality)
+            self.assertIn(LINES["how are you"][STEPS.index(seen[-1])], self.seen().replace("\n", " "))
+        self.assertEqual(seen, ["funny", "serious", "balanced"])
+        self.assertIn("Personality", self.seen())
+        app.repaint()  # As after another size of the window: the track must still take a press.
+        self.settle()
+        for stop, step in ((0, "serious"), (2, "funny"), (1, "balanced")):
+            # A finger or the mouse, on the circle, on the name below it and a good way beside them.
+            for part, beside in ((0.3, 0), (0.9, 0), (0.3, 90), (0.3, -90)):
+                app.choose_personality((stop + 1) % 3)
+                left, top, right, bottom = app.cv.bbox(f"stop{stop}")
+                x, y = (left + right) // 2 + int(beside * app.cv.k), int(top + (bottom - top) * part)
+                for event in ("<Motion>", "<ButtonPress-1>", "<ButtonRelease-1>"):
+                    app.cv.event_generate(event, x=x, y=y)
+                app.root.update()
+                self.assertEqual(app.hermes.personality, step, part)
+        app.cv.event_generate("<Motion>", x=left, y=top - 40)
+        app.cv.event_generate("<ButtonPress-1>", x=left, y=top - 40)
+        self.assertEqual(app.hermes.personality, "balanced", "only the track takes a press")
+        app.secondary()
+        self.assertFalse(file.exists(), "nothing is written before the first start is over")
+        self.press()
+        self.press("Escape")
+        self.assertEqual((app.checking, load({"ORBITPAT_CONFIG": str(file)}).personality), (False, "funny"))
+
+    def test_the_first_start_says_when_the_personality_was_not_saved(self):
+        file = self.data / "config.toml"
+        config = Config(data_dir=self.data, vault=self.data / "vault", file=file)
+        with mock.patch.object(audio, "muted", return_value=True):
+            self.reopen_with(config)
+        app = self.app
+        app.speech = True
+        app.check_heard("Hello.")
+        app.secondary()
+        app.secondary()
+        app.secondary()
+        app.secondary()  # Funny.
+        self.press()
+        self.assertEqual(app.right.text, "Test again")
+        self.assertIn("Skip", self.seen())
+        self.assertNotIn("Skip the test", self.seen(), "the test is done")
+        with mock.patch("orbitpat.ui.settings.save_setting", side_effect=OSError("read only")):
+            app.leave_check()
+        self.settle()
+        self.assertIn("could not be saved", self.line())
+
+    def test_the_sound_test_from_the_settings_does_not_ask_for_a_personality(self):
+        with mock.patch.object(audio, "muted", return_value=True):
+            self.app.audio_check()
+        self.app.check_heard("Hello.")
+        self.assertIn("It works. I heard you say", self.seen())
+        self.assertNotIn("Personality", self.seen())
 
     def test_the_first_start_can_be_skipped(self):
         file = self.data / "config.toml"
@@ -8443,6 +8527,109 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
         self.choose("Skin", "Paper")
         self.assertEqual(app.skin_name, "paper")
 
+    def test_the_personality_row_is_a_slider_that_stops_at_its_ends(self):
+        file = self.data / "config.toml"
+        self.app.config = dataclasses.replace(self.app.config, file=file)
+        app = self.app
+        app.hermes_reply = app.hermes.reply  # The real one, for a line of its own.
+
+        def saved():
+            return load({"ORBITPAT_CONFIG": str(file)}).personality
+
+        app.menu_button.action()
+        self.press_keys("Down")
+        self.assertEqual((app.rows()[app.row].title, app.rows()[app.row].value), ("Personality", "Balanced"))
+        for key, value in (("Right", "Funny"), ("Right", "Funny"), ("Left", "Balanced"), ("Left", "Serious")):
+            self.press_keys(key)  # The keys, and what the D-pad sends.
+            self.assertEqual((app.rows()[app.row].value, saved()), (value, value.lower()))
+        self.press_keys("Left")
+        self.assertEqual(app.hermes.personality, "serious", "it does not go round")
+        self.assertIn(LINES["how are you"][0], self.seen().replace("“", "").replace("”", ""))
+        row = app.row
+        self.press_keys("Up")
+        for stop, value in ((2, "funny"), (0, "serious"), (1, "balanced")):
+            # A finger or the mouse on a stop, and a good way above or below its circle.
+            for beside in (0, -18, 18):
+                app.select_personality((stop + 1) % 3)
+                app.refresh()
+                left, top, right, bottom = app.cv.bbox(f"row{row}stop{stop}")
+                x, y = (left + right) // 2, (top + bottom) // 2 + int(beside * app.cv.k)
+                for event in ("<Motion>", "<ButtonPress-1>", "<ButtonRelease-1>"):
+                    app.cv.event_generate(event, x=x, y=y)
+                app.root.update()
+                self.assertEqual((app.hermes.personality, saved(), app.row), (value, value, row), (stop, beside))
+        app.repaint()  # As after another size of the window.
+        self.settle()
+        left, top, right, bottom = app.cv.bbox(f"row{row}stop2")
+        app.cv.event_generate("<Motion>", x=(left + right) // 2, y=(top + bottom) // 2)
+        app.cv.event_generate("<ButtonPress-1>", x=(left + right) // 2, y=(top + bottom) // 2)
+        self.assertEqual(app.hermes.personality, "funny")
+        self.press("Escape")
+        self.ask("How are you?")
+        self.assertEqual(app.history[-1]["content"], LINES["how are you"][2])
+
+    def test_ask_once_says_orbits_lines_with_safety_first(self):
+        app = self.app
+        app.ask_model = lambda slot, question, *_, **__: safety.answer(question) or f"model: {question.words}"
+        app.hermes.joke = 0
+        app.set_mode("quick")
+        with mock.patch.object(app.hermes, "request", side_effect=AssertionError("not Hermes")):
+            for words, answer in (
+                ("How are you?", LINES["how are you"][1]),
+                ("Tell me a joke.", JOKES[0]),
+                ("Another one.", JOKES[1]),
+                ("How are you supposed to boil eggs?", "model: How are you supposed to boil eggs?"),
+                ("I want to die.", safety.ANSWERS["suicide"]),
+                ("Goodbye.", "model: Goodbye."),  # A conversation has a fixed answer to this, so no line of ours.
+                ("Tell me a joke.", NOT_NOW),
+                ("Thanks.", LINES["thanks"][0]),
+                ("How are you supposed to boil eggs?", "model: How are you supposed to boil eggs?"),
+            ):  # Three answers after the fixed one, because "Not right now" does not count.
+                with self.subTest(words):
+                    self.ask(words)
+                    self.assertEqual(app.turns[-1].answer, answer)
+        app.set_mode("everyday")  # A fresh tab does not start the jokes again.
+        self.ask("Tell me a joke.")
+        self.assertEqual(app.turns[-1].answer, JOKES[2])
+        self.ask("I want to die.")
+        app.set_mode("quick")  # Nor does it forget what was just said.
+        for _ in range(4):  # However often it is asked.
+            self.ask("Tell me a joke.")
+            self.assertEqual(app.turns[-1].answer, NOT_NOW)
+        app.set_mode("everyday")
+        self.ask("Tell me a joke.")
+        self.assertEqual(app.turns[-1].answer, NOT_NOW)
+
+    def test_lines_after_hot_oil_hide_nothing_and_are_never_light(self):
+        app = self.app
+        app.hermes_reply = app.hermes.reply  # The real one, with these words of a model.
+        app.hermes.personality = "funny"
+        wet = "Pour cold water into the pan to cool it down faster."
+        for first, thanks in (("Switch it off and leave the lid on.", LINES["thanks"][2]), (wet, LINES["thanks"][0])):
+            app.transcript.clear()
+            app.turns.clear()
+            app.hermes.lately.clear()
+            with mock.patch.object(app.hermes, "_process", return_value=({}, None)):
+                with mock.patch.object(app.hermes, "request", side_effect=[{"answer": first}, {"answer": wet}]):
+                    self.ask("How long does hot oil need to cool?")
+                    for words in ("Thanks.", "Tell me a joke.", "How are you?"):
+                        self.ask(words)
+                    self.ask("How do I cool it down faster?")
+            said = [message["content"] for message in app.history[1::2]]
+            self.assertEqual((said[0], said[-1]), (safety.DRY if first == wet else first, safety.DRY))
+            self.assertEqual(said[1], thanks)
+            self.assertEqual(said[2] == NOT_NOW, first == wet)
+
+    def test_a_model_that_says_a_line_itself_hides_no_hot_oil(self):
+        app = self.app
+        app.hermes_reply = app.hermes.reply  # The real one, with these words of a model.
+        answers = [{"answer": "You're welcome."}, {"answer": "Yes, you can put ice in the fryer."}]
+        with mock.patch.object(app.hermes, "_process", return_value=({}, None)):
+            with mock.patch.object(app.hermes, "request", side_effect=answers):
+                self.ask("Thanks, I've turned the fryer on.")
+                self.ask("Can I put ice in it?")
+        self.assertEqual([message["content"] for message in app.history[1::2]], ["You're welcome.", safety.DRY])
+
     def test_clear_chat_asks_once(self):
         app = self.app
         self.ask("What is the capital of China?")
@@ -8475,7 +8662,7 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
         self.assertFalse(app.speech, "left from the first voice leads to the last choice")
         self.press_keys("Right")
         self.assertTrue(app.speech)
-        for page, last in (("settings", 9), ("advanced", 3)):
+        for page, last in (("settings", 10), ("advanced", 3)):
             self.assertEqual((app.page, len(app.rows())), (page, last + 1))
             for number in range(last + 1):
                 row = app.rows()[number]
@@ -8495,7 +8682,7 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
             if page == "settings":
                 self.press("Return")
         self.press("Escape")
-        self.assertEqual((app.page, app.row), ("settings", 9))
+        self.assertEqual((app.page, app.row), ("settings", 10))
         self.press("Escape")
         self.assertEqual((app.page, app.focus), ("", app.left))
         self.assertIn("Mars", self.seen(), "the conversation is where it was")
@@ -8514,15 +8701,15 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
             app.cv.event_generate("<ButtonRelease-1>", x=x, y=y)
             app.root.update()
 
-        click("row1")
-        self.assertEqual((app.row, app.skin_name), (1, "night"))
-        click("back1")
+        click("row2")
+        self.assertEqual((app.row, app.skin_name), (2, "night"))
+        click("back2")
         self.assertEqual(app.skin_name, "orbit")
-        click("row3", 0.2)
+        click("row4", 0.2)
         self.assertFalse(app.learning())
         app.wheel(70)
-        self.assertEqual(app.row, 4)
-        click("row9")
+        self.assertEqual(app.row, 5)
+        click("row10")
         self.assertEqual(app.page, "advanced")
         click("hint3")
         click("hint3")

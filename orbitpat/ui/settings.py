@@ -4,6 +4,7 @@ from pathlib import Path
 
 from .. import processes
 from ..config import VOICES, save_setting, save_skin
+from ..lines import LINES, STEPS
 from ..router import TIERS
 from ..skins import SKINS
 from .common import RESTING
@@ -138,12 +139,25 @@ class Settings:
         push = self.push_to_talk or not self.speech
         facts = ("Remember facts about me", ("On:", "I keep what you tell me about yourself in your notes."))
         facts += (("Off:", "I only keep what you ask me to."),)
+        step = STEPS.index(self.hermes.personality)
         return (
             Row(
                 "Voice",
                 names[voice],
                 ("Voice", "How I sound.", ("Text only:", f"I only write. You hold {key} for each question."), FOR_NOW),
                 step=lambda way: self.select_voice(voices[(voice + way) % len(voices)]),
+            ),
+            Row(
+                "Personality",
+                STEPS[step].title(),
+                (
+                    "Personality: " + STEPS[step].title(),
+                    "How I word the few things I say by myself, such as a greeting or a joke.",
+                    ("Ask “How are you?” and I say:", f"“{LINES['how are you'][step]}”"),
+                ),
+                step=lambda way: self.select_personality(step + way),
+                stops=STEPS,
+                pick=self.select_personality,
             ),
             Row(
                 "Skin",
@@ -280,6 +294,13 @@ class Settings:
             except (OSError, ValueError) as error:
                 processes.note(f"skin not saved: {error}")
                 self.advise("Skin changed for now. The config file could not be saved.")
+
+    def select_personality(self, stop):
+        """A stop of the track, and no further than its ends. The next sentence goes by it."""
+        name = STEPS[max(0, min(len(STEPS) - 1, stop))]
+        if name != self.hermes.personality:
+            self.hermes.personality = name
+            self.keep("personality", name)
 
     def toggle_learning(self):
         """Remembering without being asked. It is about privacy, so the choice outlives the window."""

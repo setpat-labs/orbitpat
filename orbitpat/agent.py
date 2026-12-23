@@ -2,8 +2,11 @@
 
 import datetime
 import json
+import secrets
+from collections import deque
 
-from . import config, processes, reckon, safety, sandbox
+from . import config, processes, reckon, safety, sandbox, smalltalk
+from .lines import JOKES
 from .router import TIERS
 from .sentences import CLAIM, STATEMENT, honest
 from .speech import WORKERS
@@ -24,6 +27,10 @@ class Hermes(WarmModel):
     def __init__(self, config):
         super().__init__(data_dir=config.data_dir, setup="hermes")
         self.config = config
+        self.personality = config.personality  # The step of Orbit's own lines. Settings changes it here.
+        # The next one to tell. Anywhere in the list, or every start of Orbit would begin with the same one.
+        self.joke = secrets.randbelow(len(JOKES))
+        self.lately = deque(maxlen=3)  # What the window answered last, whichever tab it was in.
 
     def models(self):
         """The model file of every size that is installed."""
@@ -57,6 +64,7 @@ class Hermes(WarmModel):
     def reply(self, words, history, tier, on_part=None, wanted=lambda: True):
         """The answer: from code when that knows it, or from a model, if it is still wanted() when that is free."""
         if known := self.known(words, history):
+            self._told(known)  # Only here: known() is also asked before anything is answered.
             if on_part:
                 on_part(known)
             return known
@@ -79,10 +87,28 @@ class Hermes(WarmModel):
         answer = self.request(*process, message, 175, on_part and careful, wanted=wanted)["answer"]
         return honest(safety.dry(answer, words, history))
 
-    @staticmethod
-    def known(words, history):
-        """The answer that needs no model: a fixed one for an emergency, or a sum. Empty if a model has to answer."""
-        return safety.answer(words, history) or reckon.answer(words)
+    def own_line(self, words, history):
+        """One of Orbit's own lines for an Ask Once tab, or empty. An emergency is never answered with one."""
+        if safety.answer(words, history):
+            return ""
+        line = smalltalk.answer(words, history, self.personality, self.joke, self.lately)
+        self._told(line)
+        return line
+
+    def _told(self, answer):
+        if answer in JOKES:
+            self.joke = JOKES.index(answer) + 1
+
+    def known(self, words, history):
+        """The answer that needs no model: a fixed one for an emergency, a sum, or one of Orbit's own lines.
+
+        Empty if a model has to answer.
+        """
+        return (
+            safety.answer(words, history)
+            or reckon.answer(words)
+            or smalltalk.answer(words, history, self.personality, self.joke, self.lately)
+        )
 
     @staticmethod
     def _message(words, history, tier):
