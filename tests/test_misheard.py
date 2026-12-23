@@ -172,6 +172,15 @@ class MisheardTest(unittest.TestCase):
                 with self.subTest(before, said=said, answer=answer):
                     self.assertEqual(follow.repaired(self.turn(before, answer), said, self.atlas), request)
 
+    def test_the_answer_to_a_question_of_orbit(self):
+        other = self.turn("No.", follow.OTHER)
+        for said, request in (("Vigo.", "Show me a map of Vigo."), ("Thanks.", None), ("Never mind.", None)):
+            self.assertEqual(follow.repaired(other, said, self.atlas), request, said)
+        # follow.py waits for this town itself, and still knows what is north of what.
+        which = self.turn("Show me a map of Vico, north of Paris.", f"I can't identify it. {places.CLARIFY}")
+        for said, request in (("Vigo.", None), ("No, I meant Porto.", "Show me a map of Porto.")):
+            self.assertEqual(follow.repaired(which, said, self.atlas), request, said)
+
     def test_anything_else_stays_a_statement(self):
         for before, said in STATEMENTS:
             with self.subTest(before, said=said):

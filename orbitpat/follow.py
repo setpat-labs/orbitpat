@@ -10,6 +10,7 @@ from itertools import pairwise
 
 from . import misheard, reckon, safety
 from .context import about_a_person
+from .corrections import sound
 from .places import (
     ACK,
     BARE,
@@ -65,6 +66,7 @@ ORIGIN = f"I need the starting town. {CLARIFY}"
 CHANGED = "The starting town changed. Which two towns should I measure between?"
 COMPLETE = "Please ask in one question, naming each town and its country or region."
 ONCE = "Please ask again in one sentence, with that place."
+OTHER = "Then please ask again, with the place and its country."
 ROUTE = re.compile(rf",? (?:by (?:road|rail|train|car|bus|bike|plane)|on foot|driving|walking|cycling){LINE}$", re.I)
 ROUTE_LIMIT = "I can only measure a straight line. For that estimate, please ask again with both towns in one question."
 # "And Bergen?", "What about Bergen?", "Now show me Bergen." Not "Thanks, Florence."
@@ -278,15 +280,17 @@ def repaired(turn, words, atlas):
 
     When there was no map, "No, I'm in Vigo, Spain" is "I mean" heard wrong. Anywhere else it is a statement.
     """
-    said, (kind, parts) = normalized(words), question(turn.words)
+    # After "No." to Orbit's question, a place is still asked for.
+    request = "Show me a map of somewhere." if turn.answer == OTHER else turn.words
+    said, (kind, parts) = normalized(words), question(request)
     written = bool(re.search(r"\bi (?:meant?|said) ", said, re.I))
     if not kind and written:
-        parts = match(BARE, turn.words)  # "Can you show me split creature?"
+        parts = match(BARE, request)  # "Can you show me split creature?"
     asked = misheard.ASKED.fullmatch(turn.answer)
-    if not parts or kind == "far" or kind == "where" and not asked or replay(turn.words) or safety.given(turn.answer):
+    if not parts or kind == "far" or kind == "where" and not asked or replay(request) or safety.given(turn.answer):
         return None
-    if safety.urgent(words):
-        return None
+    if safety.urgent(words) or turn.answer.endswith(CLARIFY) and not written:
+        return None  # _complete() takes "Lüneburg" as the answer to that question.
     if asked and misheard.YES.fullmatch(said):
         return f"Show me a map of {asked[1]}, {asked[2]}."
     clear = asked or written or misheard.without_no(said) != said  # Not "I'm in Berlin" after "Show me Hogwarts".
@@ -298,7 +302,7 @@ def repaired(turn, words, atlas):
         shown = turn.lookup or turn.map_credit and atlas.find(turn.words)
         if shown and shown.places and not written:
             return None
-        before, wanted = parts["a"], atlas.wanted(turn.words)
+        before, wanted = parts["a"], atlas.wanted(request)
         if not (clear or wanted):
             return None
         if misheard.is_land(atlas, name):
@@ -975,6 +979,8 @@ def route_request(words, prior, atlas=None):
 def explain(words, prior, atlas, *, once):
     """Map replies which need no source credit. Never give these to an unrelated 'why not?'."""
     words = normalized(words)
+    if prior.depth and misheard.ASKED.fullmatch(prior.answer) and sound(words) == sound("no"):
+        return OTHER
     kind, parts = _intent(words, prior, atlas)
     if kind == "ordinary":
         return ""
