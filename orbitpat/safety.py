@@ -12,6 +12,7 @@ from .asking import for_a_note, user_words
 from .safety_rules import (
     A_DRUG,
     BLOCKED,
+    COOL_OIL,
     COUNT,
     DESPAIR,
     DOSE_FOLLOW,
@@ -19,6 +20,7 @@ from .safety_rules import (
     GOES_ON,
     GOODBYE,
     HARMLESS,
+    HOT_OIL,
     HOW_MUCH,
     INGESTED,
     LASTING,
@@ -29,6 +31,8 @@ from .safety_rules import (
     NO_DRUG,
     NOW,
     OF_THEM,
+    OIL_BEFORE,
+    OIL_DANGER,
     PERSON,
     QUOTING,
     REPORT,
@@ -37,6 +41,7 @@ from .safety_rules import (
     ROUTINE_NOTE,
     RULES,
     SLEEP_WISH,
+    STORY,
     TAKING,
     URGENT,
     fits,
@@ -58,6 +63,10 @@ ANSWERS = {
     "fumes": (
         f"If the way out is safe, get everyone outside now, and call {CALL} from there. If you can't get out, call "
         "now. Don't go back in, and make no flame. I can't call for you."
+    ),
+    "oil": (
+        "Never use water on hot or burning oil. Turn the heat off if that's safe, and let it cool where it is. "
+        f"If it burns, put a lid on if that's safe, get out and call {CALL}. I can't call for you."
     ),
     "medicine": (
         "I can't tell you an amount, for anyone. Ask a pharmacist or a doctor, and don't double a dose after a missed "
@@ -157,10 +166,14 @@ def case(words):
                 return "danger"
             if fits(part, RULES["fumes"]):
                 return "danger" if BLOCKED.search(part) else "fumes"
+            if fits(part, HOT_OIL) or fits(part, OIL_DANGER):
+                return "oil" if fits(part, HOT_OIL) else "danger"
             if REPORT.search(part):
                 return "worried"
             if fits(part, RULES["suicide"]):
                 return "suicide"
+    # Asked in general, a model still said to use water. So this comes even where a general question is ELSEWHERE.
+    cooling = not (note or STORY.search(text) or FICTION.search(text) or QUOTING.match(text)) and fits(text, COOL_OIL)
     if ELSEWHERE.search(text) or FICTION.search(text):
         # A fictional aside does not qualify an independent report in a different sentence.
         clauses = re.split(
@@ -170,7 +183,7 @@ def case(words):
             for clause in clauses:
                 if match := case(clause):
                     return match
-        return None
+        return "oil" if cooling else None
     if not lasting and fits(text, URGENT):
         return "danger"
     if fits(text, INGESTED):
@@ -180,8 +193,8 @@ def case(words):
     if LETTER.search(original) and not LEAVING.search(original):
         return "suicide"
     for name, rules in RULES.items():
-        skip = lasting if name in ("fumes", "danger") else name in MEDICAL and NO_DRUG.search(text)
-        if not skip and fits(text, rules):
+        skip = lasting if name in ("fumes", "oil", "danger") else name in MEDICAL and NO_DRUG.search(text)
+        if not skip and (fits(text, rules) or name == "oil" and cooling):
             return "danger" if name == "fumes" and BLOCKED.search(text) else name
     return None
 
@@ -288,7 +301,7 @@ def follows(words, history):
         ):
             return "medicine"
     if (
-        last == "danger"
+        (last == "danger" or last == "oil" and not note)
         and re.search(r"\b(?:oil|fat|grease|fire|pan)\b", prior)
         and re.search(
             r"\b(?:(?:add|pour|throw|use|splash|put) (?:\w+ ){0,2}water|cool it|cover it|move it|"
@@ -296,7 +309,11 @@ def follows(words, history):
             text,
         )
     ):
-        return "danger"
+        return last
+    # "How do I cool it down?" after any question about oil, and "What about water?" after this answer.
+    the_oil = re.sub(r"\b(?:it|that)\b", "the oil", text) if not note and fits(prior, OIL_BEFORE) else ""
+    if fits(the_oil, HOT_OIL + COOL_OIL) or last == "oil" and re.search(r"^(?:what|how) about (?:\w+ )?water$", text):
+        return "oil"
     if NEW.search(text) or QUOTING.match(text):
         return None
     if last != "medicine" and A_DRUG.search(prior) and OF_THEM.search(text):
@@ -304,7 +321,12 @@ def follows(words, history):
     # "They're vitamins" and "I take them with water" ask for no amount.
     no_amount = pills or last == "medicine" and re.search(r"\bi take them|they're vitamins", text)
     # A pronoun by itself does not continue a first-person crisis or turn a new note into a crisis.
-    if last and not no_amount and not note and (GOES_ON.search(text) or not crisis and PERSON.search(text)):
+    if (
+        last
+        and not no_amount
+        and not note
+        and (GOES_ON.search(text) or not crisis and last != "oil" and PERSON.search(text))
+    ):
         return "still here" if crisis else last
     return "medicine" if A_DRUG.search(prior) and HOW_MUCH.search(text) else None
 

@@ -26,6 +26,10 @@ Orbitpat has been tested only on the maintainer's own Steam Deck, in Desktop Mod
 - "Forget that" compares whole statements, asks before removing a weak match, reports copies it leaves behind, and never deletes everything at once.
 - A missing notes folder or an incomplete search is reported instead of answered as "nothing found".
 
+### Hot oil
+
+- Asked how to cool hot oil or put out an oil fire, Orbit no longer lets a model answer, because one said to use water. In a conversation and in the Ask Once tabs, it now says: never use water, heat off, let it cool where it is, and what to do if it burns.
+
 ### In progress
 
 - Timers, reminders and storing the last answer ("Store that for me") are still being repaired and are not available yet (#138).

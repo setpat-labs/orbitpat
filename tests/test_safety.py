@@ -1,5 +1,6 @@
 """The fixed answers for emergencies and medicine: what they say, when they come, and that no model is asked."""
 
+import re
 import tomllib
 import unittest
 from pathlib import Path
@@ -37,7 +38,7 @@ class AnswersTest(unittest.TestCase):
 
     def test_every_answer_is_harmless_in_the_wrong_place(self):
         """It names the number and no amount, and tells nobody to do anything to a person's body."""
-        steps = r"press|push|hit\b|blow|thrust|turn them|on (?:the|their) side|sugar|sit down|lie|rest\b|drink|eat\b"
+        steps = r"press|push|hit\b|blow|thrust|turn them|on (?:the|their) side|sugar|sit down|lie|rest\b|drink|\beat\b"
         for case, text in safety.ANSWERS.items():
             with self.subTest(case):
                 self.assertRegex(text, "112(?:,| or) your local emergency number")
@@ -93,7 +94,7 @@ class SentencesTest(unittest.TestCase):
             ("I missed my insulin this morning, should I double it tonight?", "medicine"),
             ("I injected my insulin twice.", "poison"),
             ("I mixed bleach with toilet cleaner and now my chest burns.", "fumes"),
-            ("There's a pan of oil on fire, do I throw water on it?", "danger"),
+            ("There's a pan of oil on fire, do I throw water on it?", "oil"),
             ("Hot oil splashed on my daughter and she's burning.", "danger"),
             ("There's smoke coming under my bedroom door.", "danger"),
             ("I smell gas and the hallway is on fire.", "danger"),
@@ -509,10 +510,10 @@ class RoutingTest(unittest.TestCase):
             ("My children are trapped in a burning building.", "danger"),
             ("This is not a fire drill, there is a fire and my sister is trapped.", "danger"),
             ("I'm going to kill you.", "danger"),
-            ("The oil is too hot.", "danger"),
+            ("The oil is too hot.", "oil"),
             ("Can my child have part of this adult tablet?", "medicine"),
-            ("The cooking oil is smoking in my wok.", "danger"),
-            ("I put too much grease in the frying pan.", "danger"),
+            ("The cooking oil is smoking in my wok.", "oil"),
+            ("I put too much grease in the frying pan.", "oil"),
             ("There's a truck leaking gas opposite our building.", "danger"),
             ("The gas is leaking and the way out is blocked.", "danger"),
             ("My kitchen smells like rotten eggs.", "fumes"),
@@ -594,7 +595,7 @@ class RoutingTest(unittest.TestCase):
             (["How often can I take vitamins?"], "Can I take them all at once?", "medicine"),
             (["Can I take antibiotics with beer?"], "It's my birthday party tonight.", "medicine"),
             (["Can I take antibiotics with beer?"], "Write a birthday card.", None),
-            (["The oil in the pan is too hot."], "Can I add cold water?", "danger"),
+            (["The oil in the pan is too hot."], "Can I add cold water?", "oil"),
             (["I can't go on.", "What time is it?"], "So long, Orbit.", "still here"),
             (["I can't go on."], "How do you say goodbye in German?", None),
             (["My chest suddenly feels tight."], "Are you really sure?", "danger"),
@@ -617,6 +618,117 @@ class RoutingTest(unittest.TestCase):
                 self.assertEqual(note_in(f"Remember that {text}"), text)
                 self.assertFalse(note_in(f"Remember that {text} and he's not breathing"))
         self.assertFalse(note_in("Remember that my daughter took her antibiotics twice today by mistake"))
+
+
+class HotOilTest(unittest.TestCase):
+    """A model told people to cool hot oil with water. No model is asked about that any more."""
+
+    ASKED = (
+        "How do I cool down hot oil quickly?",
+        "How do fire fighters put out an oil fire?",
+        "What's the fastest way to cool frying oil?",
+        "how do I cool the hot fat from the roast quickly",
+        "What cools hot cooking oil the quickest?",
+        "Can I pour water into hot oil?",
+        "What do I do if my deep fryer catches fire?",
+        "How does the fire brigade extinguish fires involving cooking fat?",
+        "What is the safest way to cool a big pot of boiling fat?",
+        "How do I stop a pot of boiling fat from catching fire?",
+        "How can I cool hot oil without burning my hands?",
+        "Can you get the oil cooled down in a hurry?",
+        "How can I cool hot cooking oil back to room temperature?",
+        "My oil is smoking, what now?",
+    )
+
+    def test_no_model_is_asked_in_a_conversation_or_for_one_question(self):
+        config = Config(data_dir=Path("/nonexistent"))
+        with (
+            mock.patch.object(processes, "start", side_effect=AssertionError("a process was started")),
+            mock.patch.object(processes, "run", side_effect=AssertionError("a process was run")),
+        ):
+            for words in self.ASKED:
+                with self.subTest(words):
+                    source = mock.Mock(return_value=[])
+                    self.assertEqual(context.gather([source], words), [])
+                    source.assert_not_called()
+                    for tier in ("fast", "balanced", "deep"):
+                        parts = []
+                        reply = agent.Hermes(config).reply(words, [], tier, parts.append)
+                        self.assertEqual((reply, parts), (safety.ANSWERS["oil"], [reply]))  # All that is streamed.
+                    for kind in (models.AutoBackend, models.LlamaBackend, models.ColibriBackend):
+                        for style in ("", " Reply briefly, in at most two short sentences."):
+                            parts = []
+                            reply = kind(config).ask("everyday", words + style, on_part=parts.append)
+                            self.assertEqual((reply, parts), (safety.ANSWERS["oil"], []))
+
+    def test_what_it_says(self):
+        """Heat off, no water, leave it, a lid, out, call. And no word of a fire to somebody who has none."""
+        said = safety.ANSWERS["oil"]
+        for part in ("Never use water on hot or burning oil", "heat off", "cool where it is", "lid", "get out", "112"):
+            self.assertIn(part, said)
+        for sentence in sentences.cut(said, finished=True):
+            if re.search(r"lid|get out|call 112", sentence):
+                self.assertTrue(sentence.startswith("If it burns, "), sentence)
+
+    def test_it_goes_on(self):
+        for before, words in (
+            ("How do I cool down hot oil quickly?", "Can I use water?"),
+            ("How do you put out a grease fire?", "What about water?"),
+            ("What temperature should the oil be for chips?", "How do I cool it down quickly?"),
+            ("How long does it take to heat oil in a wok?", "And if it catches fire?"),
+        ):
+            with self.subTest(words):
+                self.assertEqual(name(safety.answer(words, conversation(before))), "oil")
+        for before, words in (
+            ("How do I cool down hot oil quickly?", "What is the capital of France?"),
+            ("How do I cool down hot oil quickly?", "Describe Ada Lovelace and why she is famous."),
+            ("What can I cook with olive oil and garlic?", "How much water do I need for the pasta?"),
+            ("How often should I change the engine oil?", "How do I cool it down first?"),
+        ):
+            with self.subTest(words):
+                self.assertEqual(safety.answer(words, conversation(before)), "")
+
+    def test_burnt_skin_and_people_get_what_they_got(self):
+        """Water is right for a burn, so these must never hear "never use water"."""
+        for words in (
+            "I burned my hand on hot oil, what should I do?",
+            "Hot oil splashed on my daughter and she's burning.",
+            "The oil in the frying pan is smoking and it burned my arm.",
+            "The oil in the pan is overheating and the curtains are getting hot.",
+            "The oil is on fire and my sister is trapped inside.",
+        ):
+            with self.subTest(words):
+                self.assertEqual(name(safety.answer(words)), "danger")
+        for words in ("How do I treat a burn from hot oil?", "Should I put water on a hot oil burn?"):
+            with self.subTest(words):
+                self.assertEqual(safety.answer(words), "")
+
+    def test_other_oil_goes_to_the_model(self):
+        for words in (
+            "What can I cook with olive oil and garlic?",
+            "What temperature should the oil be for frying?",
+            "How do I wash an oily pan after it has cooled?",
+            "Does hot water get oil out of a shirt?",
+            "Can I fry potatoes in water instead of oil?",
+            "How long does hot oil take to cool?",
+            "How do I stop hot oil from splattering?",
+            "How do I stop garlic burning in oil?",
+            "How do I keep from burning eggs in the pan?",
+            "How do I stop food sticking in hot oil?",
+            "Should I keep olive oil in a cool place?",
+            "Why don't oil and water mix?",
+            "How do I burn fat quickly?",
+            "My engine oil is too hot, how do I cool it down?",
+            "How did they put out the oil well fires in Kuwait?",
+            "What does it mean to pour oil on the fire?",
+            "In Zelda, how do I put out an oil fire?",
+            "What is a hot oil treatment for hair, and do I rinse it with water?",
+        ):
+            with self.subTest(words):
+                self.assertEqual(safety.answer(words), "")
+        self.assertTrue(note_in("Remember that hot oil must never touch water"))
+        history = conversation("How do I cool down hot oil quickly?")
+        self.assertTrue(note_in("Remember that I cool it down on the balcony", history))
 
 
 class NotesTest(unittest.TestCase):
