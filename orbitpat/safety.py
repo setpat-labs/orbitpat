@@ -399,7 +399,7 @@ def wet_fat(answer, words, history=()):
     asked = FAT.search(question) and goal(question, "|" + ASKED)
     if sentences[0].startswith("yes") or SHORT.match(question):
         asked = asked or WET.search(question) and goal(f"{before} {question}", "|" + ASKED)
-    sentences[0] = question + " " + sentences[0]
+    sentences[0] = f"{question}. {sentences[0]}"  # What is spoken has no full stop.
     return any(
         WET.search(said)
         and (asked or TOUCHING.search(said) or goal(said))

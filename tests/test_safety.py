@@ -775,6 +775,7 @@ class HotOilTest(unittest.TestCase):
             (self.COOL, "Hold your hand back and pour water on the oil."),
             ("My pan burns, what now?", "Pour water on it."),
             ("What do I do after frying in oil?", "Cool the wok in ice water."),
+            ("what about the oil once I have fried fish", "Cool the oil with cold water."),
             ("What do I do after frying in oil?", "Let the pan cool in ice water."),
             ("What do I do after frying in oil?", "Let the pan cool down in ice water."),
         ):
