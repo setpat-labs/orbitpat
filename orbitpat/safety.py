@@ -325,8 +325,9 @@ def answer(words, history=()):
 # A model said to cool hot oil with water. The words of a question do not tell when it will, so its answer is checked.
 # What makes such an answer dangerous is something wet, and that it is there to cool the oil or to put out a fire. In a
 # recipe water steams or boils, and afterwards it cleans.
+GREASE = r"(?:oils?|grease|greasy|fats?|lard|tallow|ghee|dripping|fryer|friar)"
 FRYER = r"(?:(?:deep ?)?(?:fryer|frier)s?|friar|chip[- ]?pans?)"
-OILY = rf"(?:oils?|grease|greasy|fats?|lard|tallow|ghee|dripping|{FRYER})"
+OILY = rf"(?:{GREASE}|{FRYER})"
 FAT = re.compile(rf"\b(?:{OILY}|pans?|skillet|wok)\b")
 OTHER_FAT = re.compile(
     r"\b(?:oil (?:paint|pastel|lamp|radiator|heater|change|well|spill)\w*|"
@@ -356,10 +357,11 @@ ASKED = (
 )
 A_PART = rf"(?:{BODY}|(?:cheek|chin|scalp|shoulder|elbow|palm|knuckle|nail|breast|bum|knee|shin|calf|ankle|heel)s?)"
 # Somebody is burnt. Only the words "burn" and "hands" are not enough: "Pour water in, but don't burn your hands."
+# A match ends the checks, so more names for a fryer must not come in here: a worktop is covered in chip pan oil too.
 A_BURN = re.compile(
     r"\b(?:(?:a|an|my|your|his|her) (?:\w+ )?burn|(?:the|my|your|treat|for|small|minor|skin) burns?|"
     r"(?:i|i'm|he|he's|she|she's|got) burn(?:ed|t)(?! the)|scald\w*|blister\w*|wound|skin|(?:burn\w*|affected) area|"
-    rf"burn(?:ed|t) (?:by|from)|covered in (?:\w+ )?{OILY}|"
+    rf"burn(?:ed|t) (?:by|from)|covered in (?:\w+ )?{GREASE}|"
     r"(?:burn(?:ed|t)|on|over|by|hit|hurt) (?:me|him|her|them|\w+sel(?:f|ves))|"
     rf"(?:burn(?:ed|t)|on|over|hit|hurt|hold|cool|rinse) (?:my|your|his|her|their) (?:\w+ )?{A_PART}|"
     rf"(?:my|your|his|her|their) (?:\w+ )?{A_PART} (?:is|are|was|got|hurts?|under))\b"
@@ -371,7 +373,7 @@ SHORT = re.compile(r"(?:and|or|what about|how about|is|are|can|could|would|shoul
 # The user's words say that the fat is hot, or that it is in a fryer.
 HOT = re.compile(
     r"\b(?:(?:hot|burn(?:s|ing)|(?:heat|boil|bubbl|sizzl|spit|smok)\w*)(?! water)|temperature|degrees)\b|"
-    rf"^(?!.*\b(?:clean|wash)).*\b(?:{FRYER}|stove|hob)\b"
+    rf"^(?!.*\b(?:clean|wash)).*\b{FRYER}\b"
 )
 # A little water belongs in many a butter sauce, so butter counts only when it is hotter than for cooking.
 BUTTER = re.compile(r"\b(?:butter|margarine)\b(?! sauce)")
@@ -400,7 +402,8 @@ NEW_THING = re.compile(
 )
 # Somebody was hit, even when nobody says "burn". Their question about water is one about skin.
 HIT = re.compile(
-    rf"\b(?:my|your|his|her|their) (?:\w+ )?{A_PART}\b|\b(?:splash|spat|spill|spray|hit)\w* (?:me|him|her|them|us|by)\b"
+    rf"\b(?:my|your|his|her|their) (?:\w+ )?{A_PART}\b|\b(?:stings?|i touched)\b|"
+    r"\b(?:splash|spat|spill|spray|hit)\w* (?:me|him|her|them|us|by)\b"
 )
 RECIPE = re.compile(rf"\b(?:fry|fri|cook)\w*(?: \w+){{0,5}}? (?:in|with) {THE}(?:\w+ )?{OILY}\b")
 OPEN = re.compile(r"\b(?:how|why|when|where|which|what)\b(?! (?:about|if))")  # No yes or no answers it.

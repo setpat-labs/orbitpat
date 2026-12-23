@@ -909,6 +909,7 @@ class HotOilTest(unittest.TestCase):
                 "Can I wash it with water?",
                 "Yes, pour out the oil and wash it with water.",
             ),
+            ("There's old grease on the stove.", "Can I put water on it?", "Yes, put water and vinegar on it."),
             ("How do I clean a fryer?", "Can I put water in it?", "Yes, put water and soap in it."),
             ("I'm frying onions in a little oil.", "Can I add a splash of water?", "Yes, add a splash of water."),
             (hot, "Can I put ice in my drink?", "Yes, ice is fine in a drink."),
@@ -937,6 +938,29 @@ class HotOilTest(unittest.TestCase):
             ):
                 safety.dry(draft, words, history)
             self.assertLess(time.monotonic() - start, 5, said)
+
+    def test_a_worktop_covered_in_chip_pan_oil_is_no_burnt_person(self):
+        for words, draft in (
+            (
+                "My worktop is covered in hot chip pan oil, can I cool it with water?",
+                "Yes, run cool water over the oil.",
+            ),
+            ("The chips are covered in the deep fryer, how do I cool the oil?", "Pour cold water into the oil."),
+            ("The floor is covered in chip-pan oil, can I cool it with ice?", "Yes, ice cools the oil quickly."),
+        ):
+            self.check(words, draft, safety.DRY)
+
+    def test_a_burn_that_was_named_before_or_only_in_the_answer(self):
+        cool = "Yes, hold it under cool running water."
+        self.check("Can I put water on it?", cool, cool, pair("I got burnt by the hot oil.", "Okay."))
+        self.check("Can I put ice on it?", "Use cool water on the burn.", "Use cool water on the burn.", self.hot())
+        later = "No. A burn needs cool water, so keep it in the water."
+        self.check("Can I put ice on it?", later, later, self.hot())
+        for said in ("Hot oil splashed up and it stings.", "I touched the hot oil."):
+            self.check("Can I put water on it?", cool, cool, pair(said, "Okay."))
+
+    def hot(self):
+        return pair("The oil in my pan is hot.", "Okay.")
 
     def test_a_statement_is_checked_too(self):
         words = "I have a pan of hot oil here."
