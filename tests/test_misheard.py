@@ -1,0 +1,191 @@
+"""Requests for a map with a place that was heard wrong, and what the user says to put it right.
+
+Both recognisers of the app wrote every sentence in HEARD, SAID and ORDINARY like this. The towns are from GeoNames
+(https://www.geonames.org, CC BY 4.0).
+"""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from orbitpat import follow, places
+from orbitpat.config import Config
+from orbitpat.context import Snippet
+from orbitpat.places import Atlas
+from orbitpat.transcript import Turn
+
+from .test_places import SHAPES, map_file
+
+TOWNS = """
+austin|Austin|US|Texas|30.2672|-97.7431|974447|
+berlin|Berlin|DE|State of Berlin|52.5244|13.4105|3426354|c
+burnie|Burnie|AU|Tasmania|-41.0558|145.9038|20417|
+cali|Cali|CO|Valle del Cauca Department|3.4305|-76.5199|2392877|
+carmen|Ciudad del Carmen|MX|Campeche|18.6459|-91.8299|191238|?
+carmen|El Carmen de Bolívar|CO|Bolívar|9.7174|-75.1202|47957|?
+christchurch|Christchurch|NZ|Canterbury|-43.5333|172.6333|419200|
+columbia|Columbia|US|South Carolina|34.0007|-81.0348|142416|
+utrecht|Utrecht|NL|Utrecht|52.0908|5.1222|290529|
+graz|Graz|AT|Styria|47.0673|15.4420|303270|
+kars|Kars|TR|Kars Province|40.5983|43.0855|96915|
+laon|Laon|FR|Hauts-de-France|49.5631|3.6271|28688|
+lyon|Lyon|FR|Auvergne-Rhône-Alpes|45.7491|4.8479|520774|
+mataram|Mataram|ID|West Nusa Tenggara|-8.5833|116.1167|441147|
+nice|Nice|FR|Provence-Alpes-Côte d'Azur|43.7031|7.2661|342669|
+paris|Paris|FR|Île-de-France|48.8534|2.3488|2138551|c
+porto|Porto|PT|Porto|41.1485|-8.6110|252687|
+reading|Reading|US|Massachusetts|42.5256|-71.0953|24747|?
+split|Split|HR|Split-Dalmatia|43.5089|16.4392|149830|
+vicar|Vícar|ES|Andalusia|36.8316|-2.6427|22853|?
+vienna|Vienna|AT|Vienna|48.2085|16.3721|1691468|c
+vigo|Vigo|ES|Galicia|42.2328|-8.7226|293642|
+"""
+OTHERS = {
+    "AT": "Austria",
+    "CO": "Colombia",
+    "DK": "Denmark",
+    "HR": "Croatia",
+    "NL": "the Netherlands",
+    "ID": "Indonesia",
+    "MX": "Mexico",
+}
+OTHERS |= {"QA": "Qatar", "TN": "Tunisia", "TR": "Turkey"}
+SHAPES = SHAPES | {"others": SHAPES["others"] | OTHERS}
+FILE = "\n".join([json.dumps(SHAPES), *TOWNS.strip().replace("|", "\t").split("\n"), "end", ""])
+
+VIGO = "Vigo is in Spain, in Galicia."
+HEARD = {
+    "Can show me Vigo Spen?": VIGO,
+    "Show me a map of Vigo and Spain.": "Do you mean Vigo in Spain?",
+    "Show me a map of Vico, Spain.": "Do you mean Vigo in Spain?",
+    "Can you show me Vico Spain?": "Do you mean Vigo in Spain?",
+    "Can you show me Carly, Columbia?": "Do you mean Cali in Colombia?",
+    "Can you show me Chris Church, New Zealand?": "Do you mean Christchurch in New Zealand?",
+    "Can you show me grass, Austria?": "Do you mean Graz in Austria?",
+    "Can you show me a map of Utret in the Netherlands?": "Do you mean Utrecht in the Netherlands?",
+    "Show me a map of Lion France.": "Do you mean Lyon in France?",
+    "Show me a map of Mataram in Donizier.": "Do you mean Mataram in Indonesia?",
+    "Show me a map of Split Crater.": "Do you mean Split in Croatia?",
+    # Two mistakes that make another town. It is not the best known one of that name, so Orbit asks.
+    "Show me Carmen, Columbia on the map.": "Do you mean El Carmen de Bolívar in Colombia?",
+    "Can you show me RS Denmark?": f"I can't find RS Denmark on my map. {places.NO_PLACE}",
+}
+ASKED = {
+    "Can you show me Vigo, Spain?": VIGO,
+    "Show me Berlin.": "Berlin is in Germany, in State of Berlin.",
+    "Now show me Portugal, please.": "Portugal is in Southern Europe.",
+    "Show me a map of Austin, Taxes.": "Austin is in the United States, in Texas.",
+    # A country that is one, but without that town.
+    "Show me a map of Vienna, Australia.": "Do you mean Vienna in Austria?",
+    "Show me a map of Paris Metro.": "Do you mean Paris in France?",
+}
+ORDINARY = """
+Can you show me how to tie a tie?|Show me a joke.|Show me a recipe for pancakes.|Can you show me how it works?
+Show me the way.|Can you show me my notes?|Can you show me the time?|Show me something funny.|I'm in Vigo, Spain.
+Can you show me a picture of a cat?|Can you show me how to say hello in Spanish?|Show me a list of planets.
+Can you show me Hamlet's best line?|Show me a poem about Paris.|Can you show me how to cook rice?
+Show me Paris Hilton.|Show me Reading.|Show me Hogwarts.|Show me cars in Turkey.|Show me a song from Spain.
+Show me Christmas in Germany.|Show me the flag of France.|Show me the capital of Columbia.|Show me Leo of France.
+Where is Vico, Spain?
+"""
+# What was asked before, and what is said now: the request that it stands for.
+FALSE = "I cannot show you a map, but Vigo Spen is a small village near Hamburg."
+SAID = {
+    ("Can you show me V Eagle, Sping?", "No, I'm in Vigo, Spain."): "Show me a map of Vigo, Spain.",
+    ("Can you show me Vico Spain?", "Now I'm in Vico Spain"): "Show me a map of Vico Spain.",
+    ("Can you show me Carly, Columbia?", "No, I said Columbia."): "Show me a map of Carly, Columbia.",
+    ("Can you show me V Eagle, Sping?", "Nay, I'm in Vigo, Spain."): "Show me a map of Vigo, Spain.",
+    ("Can you show me RS Denmark?", "No, I met Vigo in Spain."): "Show me a map of Vigo in Spain.",
+    ("Show me a map of Mataram in Donizier.", "No, I said Indonesia."): "Show me a map of Mataram, Indonesia.",
+    ("Can you show me split creature?", "No, I meant split in Croatia."): "Show me a map of split in Croatia.",
+    ("Can you show me RS Denmark?", "No, I mean R S Denmark."): "Show me a map of R S Denmark.",
+    ("Show me a map of Hogwarts.", "Vigo, Spain."): "Show me a map of Vigo, Spain.",
+    ("Show me a map of Hogwarts.", "No, I said show me Vigo."): "Show me Vigo.",
+    ("Show me a map of Vico, Spain.", "Yes, please."): "Show me a map of Vigo, Spain.",
+    ("Where is Paris, Canada on the map?", "Yes."): "Show me a map of Paris, France.",
+    ("Show me a map of Utret, the Netherlands.", "Yes."): "Show me a map of Utrecht, the Netherlands.",
+    ("Show me a map of Vico, Spain.", "No, I mean Porto."): "Show me a map of Porto.",
+    ("Show me a map of Vigo, Spain.", "No, I meant Porto."): "Show me a map of Porto.",
+    # Without a town there is nothing to show. The whole country would be a wrong map.
+    ("Can you show me RS Denmark?", "No, I said Denmark."): "Show me a map of RS Denmark.",
+}
+STATEMENTS = (
+    ("What is the capital of China?", "I'm in Vigo, Spain."),
+    ("Show me a joke.", "No, I'm in Vigo, Spain."),
+    ("Show me how to cook rice.", "I'm in Berlin."),
+    ("Show me Hogwarts.", "I'm in Berlin."),
+    ("Show me a map of Vigo, Spain.", "I'm in Vigo, Spain."),
+    ("Show me a map of Vigo, Spain.", "No, I'm in Berlin."),
+    ("Show me a map of Hogwarts.", "I live in Vigo, Spain."),
+    ("Show me a map of Hogwarts.", "Nice."),
+    ("Show me a map of Hogwarts.", "Thanks."),
+    ("Show me a map of Hogwarts.", "No, I said Help."),
+    ("Show me a map of Hogwarts.", "No, I mean call an ambulance in Spain."),
+    ("Show me a map of Vico, Spain.", "No."),
+    ("Show me the flag of France.", "No, I meant Portugal."),
+    ("Show me a map of Hogwarts.", "What is the capital of Spain?"),
+)
+
+
+class MisheardTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        map_file(Path(folder.name), FILE)
+        self.atlas = Atlas(Config(data_dir=Path(folder.name)))
+
+    def turn(self, words, answer=None):
+        found = self.atlas.find(words)
+        turn = Turn(words, "Hermes", answer=answer or found and found.answer or FALSE)
+        turn.lookup = found if found and found.places else None
+        return turn
+
+    def test_a_misheard_place_is_shown_only_when_one_country_fits(self):
+        for words, answer in (HEARD | ASKED).items():
+            with self.subTest(words):
+                found = self.atlas.find(words)
+                self.assertEqual(found.answer, answer)
+                self.assertEqual(bool(found.places), not answer.endswith("?"))
+
+    def test_ordinary_sentences_want_no_map(self):
+        for words in ORDINARY.strip().replace("\n", "|").split("|"):
+            with self.subTest(words):
+                self.assertIsNone(self.atlas.find(words))
+                self.assertEqual(self.atlas.not_there(words), "")
+
+    def test_a_request_for_a_map_never_reaches_a_model(self):
+        for words in ("temporary, then lend", "beaches in Portugal", "bread in Austria", "my house"):
+            with self.subTest(words):
+                self.assertIsNone(self.atlas.find(f"Show me a map of {words}."))
+                self.assertIn("Which place", self.atlas.not_there(f"Show me a map of {words}."))
+        note = [Snippet("Note", "Home", "My house is in Vigo.")]
+        self.assertEqual(self.atlas.not_there("Show me a map of my house.", note), "")
+        nothing = Atlas(Config(data_dir=self.atlas.file.parent))
+        self.assertEqual(nothing.not_there("Show me a map of the stars."), places.UNAVAILABLE)
+
+    def test_a_correction_asks_again_with_the_right_place(self):
+        for (before, said), request in SAID.items():
+            for answer in (None, FALSE):  # The model's false sentence can stand in the talk already.
+                if answer and said.startswith("Yes"):
+                    continue
+                with self.subTest(before, said=said, answer=answer):
+                    self.assertEqual(follow.repaired(self.turn(before, answer), said, self.atlas), request)
+
+    def test_anything_else_stays_a_statement(self):
+        for before, said in STATEMENTS:
+            with self.subTest(before, said=said):
+                self.assertIsNone(follow.repaired(self.turn(before), said, self.atlas))
+
+    def test_a_model_is_loaded_ahead_unless_a_name_is_asked_for(self):
+        for words, code in (("Show me Berlin.", True), ("Show me a poem about Paris.", False)):
+            self.assertEqual(follow.local(words, follow.recent(())), code, words)
+
+    def test_a_saved_map_was_shown(self):
+        turn = self.turn("Show me a map of Vigo, Spain.")
+        turn.lookup, turn.found = None, "map (GeoNames CC BY 4.0, Natural Earth)"
+        self.assertIsNone(follow.repaired(turn, "No, I'm in Berlin.", self.atlas))
+
+
+if __name__ == "__main__":
+    unittest.main()

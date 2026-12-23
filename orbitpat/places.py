@@ -14,7 +14,7 @@ import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
-from . import processes
+from . import misheard, processes
 from .chart import World
 from .context import Snippet
 from .sentences import LONGEST
@@ -30,9 +30,11 @@ THANKS = re.compile(r"^(?:(?:thanks|thank you)[,.!]* )+", re.IGNORECASE)
 ACK = r"(?:great|nice|cool|okay|ok)"
 ACKNOWLEDGEMENT = re.compile(rf"^(?:{ACK}[,.!]* )+", re.IGNORECASE)
 PAUSED = re.compile(rf"^{ACK}[,.!]+ ", re.IGNORECASE)
-START = r"(?:(?:ok|okay|so|and|well|hey|hi|please|orbit)[, ]+)*(?:(?:can|could|would) you (?:please )?)?"
+START = r"(?:(?:ok|okay|so|and|now|well|hey|hi|please|orbit)[, ]+)*(?:(?:can|could|would) (?:you )?(?:please )?)?"
 MAP = r"on (?:the|a|your|my) (?:world )?map"
 CLARIFY = "Which town do you mean? Please include the country or region."
+UNAVAILABLE = "The offline map is unavailable on this device."
+NO_PLACE = "It has countries and larger towns. Which place do you mean?"
 END = rf"(?:,? (?:exactly|located|situated|{MAP}|please|orbit))*"
 WHERE = (
     rf"where(?:abouts)?(?: exactly| in the world| {MAP})?(?: is| are|'s) (?P<a>.+?){END}",
@@ -49,6 +51,8 @@ SHOW = (
     rf"(?:{SEE}) (?P<a>.+?)(?: to me)?(?:'s (?:place|position))? {MAP}{CONTEXT}(?:,? please)?",
     rf"(?:(?:{SEE}|{HAVE}) )?(?:(?:a|the|your) )?map of (?P<a>.+?){CONTEXT}(?:,? please)?",
 )
+# Orbit has nothing else of a place to show. The place itself decides, see Atlas.find().
+BARE = (r"show me (?!the capital\b)(?P<a>.+?)(?:,? please)?",)
 COUNT = (
     r"how many (?:towns|cities|places|towns and cities|cities and towns) "
     r"(?:do you have |are (?:there )?|can you show )?(?:(?:um|uh) )?(?:on|in) (?:your|the) (?:offline )?maps?",
@@ -242,7 +246,12 @@ def question(words):
     """The kind of question about places and its parts, or (None, None)."""
     # "Show me where it is on the map" has subject "it", not "where it is".
     kinds = ("far", FAR), ("where", WHERE), ("show", SHOW)
-    return next(((kind, parts) for kind, patterns in kinds if (parts := match(patterns, words))), (None, None))
+    for kind, patterns in kinds:
+        if parts := match(patterns, words):
+            return kind, parts
+    parts = match(BARE, words)
+    # "Show me Lisbon", but not "Show me a joke". A misheard town can be a common word: "Show me grass, Austria."
+    return ("show", parts) if parts and looks_like_name(parts["a"].split()[-1]) else (None, None)
 
 
 def joined_names(name, *, allow_to):
@@ -498,7 +507,7 @@ class Atlas:
         if not topic:
             return ""
         if not self.load():
-            return "The offline map is unavailable on this device."
+            return UNAVAILABLE
         if topic == "show":
             return ""
         if topic == "count":
@@ -582,13 +591,38 @@ class Atlas:
                 names = parts.string[parts.start("a") : parts.end("b")]
                 return self._joined(names, parts["unit"], direction)
             return self.between(parts["a"], parts["b"], parts["unit"], direction)
-        name, on_map = parts["a"], kind == "show" or re.search(MAP, parts.string, re.IGNORECASE)
+        name, on_map = parts["a"], re.search(r"\bmap\b", parts.string, re.IGNORECASE)
         places, doubt = self.named(name)
-        if on_map and not places and " and " in name:
-            return self._both(name)
+        if on_map and not places and " and " in name and (both := self._both(name)):
+            return both
+        if not places and (kind == "show" or on_map) and (meant := misheard.guess(self, name, bool(on_map))):
+            town, land, sure = meant
+            if not sure:
+                return Found((), answer=misheard.QUESTION.format(town, land))
+            places, doubt = self.named(f"{town}, {land}")
         if not places or doubt == "!" or doubt and not on_map:
-            return self._missing(name, places) if on_map and map_subject(name) else None
+            return self._missing(name, places) if (on_map or self.wanted(words)) and map_subject(name) else None
         return self.describe(places, kind, on_map or re.search(r"\bshow me\b", words, re.IGNORECASE))
+
+    def wanted(self, words):
+        """Whether somebody asks to see a place on the map, also one that is not on it: "Show me Lisbn, Portugal"."""
+        kind, parts = question(words)
+        if kind not in ("show", "where") or re.search(r"\bmap\b", parts.string, re.IGNORECASE):
+            return kind in ("show", "where")
+        if kind == "where":
+            return False
+        # "Lisbn Portugal", but not "Christmas in Germany" or "a song from Ireland".
+        for name in re.finditer(r"(\S+?)(,?) ", parts["a"]):
+            if name[2] or name[1].lower() not in SMALL and looks_like_name(parts["a"]):
+                if self._country(parts["a"][name.end() :]):
+                    return True
+        return False
+
+    def not_there(self, words, snippets=()):
+        """What to say when somebody wants to see a place, and nothing was found. A model would say it has no maps."""
+        if not self.wanted(words) or any(snippet.source == "Note" for snippet in snippets):
+            return ""
+        return f"I can't find that on my map. {NO_PLACE}" if self.load() else UNAVAILABLE
 
     def describe(self, places, kind="show", on_map=True):
         """Answer for the resolved places, without looking up their spellings again."""
@@ -640,7 +674,7 @@ class Atlas:
         if places:
             why = f"My map has a town called {name}, but I'm not sure that you mean it."
             return Found((), answer=f"{why} Please ask again with the country or the region.")
-        return Found((), answer=f"I can't find {name} on my map. It has countries and larger towns.")
+        return Found((), answer=f"I can't find {name} on my map. {NO_PLACE}")
 
     @staticmethod
     def _spoken(facts, shown):

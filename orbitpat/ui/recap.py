@@ -1,6 +1,6 @@
 """Keeps the conversation with Hermes: shows it again after a restart, and sums up what is older."""
 
-from .. import processes
+from .. import follow, processes
 from ..corrections import corrected
 from ..transcript import FULL, RECENT, Summariser, Transcript
 
@@ -27,7 +27,7 @@ class Recap:
         if self.mode != "hermes" or self.source == "sample" or not wrong or wrong.sample or "•" not in wrong.speaker:
             return None
         try:
-            sentence = corrected(wrong.words, self.words)
+            sentence = corrected(wrong.words, self.words) or follow.repaired(wrong, self.words, self.atlas)
         except Exception as error:  # Whatever the words are, they must never stop the window. Then it is a turn.
             processes.note(f"correction not understood: {type(error).__name__}")
             return None

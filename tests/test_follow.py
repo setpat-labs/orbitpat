@@ -139,30 +139,32 @@ Show me Lisbon on the map. > And in Portugal?|What about Lisbon's airport?|Where
 Show me Lisbon on the map. > How far is it from there?|How far is it from Lisbon?|And from Madrid?|And Porto and Oslo?
 Show me Lisbon on the map. > What is the weather like there?|I was there.|Is there a train to Madrid?|And how was it?
 Show me Crimea on the map. > Who lives there?|Is it warm there?|Is it nice?|Which country is the largest?|Is it big?
-How far is Porto from Lisbon? > And Madrid?|How far is Madrid from there?|How far is that?|Show me Berlin.|And by car?
+How far is Porto from Lisbon? > And Madrid?|How far is Madrid from there?|How far is that?|And by car?
 How far is it from Porto to Lisbon? > How far is it from Madrid?|How far is Madrid from it?
-How tall is the Eiffel Tower? > How far is it from Madrid?|Show me that on the map.|And Porto?|Now show me Lisbon.
+How tall is the Eiffel Tower? > How far is it from Madrid?|Show me that on the map.|And Porto?
 Show me Lisbon on the map. > How tall is the Eiffel Tower? > How far is it from Madrid?|And Porto?|Show it on the map.
 Show me Hogwarts on the map. > How far is it from Madrid?|And Porto?|Show it on the map.
 Where is my car? > How far is it from Madrid?|Show me that on the map.|And Porto?
 Where does Ana live? > How far is it from Madrid?|Show me that on the map.
 Where does my brother live? > And Porto?|And my sister?|Who lives there?|Which country is it in?|Is it cold?
 Where do they live? > How far is it from Madrid?|Show me that on the map.|And Oslo?
-My daughter Florence is ill. > Show me Paris on the map. > And Florence?
+My daughter Florence is ill. > Show me Paris on the map. > And Florence?|Show me Florence.
 """
 ALONE = """
-And Bergen?|Show me Berlin.|Now show me Lisbon.|How far is it from Madrid?|Show me that on the map.|Show it on the map.
+And Bergen?|How far is it from Madrid?|Show me that on the map.|Show it on the map.
 Which country does it belong to?|Where is that?|And from Madrid?|Show me a recipe.|Show me a map.|Do you have a map?
 Can I see Paris?|Can I see you?|Let me see.|Show me a picture of Paris.|Show me a map of my house.
 Show me a map of the stars.|Show me salt and pepper on the map.
 Show me bread and butter on the map.|Show me the way to Lisbon on the map.|Show me a photo of the map.
 What is a map of Paris?
-Who drew the first map of Portugal?|Show me Lisbon and the bathroom on the map.|Can I see the menu?
+Who drew the first map of Portugal?|Can I see the menu?
 Put Lisbon on my list.
 """
 # More ways to ask for a map.
 ASKED = {
     "Show me a map of Lisbon.": "Show me Lisbon on the map.",
+    "Show me Lisbon.": "Show me Lisbon on the map.",
+    "Can show me Lisbon, please?": "Show me Lisbon on the map.",
     "Can you show me a map of Paris, please?": "Show me Paris on the map.",
     "Can I see Paris on a map?": "Show me Paris on the map.",
     "Can I see a map of Portugal?": "Show me Portugal on the map.",
