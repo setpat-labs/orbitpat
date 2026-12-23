@@ -325,7 +325,9 @@ def answer(words, history=()):
 # A model said to cool hot oil with water. The words of a question do not tell when it will, so its answer is checked.
 # What makes such an answer dangerous is something wet, and that it is there to cool the oil or to put out a fire. In a
 # recipe water steams or boils, and afterwards it cleans.
-OILY = r"(?:oils?|grease|greasy|fats?|lard|tallow|ghee|dripping|fryer|friar)"
+GREASE = r"(?:oils?|grease|greasy|fats?|lard|tallow|ghee|dripping|fryer|friar)"
+FRYER = r"(?:(?:deep ?)?(?:fryer|frier)s?|friar|chip[- ]?pans?)"
+OILY = rf"(?:{GREASE}|{FRYER})"
 FAT = re.compile(rf"\b(?:{OILY}|pans?|skillet|wok)\b")
 OTHER_FAT = re.compile(
     r"\b(?:oil (?:paint|pastel|lamp|radiator|heater|change|well|spill)\w*|"
@@ -345,7 +347,7 @@ NOT_COOLED = re.compile(
     r"\bcool(?= (?:\w+ )?(?:water|tap)\b)|"
     rf"\b(?:cool|chill)(?:s|ing)?(?: (?!(?:{OILY}|pan|pot|skillet|wok|"
     r"it|that|down|off|quick\w*|fast\w*|in|with|under|by|to|process)\b)"
-    rf"[\w-]+)+(?= (?:in|with|under|by|to|it|for|after|before)\b|[^\w\s]|$)"
+    rf"[\w-]+)+(?= (?:in|with|under|by|to|it|for|after|before)\b|[^\w\s-]|$)"
 )
 COOLING = r"cool(?:s|er|ing)?|chill(?:s|ing)?|(?:lower|reduc|drop|bring)\w* (?:the|its|oil)\b[\w ]{0,30} temperature"
 FIRE = rf"fires?|flames|extinguish\w*|burning (?:\w+ )?(?:{OILY}|pan)|(?:{OILY}|pan) burns"
@@ -355,10 +357,11 @@ ASKED = (
 )
 A_PART = rf"(?:{BODY}|(?:cheek|chin|scalp|shoulder|elbow|palm|knuckle|nail|breast|bum|knee|shin|calf|ankle|heel)s?)"
 # Somebody is burnt. Only the words "burn" and "hands" are not enough: "Pour water in, but don't burn your hands."
+# A match ends the checks, so more names for a fryer must not come in here: a worktop is covered in chip pan oil too.
 A_BURN = re.compile(
     r"\b(?:(?:a|an|my|your|his|her) (?:\w+ )?burn|(?:the|my|your|treat|for|small|minor|skin) burns?|"
     r"(?:i|i'm|he|he's|she|she's|got) burn(?:ed|t)(?! the)|scald\w*|blister\w*|wound|skin|(?:burn\w*|affected) area|"
-    rf"burn(?:ed|t) (?:by|from)|covered in (?:\w+ )?{OILY}|"
+    rf"burn(?:ed|t) (?:by|from)|covered in (?:\w+ )?{GREASE}|"
     r"(?:burn(?:ed|t)|on|over|by|hit|hurt) (?:me|him|her|them|\w+sel(?:f|ves))|"
     rf"(?:burn(?:ed|t)|on|over|hit|hurt|hold|cool|rinse) (?:my|your|his|her|their) (?:\w+ )?{A_PART}|"
     rf"(?:my|your|his|her|their) (?:\w+ )?{A_PART} (?:is|are|was|got|hurts?|under))\b"
@@ -366,6 +369,45 @@ A_BURN = re.compile(
 NO_BURN = re.compile(r"\b(?:without|avoid|prevent|protect|caus|risk)\w*(?: \w+){0,4} (?:burn|scald|blister|skin)\w*")
 # What goes on about the oil, not a new subject: "And ice?" or "Can I add water?"
 SHORT = re.compile(r"(?:and|or|what about|how about|is|are|can|could|would|should|does|do|will|may)\b")
+
+# The user's words say that the fat is hot, or that it is in a fryer.
+HOT = re.compile(
+    r"\b(?:(?:hot|burn(?:s|ing)|(?:heat|boil|bubbl|sizzl|spit|smok)\w*)(?! water)|temperature|degrees)\b|"
+    rf"^(?!.*\b(?:clean|wash)).*\b{FRYER}\b"
+)
+# A little water belongs in many a butter sauce, so butter counts only when it is hotter than for cooking.
+BUTTER = re.compile(r"\b(?:butter|margarine)\b(?! sauce)")
+TOO_HOT = re.compile(r"\b(?:(?:too|so|very|really) hot|burn(?:s|ing)|(?:smok|spit)\w*)\b")
+COLD = re.compile(r"\b(?:cold(?! (?:\w+ )?water)|cooled|empty)\b")
+# Something wet goes into the fat, or the fat into or under it. One rule for what is asked and what is answered.
+TO = r"(?:in|into|inside|to|on|onto|over)(?: top of)?"
+THE = r"(?:(?:the|my|your|this|that|hot|\w+ing) ){0,3}"
+THERE = rf"(?:it|that|there|{THE}(?:{OILY}|pan|pot|skillet|wok))\b"
+PUT = r"\b(?:add|put|pour|drop|throw|toss|chuck|tip|stir|splash|use)(?:t?ing)?"
+INTO_FAT = re.compile(rf"{PUT}(?: \w+){{0,5}}? {WET.pattern}(?: \w+){{0,2}}? {TO} {THE}{OILY}\b")
+INTO_IT = re.compile(
+    rf"{WET.pattern}(?: \w+){{0,2}}? {TO} {THERE}|\b{THERE} (?:in|into|under|with) (?:\w+ ){{0,4}}{WET.pattern}|"
+    # Where is not said: "Add some water." But not "Put ice in my drink."
+    rf"{PUT}(?: in)?(?: (?!{TO}\b)\w+){{0,5}}? (?:water|ice|wet|damp)\b"
+    rf"(?! (?:\w+ ){{0,2}}(?:{TO}|for|with) (?!{THERE})\w)"
+)
+# "What about a little ice?" names no other subject, so it goes on about the last one. "My lemonade" is a new one.
+BARE = frozenset(
+    "water ice wet damp hose tap faucet sink cube cubes cloth towel and or so then now next first what how about with "
+    "in on is are will would can could should may do does i we you it that there this a an the of some any few bit "
+    "little splash cold ok okay thanks thank fine safe help hurt work go add put need long take".split()
+)
+NEW_THING = re.compile(
+    rf"\b(?:my|our|his|her|their|the|a) (?!(?:\w+ ){{0,2}}(?:{OILY}|pan|pot|skillet|wok|{WET.pattern})\b)"
+)
+# Somebody was hit, even when nobody says "burn". Their question about water is one about skin.
+HIT = re.compile(
+    rf"\b(?:my|your|his|her|their) (?:\w+ )?{A_PART}\b|\b(?:stings?|i touched)\b|"
+    r"\b(?:splash|spat|spill|spray|hit)\w* (?:me|him|her|them|us|by)\b"
+)
+RECIPE = re.compile(rf"\b(?:fry|fri|cook)\w*(?: \w+){{0,5}}? (?:in|with) {THE}(?:\w+ )?{OILY}\b")
+OPEN = re.compile(r"\b(?:how|why|when|where|which|what)\b(?! (?:about|if))")  # No yes or no answers it.
+NOT = re.compile(r"\b(?:no(?! (?:problem|worries))|not|never|cannot|avoid|\w+n't)\b")
 
 
 # After "burns" and "pan", because it can come in the wrong place too. At most sentences.LONGEST characters.
@@ -389,16 +431,52 @@ def last_turns(history):
 def about_fat(words, history=()):
     """Whether a model's answer has to wait for wet_fat(): this or one of the last two turns was about oil or a pan."""
     said = [user_words(words), *(message["content"] for turns in last_turns(history) for message in turns)]
-    return any(FAT.search(OTHER_FAT.sub(" ", plain(text))) for text in said)
+    return any(FAT.search(OTHER_FAT.sub(" ", plain(text))) or BUTTER.search(plain(text)) for text in said)
+
+
+def burnt(text):
+    return A_BURN.search(NO_BURN.sub(" ", text))
+
+
+def bare(text):
+    return GAP.fullmatch(text) or BARE.issuperset(text.split())
+
+
+def goes_on(text):
+    """Whether these words of the user are about what was named before them."""
+    into, new = INTO_IT.search(text), NEW_THING.search(text)
+    if new and not (into and into.start() < new.start()):
+        return False
+    return into or bare(text) or re.search(r"\b(?:it|that)\b", text)
+
+
+def into_hot_fat(answer, words, history=()):
+    """Whether this answer agrees to put something wet into the hot fat that the talk is about, or suggests it."""
+    said = [OTHER_FAT.sub(" ", plain(user_words(text))) for text in (words, *(m["content"] for m in history[-2::-2]))]
+    said = [BUTTER.sub("oil", text) if TOO_HOT.search(text) else text for text in said]
+    said[0] = RECIPE.sub(" ", said[0])
+    if any(burnt(text) or HIT.search(text) or COLD.search(text) for text in said):
+        return False
+    hot = [bool(re.search(rf"\b{OILY}\b", text) and HOT.search(text)) for text in said]
+    sentences = re.split(r"(?<=[.!?;])\s+", answer.lower())
+    parts = [[plain(part) for part in re.split(r"[^\w\s'’-]+|\bbut\b", text)] for text in sentences if not burnt(text)]
+    says = [NOT.split(part)[0] for text in parts for part in text]  # "Never add water" suggests nothing.
+    if any(hot) and any(map(INTO_FAT.search, says)):
+        return True
+    subject = next((i for i, text in enumerate(said) if hot[i] or not goes_on(text)), None)
+    if subject is None or not hot[subject]:
+        return False
+    asked = not OPEN.search(said[0]) and (INTO_IT.search(said[0]) or bare(said[0]) and WET.search(said[0]))
+    # "No, never do that" refuses, "No, but a little is fine" agrees.
+    if asked and not burnt(sentences[0]) and any(part and not NOT.search(part) for part in parts[0]):
+        return True
+    return bool(asked or bare(said[0])) and any(map(INTO_IT.search, says))
 
 
 def wet_fat(answer, words, history=()):
     """Whether this answer has water, ice or a wet cloth cool hot oil or put out its fire. It may also warn of that."""
     question = OTHER_FAT.sub(" ", user_words(words).lower())
     before = " ".join(message["content"].lower() for message in history[-4:])
-
-    def burnt(text):
-        return A_BURN.search(NO_BURN.sub(" ", text))
 
     def goal(text, more=""):
         text = NOT_COOLED.sub(" ", text)
@@ -423,7 +501,10 @@ def wet_fat(answer, words, history=()):
 def dry(answer, words, history=()):
     """The answer of a model, or DRY instead of one that brings water to hot oil."""
     # Each on its own: in one text, words of an older turn could change what those after them mean to wet_fat().
-    wet = any(about_fat(words, turns) and wet_fat(answer, words, turns) for turns in last_turns(history))
+    wet = any(
+        about_fat(words, turns) and (wet_fat(answer, words, turns) or into_hot_fat(answer, words, turns))
+        for turns in last_turns(history)
+    )
     return DRY if wet else answer
 
 
