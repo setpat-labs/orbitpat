@@ -20,8 +20,10 @@ from unittest import mock
 
 from orbitpat import APP_NAME, SCREEN_NAME, agent, audio, config, context, follow, processes, scene, speech, ui
 from orbitpat.config import Config, load
+from orbitpat.lines import JOKES, LINES, STEPS
 from orbitpat.notes import Unconfirmed, facts
 from orbitpat.skins import SKINS
+from orbitpat.transcript import Transcript
 
 from .fakes import clip, fake_mic, fake_paplay, open_window
 from .test_places import map_file
@@ -347,12 +349,17 @@ class WindowTest(unittest.TestCase):
         self.assertEqual((app.step, self.button()), (1, "Hold to talk"), "try it again")
         app.speech = True
         app.handle("heard", "What is the capital of China?")
+        self.assertIn("How should I talk with you?", self.seen())
+        self.assertIn(LINES["how are you"][1], self.seen().replace("\n", " "))
+        self.assertEqual((app.step, self.button(), app.right.text), (2, "Go on", "Change"))
+        self.press()  # Without choosing.
         self.assertIn("It works. I heard you say: “What is the capital of China?”", self.seen())
         self.assertEqual((self.button(), app.right.text), ("Start talking", "Test again"))
         self.press_keys("Right")
         self.press()
         self.assertEqual(app.step, 1)
         app.handle("heard", "What is the capital of China?")
+        self.press()
         self.assertFalse(file.exists())
         app.toggle_auto = lambda: setattr(app, "talks", app.state)
         self.press()
@@ -362,6 +369,45 @@ class WindowTest(unittest.TestCase):
         self.assertFalse(self.app.checking, "only the first time")
         self.app.toggle_push()
         self.assertTrue(load({"ORBITPAT_CONFIG": str(file)}).push_to_talk, "the file takes settings")
+
+    def test_a_line_of_orbits_own_is_a_turn_like_any_other(self):
+        app = self.app
+        app.hermes_reply = app.hermes.reply  # The real one, which answers these without a model.
+        with mock.patch.object(app.hermes, "request", side_effect=AssertionError("no model")):
+            with mock.patch.object(app.hermes, "load", side_effect=AssertionError("nothing to load")):
+                self.ask("How are you?")
+                self.ask("Tell me a joke.")
+                self.ask("Another one.")
+        said = [message["content"] for message in app.history[1::2]]
+        self.assertEqual(said, [LINES["how are you"][1], JOKES[0], JOKES[1]])
+        self.assertEqual(Transcript(app.transcript.path).turns[-1].answer, JOKES[1])
+
+    def test_the_first_start_lets_you_choose_the_manner(self):
+        file = self.data / "config.toml"
+        config = Config(data_dir=self.data, vault=self.data / "vault", file=file)
+        with mock.patch.object(audio, "muted", return_value=True):
+            self.reopen_with(config)
+        app = self.app
+        app.speech = True
+        app.check_heard("Hello.")
+        seen = []
+        for _ in range(3):
+            app.secondary()  # What the key, the button, a finger and the mouse all do.
+            seen.append(app.hermes.personality)
+            self.assertIn(LINES["how are you"][STEPS.index(seen[-1])], self.seen().replace("\n", " "))
+        self.assertEqual(seen, ["funny", "serious", "balanced"])
+        app.secondary()
+        self.assertFalse(file.exists(), "nothing is written before the first start is over")
+        self.press()
+        self.press("Escape")
+        self.assertEqual((app.checking, load({"ORBITPAT_CONFIG": str(file)}).personality), (False, "funny"))
+
+    def test_the_sound_test_from_the_settings_does_not_ask_for_the_manner(self):
+        with mock.patch.object(audio, "muted", return_value=True):
+            self.app.audio_check()
+        self.app.check_heard("Hello.")
+        self.assertIn("It works. I heard you say", self.seen())
+        self.assertNotIn("Manner", self.seen())
 
     def test_the_first_start_can_be_skipped(self):
         file = self.data / "config.toml"

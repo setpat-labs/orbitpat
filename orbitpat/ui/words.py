@@ -8,7 +8,7 @@ TOP, LIMIT = 364, 636  # The room between Orbit and the buttons.
 MIDDLE, WIDE = 640, 1040
 LINE = 1.34  # The height of a line, as a part of the text size.
 SMALLEST = 0.4
-STEPS = ("Sound", "Microphone", "First question")
+STEPS = ("Sound", "Microphone", "Manner", "First question")  # Of the first start.
 EXAMPLES = (
     ("Look something up", "“How many moons does Mars have?”"),
     ("Keep a note", "“Remember that my locker is number 42.”"),
@@ -34,7 +34,10 @@ class Moment:
     writing: bool = False
     found: str = ""
     help: str = ""
-    step: int | None = None  # Of the first start, see STEPS.
+    step: int | None = None  # Of the first start, or of the sound test: a place in `steps`.
+    steps: tuple = STEPS
+    choices: tuple = ()  # The stops of a track, and `chosen` the one that is taken.
+    chosen: int = 0
 
 
 class Words:
@@ -82,12 +85,14 @@ class Words:
         skin = self.cv.skin
         y = TOP + (4 if moment.examples else 18 if moment.quote else 30)
         if moment.step is not None:
-            y = self._steps(moment.step) + 8
+            y = self._steps(moment.step, moment.steps) + 8
         y = self._lines(y, moment.title, 52 if moment.big else LARGE, skin.text, True)
         if moment.lead:
             y = self._lines(y + 8, moment.lead, BASE, skin.body)
         if moment.quote:
             y = self._lines(y + 6, moment.quote, 34, skin.accent, True)
+        if moment.choices:
+            y = self._track(y + 10, moment.choices, moment.chosen)
         if moment.text:
             y = self._lines(y + 8, moment.text, BASE, skin.body)
         if moment.examples:
@@ -104,13 +109,27 @@ class Words:
             y += high + 8
         return y
 
-    def _steps(self, now):
-        """The steps of the first start: done, the one it is at, and what comes. Returns where they end."""
+    def _track(self, y, names, chosen):
+        """A line with a stop for each name, and the chosen one filled in. Returns where it ends."""
+        cv, skin, size, r = self.cv, self.cv.skin, 24 * self.zoom, 11 * self.zoom
+        apart, middle = 240, y + r
+        left = MIDDLE - apart * (len(names) - 1) / 2
+        cv.line(left, middle, left + apart * (len(names) - 1), middle, fill=skin.dim, width=3, tags="words")
+        for i, name in enumerate(names):
+            x, now = left + i * apart, i == chosen
+            paper, edge = (skin.accent, skin.accent) if now else (skin.bg, skin.dim)
+            roundbox(cv, x - r, y, 2 * r, 2 * r, r, paper, outline=edge, width=2, tags="words")
+            label(cv, x, y + 2 * r + self._high(size) / 2 + 2, name, size, skin.text if now else skin.dim, now,
+                  "center", tags="words")  # fmt: skip
+        return y + 2 * r + self._high(size) + 2
+
+    def _steps(self, now, names):
+        """The steps: done, the one it is at, and what comes. Returns where they end."""
         cv, skin, size, r = self.cv, self.cv.skin, 24 * self.zoom, 17
-        widths = [measure(cv, name, size, i == now) + 2 * r + 10 for i, name in enumerate(STEPS)]
+        widths = [measure(cv, name, size, i == now) + 2 * r + 10 for i, name in enumerate(names)]
         gap, y, options = 72, TOP + 18, dict(tags="words")
-        x = MIDDLE - (sum(widths) + gap * (len(STEPS) - 1)) / 2
-        for i, (name, width) in enumerate(zip(STEPS, widths, strict=True)):
+        x = MIDDLE - (sum(widths) + gap * (len(names) - 1)) / 2
+        for i, (name, width) in enumerate(zip(names, widths, strict=True)):
             ink, paper, middle = (skin.bg, skin.text, x + r) if i == now else (skin.dim, skin.bg, x + r)
             roundbox(
                 cv, x, y - r, 2 * r, 2 * r, r, paper, outline=skin.text if i == now else skin.dim, width=2, **options
@@ -121,7 +140,7 @@ class Words:
                 label(cv, middle, y, str(i + 1), 20, ink, True, "center", **options)
             label(cv, x + 2 * r + 10, y, name, size, skin.text if i == now else skin.dim, i == now, **options)
             x += width
-            if i < len(STEPS) - 1:
+            if i < len(names) - 1:
                 cv.line(x + 14, y, x + gap - 14, y, fill=skin.dim, **options)
             x += gap
         return y + max(r, self._high(size) / 2)

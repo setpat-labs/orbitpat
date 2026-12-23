@@ -12,13 +12,24 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import APP_NAME, APP_SLUG, ENV_PREFIX, interpreter
+from . import APP_NAME, APP_SLUG, ENV_PREFIX, interpreter, lines
 from .skins import SKINS
 
 TIERS = ("quick", "everyday", "deep")
 BACKENDS = ("auto", "llama", "colibri")
 SWITCHES = ("notes", "remember", "wikipedia", "push_to_talk", "fullscreen")
-SETTINGS = ("data_dir", "backend", "threads", "gpu_layers", "voice", "recogniser", "skin", "vault", *SWITCHES)
+SETTINGS = (
+    "data_dir",
+    "backend",
+    "threads",
+    "gpu_layers",
+    "voice",
+    "recogniser",
+    "skin",
+    "vault",
+    "personality",
+    *SWITCHES,
+)
 # Speech to text. Parakeet makes fewer mistakes and needs more memory. Whisper steps in when Parakeet is not there.
 RECOGNISERS = ("whisper", "parakeet")
 # Below this much memory in all, Whisper is the default: Parakeet holds up to 1.5 GB, Whisper 0.7 GB.
@@ -288,6 +299,7 @@ class Config:
     push_to_talk: bool = False  # Hermes waits for the button before each question, instead of a conversation
     fullscreen: bool = True  # Opens in full screen, else in a window.
     skin: str = "orbit"
+    personality: str = lines.DEFAULT  # which version of its own lines Orbit says
     file: Path | None = None  # where the window saves the skin; nothing is saved without it
     models: dict = field(default_factory=dict)
     labels: dict = field(default_factory=dict)
@@ -433,6 +445,8 @@ def load(environ=None):
         data.update(recogniser="whisper", little_memory=True)  # A setting of "parakeet" is respected.
     if data.get("skin", "orbit") not in SKINS:
         raise ConfigError(f"skin must be one of {', '.join(SKINS)}")
+    if data.get("personality", lines.DEFAULT) not in lines.STEPS:
+        data["personality"] = lines.DEFAULT  # Not worth refusing to start for.
     for tier in TIERS:
         if data["models"].get(tier) == "":
             raise ConfigError(f"models.{tier} cannot be empty")

@@ -7,6 +7,10 @@
 # recogniser = "parakeet"               # ORBITPAT_RECOGNISER: parakeet or whisper. Without Parakeet, Whisper hears
 # skin = "orbit"                         # ORBITPAT_SKIN: orbit, night, paper, terminal, contrast or bubblegum
 
+# How Orbit words the few things it says by itself, such as the answer to "How are you?". Models do
+# not change. An unknown value means balanced.
+# personality = "balanced"               # ORBITPAT_PERSONALITY: serious, balanced or funny
+
 # Notes: a folder of Markdown files. It can be an Obsidian vault you already have. Orbitpat reads
 # all of it and writes only in the folder "Orbitpat" inside it.
 # notes = true                           # ORBITPAT_NOTES: true or false
