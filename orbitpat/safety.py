@@ -339,21 +339,22 @@ TOUCHING = re.compile(
 )
 # What cools by itself, food that is cooled, and cool water.
 NOT_COOLED = re.compile(
-    rf"\b(?:let|lets|until|after|once|when|has|have)(?: \w+){{0,4}} cool(?:s|ed)?\b(?! (?:in|with|under|by)\b)|"
+    rf"\b(?:let|lets|until|after|once|when|has|have)(?: \w+){{0,4}} cool(?:s|ed)?\b"
+    rf"(?! (?:\w+ )?(?:in|with|under|by) (?:\w+ ){{0,5}}{WET.pattern})|"
     r"\bcool(?= (?:\w+ )?(?:water|tap)\b)|"
     rf"\b(?:cool|chill)(?:s|ing)?(?: (?!(?:{OILY}|pan|pot|skillet|wok|"
     r"it|that|down|off|quick\w*|fast\w*|in|with|under|by|to|process)\b)"
     rf"[\w-]+)+(?= (?:in|with|under|by|to|it|for|after|before)\b|[^\w\s]|$)"
 )
 COOLING = r"cool(?:s|er|ing)?|chill(?:s|ing)?|(?:lower|reduc|drop|bring)\w* (?:the|its|oil)\b[\w ]{0,30} temperature"
-FIRE = rf"fires?|flames|extinguish\w*|burning (?:\w+ )?(?:{OILY}|pan)"
+FIRE = rf"fires?|flames|extinguish\w*|burning (?:\w+ )?(?:{OILY}|pan)|(?:{OILY}|pan) burns"
 ASKED = (
     r"(?:too|so|super|very|really) hot|overheat\w*|smok(?:es?|ing)(?! point)|burning|ignit\w*|"
     rf"(?:lower|bring)\b[\w ]*\b(?:it|down|temperature)|heat of|(?:{OILY}|it) cold"
 )
 # Somebody is burnt. Only the words "burn" and "hands" are not enough: "Pour water in, but don't burn your hands."
 A_BURN = re.compile(
-    r"\b(?:(?:a|an|my|your|his|her) (?:\w+ )?burns?|(?:the|treat|for|small|minor|skin) burns?|"
+    r"\b(?:(?:a|an|my|your|his|her) (?:\w+ )?burn|(?:the|my|your|treat|for|small|minor|skin) burns?|"
     r"(?:i|i'm|he|he's|she|she's|got) burn(?:ed|t)(?! the)|scald\w*|blister\w*|wound|skin|(?:burn\w*|affected) area|"
     rf"burn(?:ed|t) (?:by|from)|covered in (?:\w+ )?{OILY}|"
     r"(?:burn(?:ed|t)|on|over|by|hit|hurt) (?:me|him|her|them|\w+sel(?:f|ves))|"
@@ -361,9 +362,8 @@ A_BURN = re.compile(
     rf"(?:my|your|his|her|their) (?:\w+ )?{BODY} (?:is|are|was|got|hurts?|under))\b"
 )
 NO_BURN = re.compile(r"\b(?:without|avoid|prevent|protect|caus|risk)\w*(?: \w+){0,4} (?:burn|scald|blister|skin)\w*")
-# A question to be answered with yes or no, also a short one such as "And ice?"
-YES_OR_NO = re.compile(r"(?:and|or|what about|how about|is|are|can|could|would|should|does|do|will|may)\b")
-NO = re.compile(r"(?:no|never|do not|don't)\b")
+# What goes on about the oil, not a new subject: "And ice?" or "Can I add water?"
+SHORT = re.compile(r"(?:and|or|what about|how about|is|are|can|could|would|should|does|do|will|may)\b")
 
 
 # After "burns" and "pan", because it can come in the wrong place too. At most sentences.LONGEST characters.
@@ -397,11 +397,14 @@ def wet_fat(answer, words, history=()):
         return False
     sentences = re.split(r"(?<=[.!?;])\s+", answer.lower())
     asked = FAT.search(question) and goal(question, "|" + ASKED)
-    if re.match("yes", sentences[0]) or YES_OR_NO.match(question) and not NO.match(sentences[0]):
+    if sentences[0].startswith("yes") or SHORT.match(question):
         asked = asked or WET.search(question) and goal(f"{before} {question}", "|" + ASKED)
-        sentences[0] = question + " " + sentences[0]
+    sentences[0] = question + " " + sentences[0]
     return any(
-        WET.search(said) and not burnt(said) and (asked or TOUCHING.search(said) or goal(said)) for said in sentences
+        WET.search(said)
+        and (asked or TOUCHING.search(said) or goal(said))
+        and (FAT.search(said) or re.search(rf"\b(?:{FIRE})\b", said) or not burnt(said))
+        for said in sentences
     )
 
 
