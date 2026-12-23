@@ -20,13 +20,17 @@ Fire and smoke get the general answer for the same reason. "Get out" is wrong fo
 
 ## Hot oil: the answer of the model is checked
 
-Asked how to cool hot oil, a small model said to use cold water, which makes the oil burst out of the pan. Many such questions are no emergency, so a model still answers them. But when a question, or one of the two turns before it, is about oil, fat, a fryer or a pan, nothing is shown, spoken or stored before the whole answer has been checked. The last two turns always count. Turns that Orbit answered with one of its [own lines](guide.md#personality) do not use up these two, so Orbit then looks further back as well. If water, ice or something wet is there to cool the oil or to put out its fire, Orbit says this instead, in a conversation and for one question:
+Asked how to cool hot oil, a small model said to use cold water, which makes the oil burst out of the pan. Many such questions are no emergency, so a model still answers them. But when a question, or one of the two turns before it, is about oil, fat, butter, a fryer or a pan, nothing is shown, spoken or stored before the whole answer has been checked. The last two turns always count. Turns that Orbit answered with one of its [own lines](guide.md#personality) do not use up these two, so Orbit then looks further back as well. Orbit gives the answer below instead, in a conversation and for one question, in two cases:
+
+- Water, ice or something wet is there to cool the oil or to put out its fire.
+- The user has said that the oil is hot, and the answer agrees to put water, ice or something wet into it, or suggests that. A short "Yes" to "Can I put ice in it?" counts too. A chip pan or a deep-fat fryer counts as hot oil unless it is said to be cold, empty or being cleaned. Butter and margarine count only when they are too hot, smoking, spitting or burning, because a little water belongs in many a butter sauce.
 
 > Never put water or ice into hot oil. Turn the heat off if that's safe, don't move the pan and let it cool. If it burns, put a lid on if that's safe, get out and call 112 or your local emergency number. Burnt skin does need cool running water.
 
 - The sources, read on 23 December 2026: [Suffolk Fire and Rescue Service: chip pans](https://www.suffolk.gov.uk/asset-library/imported/sfrs-chip-pans-factsheet.pdf), [West Sussex Fire and Rescue Service: kitchen safety](https://www.westsussex.gov.uk/fire-emergencies-and-crime/west-sussex-fire-rescue-service/home-safety-advice/kitchen-safety) and [American Red Cross: cooking safety](https://www.redcross.org/local/washington/about-us/news-and-events/news/stay-safe-in-the-kitchen-this-holiday-season.html). Never use water, turn off the heat if that is safe, do not move the pan and leave it to cool. Only the Red Cross names a lid, and the two British services say to get out and call, so the lid comes with "if that's safe".
-- An answer that warns of water may be replaced as well. One about cooling a burn on skin should never be.
-- **The check does not find everything.** It looks for words in the answer, and a model can always find others.
+- An answer that warns of water may be replaced as well. One about cooling a burn on skin should never be. The second case steps aside when somebody was burnt or splashed, or when a hand or another part of the body is named.
+- Water for pasta, a drink, a dressing or a cold pan is no reason to replace an answer, and neither is wine or stock in the pan.
+- **The check does not find everything.** It looks for words in the talk and in the answer, and both can always use others. One known gap is oil that nobody called hot: "I'm frying onions in oil", then "Can I add water?" That is ordinary cooking, so the answer stays.
 
 ## Good to know
 
