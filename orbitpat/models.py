@@ -81,7 +81,10 @@ class LlamaBackend(WarmModel):
         )
 
     def ask(self, slot, question, temperature=0.0, on_part=None, wanted=lambda: True):
-        return safety.answer(question) or tidy(self.details(slot, question, temperature, on_part, wanted)["answer"])
+        if fixed := safety.answer(question):
+            return fixed
+        on_part = None if safety.about_fat(question) else on_part  # dry() has to see all of it first.
+        return safety.dry(tidy(self.details(slot, question, temperature, on_part, wanted)["answer"]), question)
 
 
 class SideModel:
@@ -186,7 +189,7 @@ class ColibriBackend:
                 with self.condition:
                     self.active -= 1
                     self.condition.notify_all()
-        return self.parse(raw.decode(errors="replace"))
+        return safety.dry(self.parse(raw.decode(errors="replace")), question)
 
 
 class AutoBackend:

@@ -61,9 +61,12 @@ class Hermes(WarmModel):
                 on_part(known)
             return known
         process, message = self._process(tier), self._message(words, history, tier)
+        if safety.about_fat(words, history):
+            on_part = None  # Nothing is shown or spoken before dry() has seen all of it.
         told = STATEMENT.fullmatch(words.rpartition("\n\nQuestion: ")[2])
         if not told:
-            return self.request(*process, message, 175, on_part, wanted=wanted)["answer"]
+            answer = self.request(*process, message, 175, on_part, wanted=wanted)["answer"]
+            return safety.dry(answer, words, history)
         draft = ""
 
         def careful(text):
@@ -73,7 +76,8 @@ class Hermes(WarmModel):
             if not CLAIM.search(draft):
                 on_part(text)
 
-        return honest(self.request(*process, message, 175, on_part and careful, wanted=wanted)["answer"])
+        answer = self.request(*process, message, 175, on_part and careful, wanted=wanted)["answer"]
+        return honest(safety.dry(answer, words, history))
 
     @staticmethod
     def known(words, history):

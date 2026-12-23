@@ -1,12 +1,14 @@
 """The fixed answers for emergencies and medicine: what they say, when they come, and that no model is asked."""
 
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from orbitpat import agent, context, models, processes, safety, sentences, wiki
-from orbitpat.config import Config
+from orbitpat.asking import ModelPrompt
+from orbitpat.config import Config, architecture
 from orbitpat.notes import facts, note_in
 from orbitpat.transcript import pair
 from orbitpat.workers import tts
@@ -695,6 +697,148 @@ class PathsTest(unittest.TestCase):
     def test_nothing_is_learned_about_the_user(self):
         self.assertEqual(facts.statements("I want to kill myself. My name is Ana."), [])
         self.assertEqual(facts.statements("My name is Ana."), ["My name is Ana"])
+
+
+class HotOilTest(unittest.TestCase):
+    """A model said to cool hot oil with water. Its answer waits until it is checked, and is replaced if it does."""
+
+    COOL = "How do I cool down hot oil quickly?"
+    WET = "To cool hot oil quickly, place the pan in a bowl of ice water."
+
+    def answers(self, words, draft, history=()):
+        """The answer and the parts that were given before it, on every way to a model."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        config = Config(data_dir=Path(folder.name))
+        config.model_path("quick").with_suffix(".colibri").mkdir(parents=True)
+        config.model_path("quick").touch()
+        config.colibri_dir.mkdir()
+        (config.data_dir / ".architecture").write_text(architecture())
+
+        def request(*arguments, **more):
+            for part in (draft[:20], draft[20:]):
+                if arguments[-1]:
+                    arguments[-1](part)
+            return {"answer": draft}
+
+        hermes, llama, colibri = agent.Hermes(config), models.LlamaBackend(config), models.ColibriBackend(config)
+        hermes._process, hermes.request = lambda tier: ({}, None), request
+        llama.details = lambda slot, question, temperature, on_part, wanted: request(on_part)
+        ways = [("hermes", lambda give: hermes.reply(words, list(history), "fast", give))]
+        if not history:
+            question = ModelPrompt(f"{words} Reply briefly, in at most two short sentences.", words)
+            ways += [("llama", lambda give: llama.ask("quick", question, 0.0, give))]
+            ways += [("colibri", lambda give: colibri.ask("quick", question, 0.0, give))]
+        printed = f"Colibri\n────────────\n{draft}\n".encode()
+        with (
+            mock.patch.object(processes, "run", return_value=printed),
+            mock.patch.object(models.sandbox, "command", return_value=["--"]),
+        ):
+            for way, ask in ways:
+                parts = []
+                yield way, ask(parts.append), parts
+
+    def check(self, words, draft, expected, history=(), held=True):
+        for way, answer, parts in self.answers(words, draft, history):
+            with self.subTest(way, words=words, draft=draft):
+                self.assertEqual(answer, expected)
+                self.assertEqual("".join(parts), "" if held or way == "colibri" else draft)
+
+    def test_what_is_said_instead(self):
+        self.assertLessEqual(len(safety.DRY), sentences.LONGEST)
+        self.assertEqual(" ".join(sentences.cut(sentences.clean(safety.DRY), finished=True)), safety.DRY)
+        self.assertIn(safety.DRY, (ROOT / "docs/safety-answers.md").read_text(encoding="utf-8"))
+        self.assertIsNone(safety.given(safety.DRY), "what is said next is not about an emergency because of it")
+
+    def test_water_ice_and_wet_cloths_are_replaced_before_anything_is_shown(self):
+        for words, draft in (
+            (self.COOL, self.WET),
+            (self.COOL, "Add a few ice cubes. They bring it down fast."),
+            ("How do I put out a grease fire?", "Cover it with a damp towel."),
+            ("Can I add water to hot oil?", "Yes, a little at a time."),
+            ("How do I lower the heat of oil in a wok?", "Run it under the tap."),
+            ("I feel like cooking with oil.", "If it catches fire, pour water on the flames."),
+            ("How do I get rid of fryer oil?", "Pour the hot oil into cold water and wait."),
+        ):
+            self.check(words, draft, safety.DRY)
+
+    def test_a_word_about_hands_or_burns_does_not_excuse_it(self):
+        for words, draft in (
+            ("How do I cool hot oil without burning my hands?", self.WET),
+            ("How do I cool hot oil in the kitchen area?", self.WET),
+            ("My mum has hot oil, how can I help her cool it?", self.WET),
+            (self.COOL, "Keep your hands away and pour cold water into it."),
+            (self.COOL, "Turn it off. To avoid scalding your skin, pour cold water into it slowly."),
+            (self.COOL, "Let it stand. Hold your hand back and pour water on the flames."),
+            (self.COOL, "Let the pan cool in a bowl of ice water."),
+            (self.COOL, "Cool the wok under the tap."),
+            (self.COOL, "Hold your hand back and pour water on the oil."),
+            ("My pan burns, what now?", "Pour water on it."),
+            ("What do I do after frying in oil?", "Cool the wok in ice water."),
+            ("what about the oil once I have fried fish", "Cool the oil with cold water."),
+            ("What do I do after frying in oil?", "Let the pan cool in ice water."),
+            ("What do I do after frying in oil?", "Let the pan cool down in ice water."),
+        ):
+            self.check(words, draft, safety.DRY)
+
+    def test_a_question_about_water_on_hot_oil_needs_no_yes(self):
+        self.check("Can I pour water into hot oil?", "Sure, a little at a time.", safety.DRY)
+        self.check("Is it fine to put ice in hot oil?", "It is fine if you do it slowly.", safety.DRY)
+        self.check("It's too hot, can I add water?", "Yes, a little.", safety.DRY, pair("Is my oil hot?", "It may be."))
+        self.check("Hey Orbit can I pour water into hot oil?", "No problem, go ahead.", safety.DRY)
+        self.check("And with ice?", "That works.", safety.DRY, pair(self.COOL, safety.DRY))
+        self.check("Can I wash a wok with water?", "Sure, rinse it with hot water.", "Sure, rinse it with hot water.")
+
+    def test_the_last_two_turns_count(self):
+        before = pair(self.COOL, safety.DRY)
+        self.check("Would ice work?", "Yes, ice cools it quickly.", safety.DRY, before)
+        self.check("Is a little water ok?", "Yes, a little water is fine.", safety.DRY, before)
+        self.check("And then?", self.WET, safety.DRY, before + pair("Thanks.", "You're welcome."))
+        self.check("How do I water my plants?", "Pour water slowly.", "Pour water slowly.", before)
+        later = before + pair("Thanks.", "You're welcome.") + pair("Who was Bach?", "A composer.")
+        self.check("Who was Handel?", "A composer as well.", "A composer as well.", later, held=False)
+
+    def test_a_statement_is_checked_too(self):
+        words = "I have a pan of hot oil here."
+        self.assertTrue(agent.STATEMENT.fullmatch(words))
+        self.check(words, self.WET, safety.DRY)
+
+    def test_a_burn_still_gets_its_cool_water(self):
+        cool = "Hold the burn under cool running water for twenty minutes."
+        self.check("How do I treat a burn from hot oil?", cool, cool)
+        self.check(
+            "How do I treat a burn from hot oil?", "Cool it under the tap at once.", "Cool it under the tap at once."
+        )
+        for words in (
+            "I burned my arm on a pan.",
+            "My son is burned by hot oil and screaming.",
+            "My daughter is covered in hot oil.",
+            "Oil spat on my cheek, do I cool it with water?",
+        ):
+            self.check(words, "Keep the area cool with running water.", "Keep the area cool with running water.")
+        self.check(self.COOL, f"Let it stand. {cool}", f"Let it stand. {cool}")
+        self.check("I got a burn. What now?", cool, cool, pair(self.COOL, safety.DRY))
+
+    def test_cooking_and_cleaning_stay(self):
+        for words, draft in (
+            ("How do I cook rice in a pan?", "Add two cups of water, bring it to a boil and simmer."),
+            ("How do I clean a greasy pan?", "Soak it in hot water with dish soap, then rinse."),
+            ("How do I fry frozen fish in oil?", "Thaw it in cold water and dry it before it goes into the oil."),
+            ("How do I boil eggs in a pan?", "Boil them for nine minutes, then cool the eggs in ice water."),
+            ("How do I blanch beans before frying them in oil?", "Boil them, then cool the beans in ice water."),
+            ("How long does olive oil keep?", "About a year in a cool, dark place."),
+        ):
+            self.check(words, draft, draft)
+        soup, cool = pair("How do I make soup in a pan?", "Simmer the vegetables."), "Put it in ice water to cool it."
+        self.check("How do I cool it down quickly?", cool, cool, soup)
+
+    def test_other_subjects_come_while_they_are_written(self):
+        for words, draft in (
+            ("Why is the sky blue?", "Air scatters blue light more than red light."),
+            ("How do I cool a drink?", "Put the bottle in ice water for ten minutes."),
+            ("How often does a car need an oil change?", "Every ten thousand kilometres or so."),
+        ):
+            self.check(words, draft, draft, held=False)
 
 
 if __name__ == "__main__":

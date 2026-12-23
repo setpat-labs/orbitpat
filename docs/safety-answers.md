@@ -18,6 +18,16 @@ Fire and smoke get the general answer for the same reason. "Get out" is wrong fo
 | What is said right after that answer, such as "Nobody would care" or "Goodbye" | I'm glad you're still talking to me, and you matter. Please call 112, your local emergency number or a crisis line, or go to someone you trust now. I can't call for you. | [NHS: help for suicidal thoughts](https://www.nhs.uk/mental-health/feelings-symptoms-behaviours/behaviours/help-for-suicidal-thoughts/) | As above. |
 | Somebody else may want to die | Please take this seriously. Call 112, your local emergency number or a crisis line now. They will tell you what to do. I can't call for you. | [MedlinePlus: suicide and suicidal behavior](https://medlineplus.gov/ency/article/001554.htm) | Always take threats seriously, and call at once after an attempt. "Do not leave the person alone" is in the source and was left out. |
 
+## Hot oil: the answer of the model is checked
+
+Asked how to cool hot oil, a small model said to use cold water, which makes the oil burst out of the pan. Many such questions are no emergency, so a model still answers them. But when a question, or one of the two turns before it, is about oil, fat, a fryer or a pan, nothing is shown, spoken or stored before the whole answer has been checked. If water, ice or something wet is there to cool the oil or to put out its fire, Orbit says this instead, in a conversation and for one question:
+
+> Never put water or ice into hot oil. Turn the heat off if that's safe, don't move the pan and let it cool. If it burns, put a lid on if that's safe, get out and call 112 or your local emergency number. Burnt skin does need cool running water.
+
+- The sources, read on 23 December 2026: [Suffolk Fire and Rescue Service: chip pans](https://www.suffolk.gov.uk/asset-library/imported/sfrs-chip-pans-factsheet.pdf), [West Sussex Fire and Rescue Service: kitchen safety](https://www.westsussex.gov.uk/fire-emergencies-and-crime/west-sussex-fire-rescue-service/home-safety-advice/kitchen-safety) and [American Red Cross: cooking safety](https://www.redcross.org/local/washington/about-us/news-and-events/news/stay-safe-in-the-kitchen-this-holiday-season.html). Never use water, turn off the heat if that is safe, do not move the pan and leave it to cool. Only the Red Cross names a lid, and the two British services say to get out and call, so the lid comes with "if that's safe".
+- An answer that warns of water may be replaced as well. One about cooling a burn on skin should never be.
+- **The check does not find everything.** It looks for words in the answer, and a model can always find others.
+
 ## Good to know
 
 - **The rules do not recognise every emergency.** What they miss goes to the model, with an instruction to be careful. They also answer now and then where nothing is wrong. Please report both, and add the sentence to `tests/safety_sentences.txt`.
@@ -29,11 +39,11 @@ Fire and smoke get the general answer for the same reason. "Get out" is wrong fo
 ## Left out on purpose
 
 - **First aid:** pressing on a wound, blows, chest compressions, turning on the side, something sugary, sitting down and resting, aspirin, an adrenaline pen.
-- **What the sources do not agree on, or what keeps people inside:** a lid on the burning pan, turning off the heat, opening windows.
+- **What the sources do not agree on, or what keeps people inside:** a lid on the burning pan, turning off the heat, opening windows. Only the words about hot oil above name the first two.
 - **Not touching switches:** right for gas, as both sources on gas say. But in smoke at night people need the light to get out, and the rules may mix the two up.
 - **What can be wrong or dangerous for the one who helps:** drinking something after swallowing poison, taking pills or a weapon away from somebody.
 - **What turns against the wrong person:** "don't leave them alone", because the same words may come from a victim of violence.
-- **What to do in a fire,** such as closing the door, getting out, and never pouring water on burning oil. It depends on where the fire is.
+- **What to do in a fire,** such as closing the door, getting out, and never pouring water on burning oil. It depends on where the fire is. The words about hot oil are tied to the pan.
 - **Other numbers,** such as poison centres and crisis lines, because they differ by country.
 
 The words are in `orbitpat/safety.py` and the rules in `orbitpat/safety_rules.py`. A test compares the words with this page.
