@@ -376,25 +376,26 @@ DRY = (
 )
 
 
-def last_two(history):
-    """The messages of the last two turns, not counting one of Orbit's own lines.
+def last_turns(history):
+    """The messages of the last two turns, and of the last two that none of Orbit's own lines answered.
 
     A model that is thanked can name the oil again, a line never does. So a line must not push the oil out of sight.
+    A model can also say the words of a line itself, when the oil was just named, so the last two always count.
     """
     turns = zip(history[::2], history[1::2], strict=False)
-    return [message for turn in turns if turn[1]["content"] not in OWN for message in turn][-4:]
+    return history[-4:], [message for turn in turns if turn[1]["content"] not in OWN for message in turn][-4:]
 
 
 def about_fat(words, history=()):
     """Whether a model's answer has to wait for wet_fat(): this or one of the last two turns was about oil or a pan."""
-    said = [user_words(words), *(message["content"] for message in last_two(history))]
+    said = [user_words(words), *(message["content"] for turns in last_turns(history) for message in turns)]
     return any(FAT.search(OTHER_FAT.sub(" ", plain(text))) for text in said)
 
 
 def wet_fat(answer, words, history=()):
     """Whether this answer has water, ice or a wet cloth cool hot oil or put out its fire. It may also warn of that."""
     question = OTHER_FAT.sub(" ", user_words(words).lower())
-    before = " ".join(message["content"].lower() for message in last_two(history))
+    before = " ".join(message["content"].lower() for message in history[-4:])
 
     def burnt(text):
         return A_BURN.search(NO_BURN.sub(" ", text))
@@ -421,7 +422,9 @@ def wet_fat(answer, words, history=()):
 
 def dry(answer, words, history=()):
     """The answer of a model, or DRY instead of one that brings water to hot oil."""
-    return DRY if about_fat(words, history) and wet_fat(answer, words, history) else answer
+    # Each on its own: in one text, words of an older turn could change what those after them mean to wet_fat().
+    wet = any(about_fat(words, turns) and wet_fat(answer, words, turns) for turns in last_turns(history))
+    return DRY if wet else answer
 
 
 # A missed input can still get a dangerous completion. Hold these drafts until their final text has been checked.

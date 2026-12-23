@@ -8620,6 +8620,16 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
             self.assertEqual(said[1], thanks)
             self.assertEqual(said[2] == NOT_NOW, first == wet)
 
+    def test_a_model_that_says_a_line_itself_hides_no_hot_oil(self):
+        app = self.app
+        app.hermes_reply = app.hermes.reply  # The real one, with these words of a model.
+        answers = [{"answer": "You're welcome."}, {"answer": "Yes, you can put ice in the fryer."}]
+        with mock.patch.object(app.hermes, "_process", return_value=({}, None)):
+            with mock.patch.object(app.hermes, "request", side_effect=answers):
+                self.ask("Thanks, I've turned the fryer on.")
+                self.ask("Can I put ice in it?")
+        self.assertEqual([message["content"] for message in app.history[1::2]], ["You're welcome.", safety.DRY])
+
     def test_clear_chat_asks_once(self):
         app = self.app
         self.ask("What is the capital of China?")

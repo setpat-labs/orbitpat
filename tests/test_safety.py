@@ -1,5 +1,6 @@
 """The fixed answers for emergencies and medicine: what they say, when they come, and that no model is asked."""
 
+import itertools
 import tempfile
 import tomllib
 import unittest
@@ -817,6 +818,45 @@ class HotOilTest(unittest.TestCase):
         # It is the last two other turns that count, as without lines.
         others = pair("Who was Haydn?", "A composer.") + lines + pair("Who was Bach?", "A composer.")
         self.check("Who was Handel?", "A composer as well.", "A composer as well.", oil + lines + others, held=False)
+
+    def test_a_model_that_says_the_words_of_a_line_hides_no_oil(self):
+        ice = "Yes, you can put ice in the fryer."
+        for line in OWN:
+            for words in ("Thanks, I've turned the fryer on.", "Bye, the oil is hot now."):
+                with self.subTest(line, words=words):
+                    self.assertTrue(safety.about_fat("Can I put ice in it?", pair(words, line)))
+                    self.assertEqual(safety.dry(ice, "Can I put ice in it?", pair(words, line)), safety.DRY)
+        fryer = pair("Thanks, I've turned the fryer on.", "You're welcome.")
+        self.check("Can I put ice in it?", ice, safety.DRY, fryer)
+
+    def test_the_lines_never_make_the_check_see_less_than_the_last_two_turns(self):
+        talks = (
+            ("How do I cool hot oil?", "Let it stand."),
+            ("Thanks, the oil is hot now.", "You're welcome."),
+            ("What is on the stove?", "A fryer."),
+            ("Thanks.", "You're welcome."),
+            ("Tell me a joke.", JOKES[0]),
+            ("Who was Bach?", "A composer."),
+            ("Cool the oil?", "You're welcome."),
+            ("When is the pie done?", "It is done once"),  # "once ... cool" is no wish to cool something.
+        )
+        answers = (
+            ("How do I cool it down faster?", "Pour cold water in to cool it."),
+            ("Can I add water?", "Yes, a little."),
+            ("And with ice?", "That works."),
+            ("What if it burns?", "Use water to put out the fire."),
+        )
+        stopped = 0
+        for turns in itertools.chain.from_iterable(itertools.product(talks, repeat=n) for n in range(4)):
+            history = [message for turn in turns for message in pair(*turn)]
+            two = history[-4:]  # All that counted before Orbit had lines.
+            for words, answer in answers:
+                said = (words, *(message["content"] for message in two))
+                if any(safety.FAT.search(safety.plain(text)) for text in said) and safety.wet_fat(answer, words, two):
+                    stopped += 1
+                    self.assertTrue(safety.about_fat(words, history), (turns, words))
+                    self.assertEqual(safety.dry(answer, words, history), safety.DRY, (turns, words))
+        self.assertGreater(stopped, 1000)
 
     def test_a_statement_is_checked_too(self):
         words = "I have a pan of hot oil here."
