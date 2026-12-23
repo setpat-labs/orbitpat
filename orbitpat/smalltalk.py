@@ -60,10 +60,14 @@ def answer(words, history, step, joke):
     if not name:
         return ""
     said = _said(history)
+    # Right after an emergency, medicine or crisis answer, nothing light. A joke that is asked for has no serious
+    # version: the model answers that, as if Orbit had no lines.
+    trouble = any(safety.given(text) for text in said[-3:])
     if name == "joke":
+        if trouble:
+            return ""
         told = next((JOKES.index(text) + 1 for text in reversed(said) if text in JOKES), joke)
         return JOKES[told % len(JOKES)]
-    # Right after an emergency, medicine or crisis answer, nothing light.
-    if any(safety.given(text) for text in said[-3:]):
+    if trouble:
         step = "serious"
     return LINES[name][STEPS.index(step)]

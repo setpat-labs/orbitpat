@@ -66,7 +66,7 @@ class Layout:
         if self.page:
             x = cv.box(name)[2] + 22
             label(cv, x, 50, TITLES[self.page], 28, skin.text, True, room=540 - x)
-        self.words_view = Words(cv)
+        self.words_view = Words(cv, self.choose_personality)
         self.topline = label(cv, 640, FOOT, "", SMALL, skin.dim, anchor="center")
         self.left = Button(cv, self.action, self.keys["A"])
         self.right = Button(cv, self.secondary, self.keys["A"])

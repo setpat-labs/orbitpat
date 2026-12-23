@@ -146,14 +146,40 @@ class LinesTest(unittest.TestCase):
         self.assertEqual(parts, [LINES["thanks"][2]])
 
     def test_every_joke_is_told_before_one_comes_back_at_every_step(self):
+        for start in range(len(JOKES)):
+            with self.subTest(start=start):
+                self.assertEqual(self.jokes(start), [*JOKES[start:], *JOKES[:start]] * 2)
+
+    def jokes(self, start):
         hermes, history, told = orbit(), [], []
+        hermes.joke = start
         for number in range(len(JOKES) * 2):
             hermes.personality = STEPS[number % 3]
             for _ in range(3):  # The window asks whether code knows the answer before it asks for it.
                 hermes.known("Tell me a joke.", tuple(history))
             told.append(hermes.reply("Tell me a joke.", tuple(history), "fast"))
             history = [*said(("Tell me a joke.", told[-1]))]  # Only the last one is remembered.
-        self.assertEqual(told, [*JOKES, *JOKES])
+        return told
+
+    def test_orbit_does_not_always_start_with_the_same_joke(self):
+        with mock.patch("secrets.randbelow", return_value=6) as dice:
+            self.assertEqual(orbit().reply("Tell me a joke.", (), "fast"), JOKES[6])
+        dice.assert_called_once_with(len(JOKES))
+
+    def test_after_a_fixed_answer_a_joke_is_for_the_model(self):
+        hermes = orbit()
+        source = mock.Mock(return_value=[])
+        for name in ("danger", "medicine", "suicide", "poison"):
+            trouble = ("Something happened.", safety.ANSWERS[name])
+            history = said(trouble, ("Okay.", "Stay with them."), ("Hm.", "I am here."))
+            for words in ("Tell me a joke.", "Make me laugh."):
+                with self.subTest(name, words=words):
+                    self.assertEqual(hermes.known(words, history), "")
+                    source.reset_mock()
+                    context.gather([source], words, history)
+                    source.assert_called_once()  # As for any other question.
+        later = said(("Help.", safety.ANSWERS["danger"]), *[("And?", "Yes.")] * 3)
+        self.assertIn(hermes.known("Tell me a joke.", later), JOKES)
 
     def test_jokes_go_on_after_a_restart_and_after_a_cleared_chat(self):
         hermes = orbit()

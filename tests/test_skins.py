@@ -207,6 +207,10 @@ class SkinWindowTest(unittest.TestCase):
         app.audio_check(first=True)
         app.check_event("test_played", None)
         self.check_drawing(app, skin)
+        for stop in range(3):  # The step with the track, at each of its stops.
+            app.check_heard("What is the capital of China?")
+            app.choose_personality(stop)
+            self.check_drawing(app, skin)
         app.check_event("fail", "test_voice")
         self.check_drawing(app, skin)
         app.check_microphone()

@@ -373,6 +373,7 @@ class WindowTest(unittest.TestCase):
     def test_a_line_of_orbits_own_is_a_turn_like_any_other(self):
         app = self.app
         app.hermes_reply = app.hermes.reply  # The real one, which answers these without a model.
+        app.hermes.joke = 0
         with mock.patch.object(app.hermes, "request", side_effect=AssertionError("no model")):
             with mock.patch.object(app.hermes, "load", side_effect=AssertionError("nothing to load")):
                 self.ask("How are you?")
@@ -382,7 +383,7 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(said, [LINES["how are you"][1], JOKES[0], JOKES[1]])
         self.assertEqual(Transcript(app.transcript.path).turns[-1].answer, JOKES[1])
 
-    def test_the_first_start_lets_you_choose_the_manner(self):
+    def test_the_first_start_lets_you_choose_a_personality(self):
         file = self.data / "config.toml"
         config = Config(data_dir=self.data, vault=self.data / "vault", file=file)
         with mock.patch.object(audio, "muted", return_value=True):
@@ -396,18 +397,34 @@ class WindowTest(unittest.TestCase):
             seen.append(app.hermes.personality)
             self.assertIn(LINES["how are you"][STEPS.index(seen[-1])], self.seen().replace("\n", " "))
         self.assertEqual(seen, ["funny", "serious", "balanced"])
+        self.assertIn("Personality", self.seen())
+        app.repaint()  # As after another size of the window: the track must still take a press.
+        self.settle()
+        for stop, step in ((0, "serious"), (2, "funny"), (1, "balanced")):
+            # A finger or the mouse, on the circle, on the name below it and a good way beside them.
+            for part, beside in ((0.3, 0), (0.9, 0), (0.3, 90), (0.3, -90)):
+                app.choose_personality((stop + 1) % 3)
+                left, top, right, bottom = app.cv.bbox(f"stop{stop}")
+                x, y = (left + right) // 2 + int(beside * app.cv.k), int(top + (bottom - top) * part)
+                for event in ("<Motion>", "<ButtonPress-1>", "<ButtonRelease-1>"):
+                    app.cv.event_generate(event, x=x, y=y)
+                app.root.update()
+                self.assertEqual(app.hermes.personality, step, part)
+        app.cv.event_generate("<Motion>", x=left, y=top - 40)
+        app.cv.event_generate("<ButtonPress-1>", x=left, y=top - 40)
+        self.assertEqual(app.hermes.personality, "balanced", "only the track takes a press")
         app.secondary()
         self.assertFalse(file.exists(), "nothing is written before the first start is over")
         self.press()
         self.press("Escape")
         self.assertEqual((app.checking, load({"ORBITPAT_CONFIG": str(file)}).personality), (False, "funny"))
 
-    def test_the_sound_test_from_the_settings_does_not_ask_for_the_manner(self):
+    def test_the_sound_test_from_the_settings_does_not_ask_for_a_personality(self):
         with mock.patch.object(audio, "muted", return_value=True):
             self.app.audio_check()
         self.app.check_heard("Hello.")
         self.assertIn("It works. I heard you say", self.seen())
-        self.assertNotIn("Manner", self.seen())
+        self.assertNotIn("Personality", self.seen())
 
     def test_the_first_start_can_be_skipped(self):
         file = self.data / "config.toml"

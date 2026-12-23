@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import secrets
 
 from . import config, processes, reckon, safety, sandbox, smalltalk
 from .lines import JOKES
@@ -26,7 +27,8 @@ class Hermes(WarmModel):
         super().__init__(data_dir=config.data_dir, setup="hermes")
         self.config = config
         self.personality = config.personality  # The step of Orbit's own lines. Settings changes it here.
-        self.joke = 0  # The next one to tell.
+        # The next one to tell. Anywhere in the list, or every start of Orbit would begin with the same one.
+        self.joke = secrets.randbelow(len(JOKES))
 
     def models(self):
         """The model file of every size that is installed."""

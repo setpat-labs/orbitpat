@@ -6,9 +6,10 @@ from ..scene import BASE, LARGE, SMALL, Stage, label, measure, roundbox, shorten
 
 TOP, LIMIT = 364, 636  # The room between Orbit and the buttons.
 MIDDLE, WIDE = 640, 1040
+ROW_WIDE = 1200  # The row of the steps may be wider than a text.
 LINE = 1.34  # The height of a line, as a part of the text size.
 SMALLEST = 0.4
-STEPS = ("Sound", "Microphone", "Manner", "First question")  # Of the first start.
+STEPS = ("Sound", "Microphone", "Personality", "First question")  # Of the first start.
 EXAMPLES = (
     ("Look something up", "“How many moons does Mars have?”"),
     ("Keep a note", "“Remember that my locker is number 42.”"),
@@ -41,12 +42,13 @@ class Moment:
 
 
 class Words:
-    def __init__(self, cv):
+    def __init__(self, cv, choose):
         self.cv, self.moment, self.zoom = cv, None, 1.0
         # A canvas of its own, so that a long answer is cut off at its edges and can scroll.
         self.view = Stage(cv, bg=cv.skin.bg, yscrollincrement=1).like(cv)
         self.window = cv.create_window(0, 0, window=self.view, anchor="nw", state="hidden")
         self.room = self.height = 0
+        self.choose = choose  # Takes the place of the stop of a track that was pressed or tapped.
         self.last, self.moved = ("", ""), False  # The answer it showed, and whether the reader has scrolled in it.
 
     def draw(self, moment):
@@ -114,20 +116,37 @@ class Words:
         cv, skin, size, r = self.cv, self.cv.skin, 24 * self.zoom, 11 * self.zoom
         apart, middle = 240, y + r
         left = MIDDLE - apart * (len(names) - 1) / 2
-        cv.line(left, middle, left + apart * (len(names) - 1), middle, fill=skin.dim, width=3, tags="words")
+        bottom = y + 2 * r + self._high(size) + 2
+        for i in range(len(names)):  # Behind each stop, all of it takes a finger: a circle alone is too small.
+            x, tag = left + i * apart, f"stop{i}"
+            box = cv.at(x - apart / 2 + 4, y - 8, x + apart / 2 - 4, bottom)
+            cv.create_rectangle(*box, fill=skin.bg, width=0, tags=("words", tag))
+            cv.tag_bind(tag, "<ButtonPress-1>", lambda event, i=i: self.choose(i))
+            cv.tag_bind(tag, "<Enter>", lambda event: cv.pointer.over(True))
+            cv.tag_bind(tag, "<Leave>", lambda event: cv.pointer.over(False))
+        for i in range(len(names)):  # The line in one piece for each stop, or a press on it would reach none.
+            x = left + i * apart
+            from_x, to_x = x - apart / 2 if i else x, x + apart / 2 if i < len(names) - 1 else x
+            cv.line(from_x, middle, to_x, middle, fill=skin.dim, width=3, tags=("words", f"stop{i}"))
         for i, name in enumerate(names):
             x, now = left + i * apart, i == chosen
             paper, edge = (skin.accent, skin.accent) if now else (skin.bg, skin.dim)
-            roundbox(cv, x - r, y, 2 * r, 2 * r, r, paper, outline=edge, width=2, tags="words")
+            tags = ("words", f"stop{i}")
+            roundbox(cv, x - r, y, 2 * r, 2 * r, r, paper, outline=edge, width=2, tags=tags)
             label(cv, x, y + 2 * r + self._high(size) / 2 + 2, name, size, skin.text if now else skin.dim, now,
-                  "center", tags="words")  # fmt: skip
-        return y + 2 * r + self._high(size) + 2
+                  "center", tags=tags)  # fmt: skip
+        return bottom
 
     def _steps(self, now, names):
         """The steps: done, the one it is at, and what comes. Returns where they end."""
         cv, skin, size, r = self.cv, self.cv.skin, 24 * self.zoom, 17
-        widths = [measure(cv, name, size, i == now) + 2 * r + 10 for i, name in enumerate(names)]
-        gap, y, options = 72, TOP + 18, dict(tags="words")
+        while True:  # The row has to fit: the lines between get shorter first, then the text gets smaller.
+            widths = [measure(cv, name, size, i == now) + 2 * r + 10 for i, name in enumerate(names)]
+            gap = min(72, (ROW_WIDE - sum(widths)) / (len(names) - 1))
+            if gap >= 32 or size <= 12:
+                break
+            size -= 1
+        y, options = TOP + 18, dict(tags="words")
         x = MIDDLE - (sum(widths) + gap * (len(names) - 1)) / 2
         for i, (name, width) in enumerate(zip(names, widths, strict=True)):
             ink, paper, middle = (skin.bg, skin.text, x + r) if i == now else (skin.dim, skin.bg, x + r)
