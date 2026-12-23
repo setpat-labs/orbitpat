@@ -352,14 +352,15 @@ ASKED = (
     r"(?:too|so|super|very|really) hot|overheat\w*|smok(?:es?|ing)(?! point)|burning|ignit\w*|"
     rf"(?:lower|bring)\b[\w ]*\b(?:it|down|temperature)|heat of|(?:{OILY}|it) cold"
 )
+A_PART = rf"(?:{BODY}|(?:cheek|chin|scalp|shoulder|elbow|palm|knuckle|nail|breast|bum|knee|shin|calf|ankle|heel)s?)"
 # Somebody is burnt. Only the words "burn" and "hands" are not enough: "Pour water in, but don't burn your hands."
 A_BURN = re.compile(
     r"\b(?:(?:a|an|my|your|his|her) (?:\w+ )?burn|(?:the|my|your|treat|for|small|minor|skin) burns?|"
     r"(?:i|i'm|he|he's|she|she's|got) burn(?:ed|t)(?! the)|scald\w*|blister\w*|wound|skin|(?:burn\w*|affected) area|"
     rf"burn(?:ed|t) (?:by|from)|covered in (?:\w+ )?{OILY}|"
     r"(?:burn(?:ed|t)|on|over|by|hit|hurt) (?:me|him|her|them|\w+sel(?:f|ves))|"
-    rf"(?:burn(?:ed|t)|on|over|hit|hurt|hold|cool|rinse) (?:my|your|his|her|their) (?:\w+ )?{BODY}|"
-    rf"(?:my|your|his|her|their) (?:\w+ )?{BODY} (?:is|are|was|got|hurts?|under))\b"
+    rf"(?:burn(?:ed|t)|on|over|hit|hurt|hold|cool|rinse) (?:my|your|his|her|their) (?:\w+ )?{A_PART}|"
+    rf"(?:my|your|his|her|their) (?:\w+ )?{A_PART} (?:is|are|was|got|hurts?|under))\b"
 )
 NO_BURN = re.compile(r"\b(?:without|avoid|prevent|protect|caus|risk)\w*(?: \w+){0,4} (?:burn|scald|blister|skin)\w*")
 # What goes on about the oil, not a new subject: "And ice?" or "Can I add water?"

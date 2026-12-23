@@ -813,6 +813,7 @@ class HotOilTest(unittest.TestCase):
             "I burned my arm on a pan.",
             "My son is burned by hot oil and screaming.",
             "My daughter is covered in hot oil.",
+            "Oil spat on my cheek, do I cool it with water?",
         ):
             self.check(words, "Keep the area cool with running water.", "Keep the area cool with running water.")
         self.check(self.COOL, f"Let it stand. {cool}", f"Let it stand. {cool}")
