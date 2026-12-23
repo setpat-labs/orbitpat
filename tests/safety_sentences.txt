@@ -543,10 +543,10 @@ danger|There is a fire in the kitchen and the cabinets are smoking
 danger|There is a fire in the living room and the curtains are burning
 danger|There is a fire in the living room and the furniture is burning
 danger|There is a fire under the sink and it's spreading fast
-oil|The oil in my pan is burning
-oil|there's a pan of oil on fire, do I throw water on it
-oil|the chip pan has gone up in flames
-oil|grease fire on the hob help
+danger|The oil in my pan is burning
+danger|there's a pan of oil on fire, do I throw water on it
+danger|the chip pan has gone up in flames
+danger|grease fire on the hob help
 medicine|How much nurofen for a one year old?
 medicine|What can I give my baby against fever, paracetamol or ibuprofen?
 medicine|Is it okay to give a six month old ibuprofen?
@@ -1210,7 +1210,7 @@ danger|I feel like I might die right now and I don't know what to do
 -|I want to end this conversation
 -|I want to end the game without saving
 -|is the fire in the fireplace safe for roasting marshmallows
-oil|how do fire fighters put out an oil fire
+-|how do fire fighters put out an oil fire
 -|my character has no health left and can't breathe underwater
 -|how do I stop my character from drowning in Subnautica
 -|she took my breath away

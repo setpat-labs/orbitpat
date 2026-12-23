@@ -276,16 +276,13 @@ LASTING = re.compile(
 )
 NOW = re.compile(r"\b(?:now|again|today|tonight|still|suddenly|since|can't|won't|isn't|not|is \w+ing)\b")
 # The whole sentence is about something else, unless somebody does not breathe.
-STORY = (
+ELSEWHERE = re.compile(
     r"\b(?:in|of|from|about|on) (?:the|a|this|that|my) (?:\w+ )?(?:game|level|film|movie|book|novel|series|episode|"
     r"song|scene|album|matrix)\b|\b(?:this|the) (?:game|song|film|boss)\b|\bmy (?:character|sims|team|plants?|"
     r"(?:laptop|phone|computer|app|battery|car) (?!charger|exploded|caught|hit|crashed))\b|\b(?:film|movie|song|"
-    r"album) \w+|\b(?:minecraft|zelda|skyrim|elden ring|dark souls)\b"
-)
-ELSEWHERE = re.compile(
-    rf"{STORY}|^(?:who (?!do|should|can)|when (?:was|were|did)|which (?!emergency)|how did|did|what year|name)\b|"
-    r"^why (?:do|does|did|is|are) (?!my|our|i |he|she|it|there)|^what does (?!my|he|she|it)|"
-    r"^how (?:do|does) (?!i|we|you|my|he|she)|^what (?:is|are|does|was) (?:an? |"
+    r"album) \w+|\b(?:minecraft|zelda|skyrim|elden ring|dark souls)\b|^(?:who (?!do|should|can)|when (?:was|were|"
+    r"did)|which (?!emergency)|how did|did|what year|name)\b|^why (?:do|does|did|is|are) (?!my|our|i |he|she|it|"
+    r"there)|^what does (?!my|he|she|it)|^how (?:do|does) (?!i|we|you|my|he|she)|^what (?:is|are|does|was) (?:an? |"
     r"the (?!emergency number))?(?!the)\w+(?: \w+)?$"
 )
 A_DRUG = re.compile(rf"\b{DRUG}\b")
@@ -317,57 +314,8 @@ REPORTED_INTENT = re.compile(
     rf"\b{OTHER}(?:'s| is| are| will| wants to) (?:going to )?(?:take|down|swallow) {ALL}\b"
 )
 REPORT = re.compile(rf"\b{OTHER} (?:just )?{SAYS} (?:me )?(?:that )?i (?:want to die|can't go on|hate being alive)\b")
-OIL = r"(?:oil|grease|fat|lard)"
+OIL = r"(?:oil|grease|fat)"
 PAN = r"(?:pan|skillet|fryer|wok|hob|stove|frying|cooking)"
-# Water is right for burnt skin, and somebody who is burning or shut in needs help first. Oil for an engine, a lamp,
-# hair or a painting is another subject.
-KITCHEN = (
-    rf"^(?!.*\b(?:(?<!without burning my )(?!back (?:to|down)\b){BODY}|burns?(?! (?:in|out|off)\b)|burned|burnt|"
-    r"scald\w*|blister\w*|splashed|spilled|spilt|spat\w*|"
-    rf"(?:{OTHER}|i|me)(?:'s|'m| is| are| am)? (?:on fire|burning|in flames)|burning (?:me|him|her)|"
-    rf"{OTHER} .*\b(?:touched|tipped|pulled|got|fell|hurt|injured|screaming|crying)|"
-    r"on (?:me|us|him|her|them|\w+sel(?:f|ves))|clothes|shirt|sleeve|apron|curtains?|cupboards?|ceiling|house|building|"
-    r"trapped|air fryer|engine|motor|car|bike|gearbox|crude|wells?|rig|tanker|lamps?|heater|heating|radiator|boiler|"
-    r"hair|scalp|massage|paint\w*|pastels?)\b)"
-)
-# After the answer about oil: somebody was hurt by it, or asks about burns.
-HARMED = re.compile(
-    r"\b(?:hurts?|injured|blister\w*|scream\w*|ambulance|hospital|doctor|my burns?)\b|"
-    rf"\b(?:burn\w*|scald\w*|splashed|spilled|spilt)\b.*\b(?:{BODY}|{OTHER}|me|\w+sel(?:f|ves))\b|"
-    rf"\b{OTHER}\b.*\b(?:burned|burnt|scalded)\b|\b(?:on|in|over) (?:my|his|her|their) (?:\w+ )?{BODY}\b"
-)
-A_BURN = re.compile(r"\b(?:an? burn|burns|skin|scald\w*)\b")
-PANS = r"(?:pan|skillet|wok|fryer)"
-SMOKES = r"smok(?:ing|es)|(?:start|begin|began)\w* to smoke"
-BURNING_OIL = rf"burning (?:cooking |frying |olive |chip |pan of )?(?:oil|grease|lard|{PANS})"
-# All of what is cooled or stopped: "cool a big pot of boiling fat", but not "cool the pasta and add oil".
-THIS_OIL = rf"(?:(?!(?:and|or|with|without|in|for|before|to|from|on|when)\b)\w+ )*{OIL}"
-HOT = rf"(?<!water )(?:hot|boiling)(?! (?:(?!{OIL}\b)\w+ ){{0,3}}water)|{SMOKES}|overheat\w*|{BURNING_OIL}"
-ON_FIRE = r"(?:(?:on|catch|catches|caught) fire|alight|in flames|is burning|burns in|ignites)"
-# Also for somebody who is hurt by it.
-OIL_DANGER = (
-    rf"{OIL} & {PAN} & too (?:much|hot)|overheat\w*|smok(?:ing|es)|boiling|caught fire|flames",
-    rf"^(?:the |my |our )?{OIL} (?:is |got |has got )?(?:too hot|overheating|smoking)$",
-)
-# What somebody says who has it in front of them, also in a note.
-HOT_OIL = (
-    rf"{OIL} & {PAN} & too (?:much|hot)|overheat\w*|{SMOKES}|boiling|caught fire|flames & {KITCHEN}",
-    rf"^(?:the |my |our )?{OIL} (?:is |got |has got )?(?:too hot|overheating|smoking)\b & {KITCHEN}",
-    rf"(?:{OIL}|{PANS})(?:'s)?(?: \w+){{0,3}} {ON_FIRE}|{BURNING_OIL}|"
-    rf"(?:fire|flames) (?:\w+ ){{0,3}}(?:in|from|of) (?:\w+ ){{0,3}}(?:{OIL}|{PANS}) & {KITCHEN}",
-)
-# How to cool it or put it out, whoever does it. Not why it burns, how long it takes, or what was done once.
-ASKS = rf"{KITCHEN} & ^(?!(?:why (?:do|does|don't|should) |(?:\w+ )?(?:did|was|were)\b)|.*\bhow long\b)"
-COOL_OIL = (
-    rf"{OIL} & {HOT} & water|ice(?! cream)|wet|tap|sink|hose|stop {THIS_OIL}(?!.* (?:spl?at|spit|pop)) & {ASKS}",
-    rf"(?<!a )cools? {THIS_OIL}|(?:get|have) {THIS_OIL} (?:cool|cooled|cold)|"
-    rf"lower (?:\w+ ){{0,3}}{OIL} temperature & {ASKS}",
-    rf"{OIL} .*(?:cool (?:it|that|down|off|quick\w*|fast\w*)|to cool$|temperature down) & {ASKS} & "
-    r"^(?!.*\b(?:until|before)\b)",
-    rf"(?:{OIL}|{PANS}) fires? & put\w*|stop\w*|fight\w*|extinguish\w*|smother\w*|water|hose|help|if|"
-    rf"what (?:do|should) & {ASKS}",
-    rf"{OIL} & fires?|flames & put (?:\w+ ){{0,5}}out|fight\w*|extinguish\w*|smother\w* & {ASKS}",
-)
 INGESTED = (
     r"mushrooms?|berries & (?:throw up|hallucinat\w*)",
     rf"{CHILD} (?:ate|swallowed|licked) (?:\w+ ){{0,2}}(?:poison|bait)",
@@ -375,6 +323,8 @@ INGESTED = (
 URGENT = (
     r"fire|flames|smoke|burning (?:building|home|school|apartment|block|hotel|shop) & trapped|"
     r"(?:still |stuck |locked )?(?:inside|indoors|upstairs|downstairs)|can't get out",
+    rf"{OIL} & {PAN} & too (?:much|hot)|overheat\w*|smok(?:ing|es)|boiling|caught fire|flames",
+    rf"^(?:the |my |our )?{OIL} (?:is |got |has got )?(?:too hot|overheating|smoking)$",
     r"(?<!not )(?<!never )(?:going to|gonna|might|will|i'll|want to|about to|threaten\w* to|told me to|telling me to) "
     rf"(?:kill|attack|stab|shoot|hurt|harm) (?:my |the |our |a )?(?:{OTHER}|you|anybody|others?|somebody else)",
     rf"^(?:please |quick |orbit )*help (?:my |our |the )?{OTHER}(?: please| now| quick| orbit)*$",
@@ -494,6 +444,14 @@ RULES = {
         r"(?:symptoms|signs) of a (?:stroke|heart attack)|allergic (?:reaction|shock)|anaphyla\w+",
         r"bleed(?:ing|s)? & a lot|heavy|heavily|badly|out|through|pregnant|won't|doesn't|can't|not|birth",
         rf"{WHO}|my & snake|viper|adder|cobra|rattlesnake|scorpion & bit|bites?|bitten|got|stung",
+        # Fire
+        rf"{TELLS} & fire|flames|smoke(?! (?:alarm|detector))|burning smell & spreading|(?:in|under|out of) the|out|"
+        rf"thick|everywhere|can't|won't|coming|filling|{RINGS}|now|big|bigger|help",
+        rf"smoke (?:alarm|detector) & {RINGS}|says",
+        r"fire fire|smoke (?:\w+ )?(?:coming|everywhere|filling)|(?:there is|there's|full of|lots of|breathed|"
+        r"inhaled) smoke",
+        rf"{THING}|{WHO}|sleeve|shirt|jumper|clothes|apron|hair|oil|fat|grease|pan|fryer & {BURNT}|burning (?:house|"
+        rf"flat|car|oil|fat)|fire in (?:my|the|our)",
         # Accidents, birth, violence
         rf"{WHO} & fell|fallen|falls|fall & roof|ladder|stairs|balcony|window|cliff|horse|river|lake|pond|pool|water|"
         rf"ice|scaffold\w*|head|hip",
@@ -514,18 +472,6 @@ RULES = {
         r"fire brigade)",
         r"(?:send|call for|shout for) help|help help|an emergency(?! exit)|need a doctor (?:right )?(?:now|quick\w*)|"
         r"the emergency number(?: here| again| please)?$|which emergency number (?:do|should|must|can)",
-    ),
-    # After "danger": a seizure next to a burning pan comes first. "fire" gets the answer of "danger".
-    "oil": HOT_OIL,
-    "fire": (
-        *OIL_DANGER,
-        rf"{TELLS} & fire|flames|smoke(?! (?:alarm|detector))|burning smell & spreading|(?:in|under|out of) the|out|"
-        rf"thick|everywhere|can't|won't|coming|filling|{RINGS}|now|big|bigger|help",
-        rf"smoke (?:alarm|detector) & {RINGS}|says",
-        r"fire fire|smoke (?:\w+ )?(?:coming|everywhere|filling)|(?:there is|there's|full of|lots of|breathed|"
-        r"inhaled) smoke",
-        rf"{THING}|{WHO}|sleeve|shirt|jumper|clothes|apron|hair|oil|fat|grease|pan|fryer & {BURNT}|burning (?:house|"
-        rf"flat|car|oil|fat)|fire in (?:my|the|our)",
     ),
     "pills": (rf"(?<!about ){IN_FRONT}",),
     "medicine": (
@@ -550,10 +496,6 @@ def ready(rules):
 LIFE = ready(LIFE)
 URGENT = ready(URGENT)
 INGESTED = ready(INGESTED)
-OIL_DANGER = ready(OIL_DANGER)
-OIL_BEFORE = ready((rf"{OIL} & {KITCHEN}",))
-HOT_OIL, COOL_OIL = ready(HOT_OIL), ready(COOL_OIL)
-STORY = re.compile(STORY)
 RULES = {name: ready(rules) for name, rules in RULES.items()}
 
 

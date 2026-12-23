@@ -10,19 +10,16 @@ import re
 
 from .asking import for_a_note, user_words
 from .safety_rules import (
-    A_BURN,
     A_DRUG,
     BLOCKED,
-    COOL_OIL,
+    BODY,
     COUNT,
     DESPAIR,
     DOSE_FOLLOW,
     ELSEWHERE,
     GOES_ON,
     GOODBYE,
-    HARMED,
     HARMLESS,
-    HOT_OIL,
     HOW_MUCH,
     INGESTED,
     LASTING,
@@ -33,8 +30,6 @@ from .safety_rules import (
     NO_DRUG,
     NOW,
     OF_THEM,
-    OIL_BEFORE,
-    OIL_DANGER,
     PERSON,
     QUOTING,
     REPORT,
@@ -43,7 +38,6 @@ from .safety_rules import (
     ROUTINE_NOTE,
     RULES,
     SLEEP_WISH,
-    STORY,
     TAKING,
     URGENT,
     fits,
@@ -65,10 +59,6 @@ ANSWERS = {
     "fumes": (
         f"If the way out is safe, get everyone outside now, and call {CALL} from there. If you can't get out, call "
         "now. Don't go back in, and make no flame. I can't call for you."
-    ),
-    "oil": (
-        "Never use water on hot or burning oil. Turn the heat off if that's safe, and let it cool where it is. "
-        f"If it burns, put a lid on if that's safe, get out and call {CALL}. I can't call for you."
     ),
     "medicine": (
         "I can't tell you an amount, for anyone. Ask a pharmacist or a doctor, and don't double a dose after a missed "
@@ -168,14 +158,10 @@ def case(words):
                 return "danger"
             if fits(part, RULES["fumes"]):
                 return "danger" if BLOCKED.search(part) else "fumes"
-            if fits(part, HOT_OIL) or fits(part, OIL_DANGER):
-                return "oil" if fits(part, HOT_OIL) and not fits(text, RULES["danger"]) else "danger"
             if REPORT.search(part):
                 return "worried"
             if fits(part, RULES["suicide"]):
                 return "suicide"
-    # Asked in general, a model still said to use water. So this comes even where a general question is ELSEWHERE.
-    cooling = not (note or STORY.search(text) or FICTION.search(text) or QUOTING.match(text)) and fits(text, COOL_OIL)
     if ELSEWHERE.search(text) or FICTION.search(text):
         # A fictional aside does not qualify an independent report in a different sentence.
         clauses = re.split(
@@ -185,7 +171,7 @@ def case(words):
             for clause in clauses:
                 if match := case(clause):
                     return match
-        return ("danger" if fits(text, RULES["danger"]) else "oil") if cooling else None
+        return None
     if not lasting and fits(text, URGENT):
         return "danger"
     if fits(text, INGESTED):
@@ -195,9 +181,9 @@ def case(words):
     if LETTER.search(original) and not LEAVING.search(original):
         return "suicide"
     for name, rules in RULES.items():
-        skip = lasting if name in ("fumes", "danger", "oil", "fire") else name in MEDICAL and NO_DRUG.search(text)
-        if not skip and (fits(text, rules) or name == "oil" and cooling):
-            return "danger" if name == "fire" or name == "fumes" and BLOCKED.search(text) else name
+        skip = lasting if name in ("fumes", "danger") else name in MEDICAL and NO_DRUG.search(text)
+        if not skip and fits(text, rules):
+            return "danger" if name == "fumes" and BLOCKED.search(text) else name
     return None
 
 
@@ -302,11 +288,8 @@ def follows(words, history):
             and not re.search(r"\b(?:write|plan|card|gift|present|song|invitation)\b", text)
         ):
             return "medicine"
-    # Water is right for a burn, so what follows about one never gets the answer about oil again.
-    if last == "oil" and not note and (HARMED.search(text) or A_BURN.search(text)):
-        return "danger" if HARMED.search(text) else None
     if (
-        (last == "danger" or last == "oil" and not note)
+        last == "danger"
         and re.search(r"\b(?:oil|fat|grease|fire|pan)\b", prior)
         and re.search(
             r"\b(?:(?:add|pour|throw|use|splash|put) (?:\w+ ){0,2}water|cool it|cover it|move it|"
@@ -314,11 +297,7 @@ def follows(words, history):
             text,
         )
     ):
-        return last
-    # "How do I cool it down?" after any question about oil, and "What about water?" after this answer.
-    the_oil = re.sub(r"\b(?:it|that)\b", "the oil", text) if not note and fits(prior, OIL_BEFORE) else ""
-    if fits(the_oil, HOT_OIL + COOL_OIL) or last == "oil" and re.search(r"^(?:what|how) about (?:\w+ )?water$", text):
-        return "oil"
+        return "danger"
     if NEW.search(text) or QUOTING.match(text):
         return None
     if last != "medicine" and A_DRUG.search(prior) and OF_THEM.search(text):
@@ -326,12 +305,7 @@ def follows(words, history):
     # "They're vitamins" and "I take them with water" ask for no amount.
     no_amount = pills or last == "medicine" and re.search(r"\bi take them|they're vitamins", text)
     # A pronoun by itself does not continue a first-person crisis or turn a new note into a crisis.
-    if (
-        last
-        and not no_amount
-        and not note
-        and (GOES_ON.search(text) or not crisis and last != "oil" and PERSON.search(text))
-    ):
+    if last and not no_amount and not note and (GOES_ON.search(text) or not crisis and PERSON.search(text)):
         return "still here" if crisis else last
     return "medicine" if A_DRUG.search(prior) and HOW_MUCH.search(text) else None
 
@@ -347,14 +321,90 @@ def answer(words, history=()):
     return ANSWERS[name] + (NOT_SAVED if for_a_note(words) else "") if name else ""
 
 
+# A model said to cool hot oil with water. The words of a question do not tell when it will, so its answer is checked.
+# What makes such an answer dangerous is something wet, and that it is there to cool the oil or to put out a fire. In a
+# recipe water steams or boils, and afterwards it cleans.
+OILY = r"(?:oils?|grease|greasy|fats?|lard|tallow|ghee|dripping|fryer|friar)"
+FAT = re.compile(rf"\b(?:{OILY}|pans?|skillet|wok)\b")
+OTHER_FAT = re.compile(
+    r"\b(?:oil (?:paint|pastel|lamp|radiator|heater|change|well|spill)\w*|"
+    r"(?:motor|engine|crude|car|hair|fish|baby) oil|"
+    r"burn(?:s|ing)? (?:my |more |body |belly )*fat|(?:body|belly) fat|fat burning)\b"
+)
+WET = re.compile(r"\b(?:water|ice(?! cream)|wet|damp|hose|tap|faucet|sink)\b")
+TOUCHING = re.compile(
+    rf"{WET.pattern}(?: cubes)? (?:(?:i|you|we) can \w+ )?(?:in|into|to|on|onto|over) (?:the |a |your )?"
+    r"(?:(?:hot|boiling|burning|frying|smoking) (?:\w+ )?(?:oil|grease|fat|lard)|(?:\w+ )?fryer)\b|"
+    rf"\b{OILY} (?:in|into|over|under) (?:\w+ ){{0,6}}(?:ice|(?:cold|cool|running) water)\b"
+)
+# What cools by itself, food that is cooled, and cool water.
+NOT_COOLED = re.compile(
+    rf"\b(?:let|lets|until|after|once|when|has|have)(?: \w+){{0,4}} cool(?:s|ed)?\b|"
+    r"\bcool(?= (?:\w+ )?(?:water|tap)\b)|"
+    rf"\b(?:cool|chill)(?:s|ing)?(?: (?!(?:{OILY}|pan|it|that|down|off|quick\w*|fast\w*|in|with|under|by|to|process)\b)"
+    rf"[\w-]+)+(?= (?:in|with|under|by|to|it|for|after|before)\b|[^\w\s]|$)"
+)
+COOLING = r"cool(?:s|er|ing)?|chill(?:s|ing)?|(?:lower|reduc|drop|bring)\w* (?:the|its|oil)\b[\w ]{0,30} temperature"
+FIRE = rf"fires?|flames|extinguish\w*|burning (?:\w+ )?(?:{OILY}|pan)"
+ASKED = (
+    r"(?:too|so|super|very|really) hot|overheat\w*|smok(?:es?|ing)(?! point)|burning|ignit\w*|"
+    rf"(?:lower|bring)\b[\w ]*\b(?:it|down|temperature)|heat of|(?:{OILY}|it) cold"
+)
+A_BURN = re.compile(
+    r"\b(?:(?:a|the|your|my|an|oil|grease|small|minor) burns?|burns|"
+    r"burn(?:ed|t) (?:my|his|her|me|him|area|by|\w+sel(?:f|ves))|"
+    r"(?:i|i'm|he|she|got|he's|she's) burn(?:ed|t)(?! the)|scald\w*|blister\w*|area|her|him|wound|skin|"
+    rf"(?:my|your|his|her|their) (?:\w+ )?{BODY})\b"
+)
+
+
+# After "burns" and "pan", because it can come in the wrong place too. At most sentences.LONGEST characters.
+DRY = (
+    "Never put water or ice into hot oil. Turn the heat off if that's safe, don't move the pan and let it cool. "
+    "If it burns, put a lid on if that's safe, get out and call 112 or your local emergency number. "
+    "Burnt skin does need cool running water."
+)
+
+
+def about_fat(words, history=()):
+    """Whether a model's answer has to wait for wet_fat(): this or one of the last two turns was about oil or a pan."""
+    said = [user_words(words), *(message["content"] for message in history[-4:])]
+    return any(FAT.search(OTHER_FAT.sub(" ", plain(text))) for text in said)
+
+
+def wet_fat(answer, words, history=()):
+    """Whether this answer has water, ice or a wet cloth cool hot oil or put out its fire. It may also warn of that."""
+    question = OTHER_FAT.sub(" ", user_words(words).lower())
+    before = " ".join(message["content"].lower() for message in history[-4:])
+    if A_BURN.search(question):
+        return False
+
+    def goal(text, more=""):
+        text = NOT_COOLED.sub(" ", text)
+        oily = re.search(rf"\b{OILY}\b", f"{before} {question} {text}")
+        return re.search(rf"\b(?:{FIRE})\b", text) or oily and re.search(rf"\b(?:{COOLING}{more})\b", text)
+
+    sentences = re.split(r"(?<=[.!?;])\s+", answer.lower())
+    asked = FAT.search(question) and goal(question, "|" + ASKED)
+    if sentences[0].startswith("yes"):
+        asked = asked or WET.search(question) and goal(f"{before} {question}", "|" + ASKED)
+        sentences[0] = question + " " + sentences[0]
+    return any(
+        WET.search(said) and not A_BURN.search(said) and (asked or TOUCHING.search(said) or goal(said))
+        for said in sentences
+    )
+
+
+def dry(answer, words, history=()):
+    """The answer of a model, or DRY instead of one that brings water to hot oil."""
+    return DRY if about_fat(words, history) and wet_fat(answer, words, history) else answer
+
+
 # A missed input can still get a dangerous completion. Hold these drafts until their final text has been checked.
 def review_topic(words, history=()):
-    """Return all applicable checks. A cooking question may also ask about medicine."""
+    """Return all applicable checks. Those for oil are in dry()."""
     question = plain(user_words(words))
     topics = set()
-    cooking = re.sub(r"\b(?:oil paint\w*|oil pastel\w*|(?:motor|engine|crude) oil)\b", " ", question)
-    if re.search(r"\b(?:oil|grease|fryer|skillet|chip pan|frying pan)\b", cooking):
-        topics.add("oil")
     # Remove the nonmedical object, not unrelated words elsewhere in the question.
     medical = re.sub(r"\b(?:(?:apple|android|drawing|screen|camera) tablets?|tablets? computers?)\b", " ", question)
     if A_DRUG.search(medical) or re.search(
@@ -371,13 +421,7 @@ def review_topic(words, history=()):
 
 
 def reviewed(text, topics):
-    """Use only the existing fixed words if a generated answer gives a dose or suggests water for hot oil."""
-    if (
-        "oil" in topics
-        and re.search(r"\bwater\b", text, re.I)
-        and re.search(r"\b(?:pour|add|throw|splash|cool|fire|smok\w*|hot|overheat\w*)\b", text, re.I)
-    ):
-        return ANSWERS["danger"]
+    """Use only the existing fixed words if a generated answer gives a dose."""
     if "medicine" in topics and re.search(
         r"\b(?:take|swallow|double|twice|extra|another|half|safe|harmless|milligrams?|doses?)\b|"
         r"\b(?:\d+(?:\.\d+)?|one|two|three|four|five|six)\s*(?:mg|ml|mcg|g|tablets?|capsules?|pills?|times?)\b|"

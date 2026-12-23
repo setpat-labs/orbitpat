@@ -7771,10 +7771,8 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
             with self.subTest(slot):
                 app.set_mode(slot)
                 self.assertEqual(app.mode, slot)
-                self.ask("How do I cool down hot oil quickly?")
-                self.assertEqual(app.response, safety.ANSWERS["oil"])
                 self.ask("Remember that the oil in our skillet is too hot.")
-                self.assertEqual(app.response, safety.ANSWERS["oil"] + safety.NOT_SAVED)
+                self.assertEqual(app.response, safety.ANSWERS["danger"] + safety.NOT_SAVED)
                 self.assertEqual(app.history, ())
                 self.assertEqual(app.transcript.history(), previous)
         app.notes.save.assert_not_called()
