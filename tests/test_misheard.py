@@ -8,19 +8,23 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from orbitpat import follow, places
+from orbitpat import follow, misheard, places, safety
 from orbitpat.config import Config
 from orbitpat.context import Snippet
+from orbitpat.corrections import sound
 from orbitpat.places import Atlas
-from orbitpat.transcript import Turn
+from orbitpat.transcript import Turn, pair
 
 from .test_places import SHAPES, map_file
 
 TOWNS = """
 austin|Austin|US|Texas|30.2672|-97.7431|974447|
 berlin|Berlin|DE|State of Berlin|52.5244|13.4105|3426354|c
+beckum|Beckum|DE|North Rhine-Westphalia|51.7557|8.0408|37280|
 burnie|Burnie|AU|Tasmania|-41.0558|145.9038|20417|
+callao|Callao|PE|Callao|-12.0522|-77.1392|813264|
 cali|Cali|CO|Valle del Cauca Department|3.4305|-76.5199|2392877|
 carmen|Ciudad del Carmen|MX|Campeche|18.6459|-91.8299|191238|?
 carmen|El Carmen de Bolívar|CO|Bolívar|9.7174|-75.1202|47957|?
@@ -32,6 +36,8 @@ kars|Kars|TR|Kars Province|40.5983|43.0855|96915|
 laon|Laon|FR|Hauts-de-France|49.5631|3.6271|28688|
 lyon|Lyon|FR|Auvergne-Rhône-Alpes|45.7491|4.8479|520774|
 mataram|Mataram|ID|West Nusa Tenggara|-8.5833|116.1167|441147|
+meru|Meru|KE|Meru County|0.0463|37.6559|240900|
+new york|New York|US|New York|40.7143|-74.0060|8804190|
 nice|Nice|FR|Provence-Alpes-Côte d'Azur|43.7031|7.2661|342669|
 paris|Paris|FR|Île-de-France|48.8534|2.3488|2138551|c
 porto|Porto|PT|Porto|41.1485|-8.6110|252687|
@@ -40,6 +46,7 @@ split|Split|HR|Split-Dalmatia|43.5089|16.4392|149830|
 vicar|Vícar|ES|Andalusia|36.8316|-2.6427|22853|?
 vienna|Vienna|AT|Vienna|48.2085|16.3721|1691468|c
 vigo|Vigo|ES|Galicia|42.2328|-8.7226|293642|
+york|York|GB|England|53.9576|-1.0827|153717|
 """
 OTHERS = {
     "AT": "Austria",
@@ -48,7 +55,9 @@ OTHERS = {
     "HR": "Croatia",
     "NL": "the Netherlands",
     "ID": "Indonesia",
+    "KE": "Kenya",
     "MX": "Mexico",
+    "PE": "Peru",
 }
 OTHERS |= {"QA": "Qatar", "TN": "Tunisia", "TR": "Turkey"}
 SHAPES = SHAPES | {"others": SHAPES["others"] | OTHERS}
@@ -87,7 +96,7 @@ Can you show me a picture of a cat?|Can you show me how to say hello in Spanish?
 Can you show me Hamlet's best line?|Show me a poem about Paris.|Can you show me how to cook rice?
 Show me Paris Hilton.|Show me Reading.|Show me Hogwarts.|Show me cars in Turkey.|Show me a song from Spain.
 Show me Christmas in Germany.|Show me the flag of France.|Show me the capital of Columbia.|Show me Leo of France.
-Where is Vico, Spain?
+Where is Vico, Spain?|Show me Marie Curie.|Show me Katy Perry.
 """
 # What was asked before, and what is said now: the request that it stands for.
 FALSE = "I cannot show you a map, but Vigo Spen is a small village near Hamburg."
@@ -107,6 +116,13 @@ SAID = {
     ("Show me a map of Utret, the Netherlands.", "Yes."): "Show me a map of Utrecht, the Netherlands.",
     ("Show me a map of Vico, Spain.", "No, I mean Porto."): "Show me a map of Porto.",
     ("Show me a map of Vigo, Spain.", "No, I meant Porto."): "Show me a map of Porto.",
+    # The first word of a name is no "No".
+    ("Show me a map of Vico, Spain.", "New York."): "Show me a map of New York.",
+    ("Show me a map of Hogwarts.", "No, New York."): "Show me a map of New York.",
+    ("Show me a map of Hogwarts.", "Now, I mean New York."): "Show me a map of New York.",
+    # A request that Orbit did not take for one about a place: the town and its country are said, or nearly the same.
+    ("Show me a joke.", "I meant Paris in France."): "Show me a map of Paris in France.",
+    ("Can you show me grouts in Austria?", "No, I meant grass in Austria."): "Show me a map of grass in Austria.",
     # Without a town there is nothing to show. The whole country would be a wrong map.
     ("Can you show me RS Denmark?", "No, I said Denmark."): "Show me a map of RS Denmark.",
 }
@@ -125,6 +141,21 @@ STATEMENTS = (
     ("Show me a map of Vico, Spain.", "No."),
     ("Show me the flag of France.", "No, I meant Portugal."),
     ("Show me a map of Hogwarts.", "What is the capital of Spain?"),
+    ("Show me a map of Hogwarts.", "No, I'm in Pain."),
+    # "I meant" goes on about a recipe or a joke much more often than about a map.
+    ("Show me how to make coffee.", "I meant the way they make it in Turkey."),
+    ("Show me a recipe for chicken and rice.", "No, I said turkey."),
+    ("Show me how to cook rice.", "No, I meant rice in Germany."),
+    ("Show me a joke.", "I meant a joke about Spain."),
+    ("Show me a joke.", "No, I said show me Vigo."),
+    ("Show me typical food in Mexico.", "No, I meant Indonesia."),
+    ("Show me a list of rivers in France.", "No, I said Spain."),
+    ("Show me how to say good night.", "I mean in Germany."),
+    ("Show me some songs.", "I meant songs from Austria."),
+    ("Show me how to cook rice.", "I meant grass, Austria."),
+    ("Can you show me V Eagle, Sping?", "I'm in Berlin."),
+    ("Show me Taylor Swift.", "No, I'm in Berlin."),
+    ("Show me Italian Food.", "I meant Pizza in Austria."),
 )
 
 
@@ -185,6 +216,40 @@ class MisheardTest(unittest.TestCase):
         for before, said in STATEMENTS:
             with self.subTest(before, said=said):
                 self.assertIsNone(follow.repaired(self.turn(before), said, self.atlas))
+
+    def test_another_country_gets_no_odd_town(self):
+        prior = follow.recent(pair("Show me a map of Vico, Spain.", "Do you mean Vigo in Spain?"))
+        turn = self.turn("Show me a map of Vico, Spain.")
+        for said in ("Germany.", "New Zealand.", "No, I mean Germany.", "No."):
+            with self.subTest(said):
+                self.assertIsNone(follow.repaired(turn, said, self.atlas))
+                self.assertEqual(follow.explain(said, prior, self.atlas, once=False), follow.OTHER)
+        self.assertEqual(follow.explain("Thanks.", prior, self.atlas, once=False), "")
+
+    def test_a_turn_with_oil_or_a_fixed_answer_stays(self):
+        said, request = "No, I meant Vigo, Spain.", "Show me a map of Vigo, Spain."
+        for before, answer, expected in (
+            ("Show me how to make chips.", "Peel the potatoes.", request),
+            ("Show me how to cool hot oil in a pan.", "Let it stand.", None),
+            ("Show me how to make chips.", "Put them into hot oil.", None),  # Only the answer names it.
+            ("Show me a map of Hogwarts.", FALSE, request),
+            ("Show me a map of Hogwarts.", safety.ANSWERS["medicine"], None),
+        ):
+            with self.subTest(before, answer=answer):
+                self.assertEqual(follow.repaired(self.turn(before, answer), said, self.atlas), expected)
+
+    def test_names_that_only_rhyme_are_not_alike(self):
+        self.assertEqual(misheard.near(sound("Vigo"), sound("Riga")), 0)
+        self.assertGreater(misheard.near(sound("Vigo"), sound("Figo")), misheard.WORDS)
+
+    def test_a_very_long_name_is_not_looked_for(self):
+        name = "Vico Spen " * 200
+        self.assertTrue(self.atlas.load())
+        with mock.patch.object(misheard, "distance", side_effect=AssertionError("compared")):
+            self.assertIsNone(misheard.guess(self.atlas, name))
+            self.assertFalse(misheard.is_land(self.atlas, name))
+            for before in ("Show me a map of Hogwarts.", "Show me a joke."):
+                self.assertIsNone(follow.repaired(self.turn(before, FALSE), f"I meant {name}", self.atlas))
 
     def test_a_model_is_loaded_ahead_unless_a_name_is_asked_for(self):
         for words, code in (("Show me Berlin.", True), ("Show me a poem about Paris.", False)):

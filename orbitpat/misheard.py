@@ -14,10 +14,15 @@ SAME = 0.95
 TOWN = 0.65  # The same for a town, when the country is known.
 WORDS = 0.85  # And for common words: "grass, Austria" is Graz, but "beaches in Portugal" is no town.
 ONLY_TOWN = 0.8  # What it counts when the town was heard right, and the country is another one.
+AGAIN = 0.7  # The same for a whole request and its correction.
 QUESTION = "Do you mean {} in {}?"
 ASKED = re.compile(r"Do you mean (.+) in (.+?)\?")
 YES = re.compile(r"(?:(?:yes|yeah|yep|yup|right|correct|exactly|sure|please|i do|that's (?:it|right))\b[,.! ]*)+", re.I)
 OPENING = re.compile(r"(?:(?:no|nope|sorry|oh|well|wait|actually|orbit)\b[,.!]* )+", re.IGNORECASE)
+
+# "I mean" becomes "I'm in", "I meant" becomes "I met", and "I said" becomes "I set".
+MEANT = re.compile(r"i(?:'m in| meant?| met| said| set)\b[,:]? (?P<name>.+)", re.IGNORECASE)
+LONGEST = 80  # Letters of a name. The time to look for a misheard one grows with the square of this.
 
 
 # The names of countries come back with every question. Never keep what the user said.
@@ -39,6 +44,8 @@ def guess(atlas, name, on_map=True):
     from .places import SMALL, fold, looks_like_name
 
     best, found = (0,), None
+    if len(name) > LONGEST:
+        return None
 
     def offer(rank, row, region="", sure=False):
         nonlocal best, found
@@ -74,6 +81,8 @@ def guess(atlas, name, on_map=True):
             continue
         # The country is clear when it was heard right, or when it sounds the same.
         clear = country or is_region or max(lands.values()) > SAME
+        if not (on_map or country or is_region or clear and "," in split[0]):
+            continue  # "Show me Marie Curie", which sounds a bit like Kenya, or "Katy Perry", which sounds like Peru.
         a_name, joined = looks_like_name(town), " in " in split[0]
         if town.split()[-1].lower() in SMALL or not (on_map or a_name or "," in split[0]):
             continue  # "Show me a song from Spain" or "cars in Turkey", where there is a town called Kars.
@@ -93,7 +102,9 @@ def is_land(atlas, name):
 
     key = fold(name).removeprefix("the ")
     heard, region = sound(key), key in atlas.regions and key not in atlas.towns
-    return region or len(heard) > 2 and any(near(heard, known_sound(land)) > SAME for land in atlas.country_names)
+    if region or not 2 < len(heard) < LONGEST:
+        return region
+    return any(near(heard, known_sound(land)) > SAME for land in atlas.country_names)
 
 
 def in_land(atlas, name):
@@ -103,25 +114,22 @@ def in_land(atlas, name):
     return any(fold(name[space.end() :]) in atlas.country_names for space in re.finditer(" ", name))
 
 
+def names_town(atlas, before, name):
+    """Whether it names a town and its country, also without a capital: "split in Croatia".
+
+    It can be misheard again if it sounds like what was asked before: "Bisson in Korea" after "peace in Korea".
+    """
+    if any(place.qualifier for place in atlas.named(name[:1].upper() + name[1:])[0]):
+        return True
+    return near(sound(before), sound(name)) >= AGAIN and guess(atlas, name) is not None
+
+
 def without_no(said):
-    """The rest of the words after "No," and the like. "No" is often written as "Now" or "Nay"."""
+    """The rest of the words after "No," and the like. "No" is often written as "Now" or "Nay".
+
+    Only before a comma or "I mean", because "New" sounds like that too: "New York."
+    """
     said = OPENING.sub("", said)
     first, _, rest = said.partition(" ")
-    return rest if rest and sound(first) == sound("no") else said
-
-
-def corrections(said):
-    """(name, whether it stands after words such as "I mean") for each way to read "No, I mean Vigo"."""
-    words = without_no(said).split()
-    explicit = False
-    for i in range(1, min(4, len(words))):
-        lead = sound("".join(words[:i]))
-        # By sound, because "I mean" becomes "I'm in", and "I said" becomes "I set".
-        if words[0][0] in "Ii" and (
-            min(distance(lead, sound("imean")), distance(lead, sound("imeant"))) <= 1
-            or distance(lead, sound("isaid")) <= 0.5
-        ):
-            explicit = True
-            yield " ".join(words[i:]).strip("\"' "), True
-    if words and not explicit:
-        yield " ".join(words), False
+    is_no = sound(first) == sound("no") and (first.endswith(",") or re.match(r"i\b", rest, re.I))
+    return rest if is_no else said

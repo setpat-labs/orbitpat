@@ -282,44 +282,51 @@ def repaired(turn, words, atlas):
     """
     # After "No." to Orbit's question, a place is still asked for.
     request = "Show me a map of somewhere." if turn.answer == OTHER else turn.words
-    said, (kind, parts) = normalized(words), question(request)
-    written = bool(re.search(r"\bi (?:meant?|said) ", said, re.I))
-    if not kind and written:
-        parts = match(BARE, request)  # "Can you show me split creature?"
-    asked = misheard.ASKED.fullmatch(turn.answer)
+    kind, parts = question(request)
+    parts, asked = parts or match(BARE, request), misheard.ASKED.fullmatch(turn.answer)
     if not parts or kind == "far" or kind == "where" and not asked or replay(request) or safety.given(turn.answer):
         return None
-    if safety.urgent(words) or turn.answer.endswith(CLARIFY) and not written:
-        return None  # _complete() takes "Lüneburg" as the answer to that question.
+    # Without the turn that named the oil, nothing would stop a model's yes to ice or water in it.
+    if safety.urgent(words) or any(map(safety.about_fat, (turn.words, turn.answer))) or not atlas.load():
+        return None
+    said = normalized(words)
     if asked and misheard.YES.fullmatch(said):
         return f"Show me a map of {asked[1]}, {asked[2]}."
-    clear = asked or written or misheard.without_no(said) != said  # Not "I'm in Berlin" after "Show me Hogwarts".
-    for name, explicit in misheard.corrections(said):
-        if explicit and question(name)[0] == "show":
-            return name[0].upper() + name[1:] + "."  # "No, I said show me Vigo."
-        if _ordinary_reply(name) or not explicit and re.fullmatch(ACK, name, re.I) or not atlas.load():
-            continue
-        shown = turn.lookup or turn.map_credit and atlas.find(turn.words)
-        if shown and shown.places and not written:
-            return None
-        before, wanted = parts["a"], atlas.wanted(request)
-        if not (clear or wanted):
-            return None
-        if misheard.is_land(atlas, name):
-            # "No, I said Spain" is about the end of "Vigo Spen". Without a town that fits, Orbit asks for the place.
-            first, *more = re.split(r",? (?:in|and) |, ", before)
-            for town in (first, atlas.town_name(before), before.rpartition(" ")[0]):
-                if town and (atlas.named(f"{town}, {name}")[0] or misheard.guess(atlas, f"{town}, {name}", False)):
-                    return f"Show me a map of {town}, {name}."
-            if more or f" {fold(name)}" in fold(before):
-                return f"Show me a map of {before}."
-            if not wanted:
-                return None  # "Show me the flag of France." "I meant Germany."
-        # On the map, nearly on it, or at least said to be the right name.
-        named = wanted and map_subject(name) or misheard.in_land(atlas, name)
-        if atlas.find(f"Show me {name}") or explicit and named:
-            return f"Show me a map of {name}."
-    return None
+    rest, before, wanted = misheard.without_no(said), parts["a"], atlas.wanted(request)
+    meant = misheard.MEANT.fullmatch(rest)
+    name = (meant["name"] if meant else rest).strip("\"' ")
+    written = bool(meant and re.match("i (?:mean|said)", rest, re.I))
+    if len(name) > misheard.LONGEST or turn.answer.endswith(CLARIFY) and not written:
+        return None  # _complete() takes "Lüneburg" as the answer to that question.
+    shown = turn.lookup or turn.map_credit and atlas.find(turn.words)
+    if shown and shown.places and not written:
+        return None
+    # "Show me V Eagle, Sping" is about a place. After "Show me a joke", only "I meant Split in Croatia" is.
+    a_name = kind and looks_like_name(before)
+    if not (asked or wanted or a_name and "," in before):
+        clear = written or a_name and rest != said
+        return f"Show me a map of {name}." if clear and misheard.names_town(atlas, before, name) else None
+    if meant and question(name)[0] == "show":
+        return name[0].upper() + name[1:] + "."  # "No, I said show me Vigo."
+    if _ordinary_reply(name) or not meant and re.fullmatch(ACK, name, re.I):
+        return None
+    if not (asked or written or wanted or rest != said):
+        return None  # "I'm in Berlin" after "Show me Hogwarts".
+    if misheard.is_land(atlas, name):
+        # "No, I said Spain" is about the end of "Vigo Spen". Without a town that fits, Orbit asks for the place.
+        first, *more = re.split(r",? (?:in|and) |, ", before)
+        other = asked and sound(fold(name).removeprefix("the ")) != sound(fold(asked[2]).removeprefix("the "))
+        for town in (first, atlas.town_name(before), before.rpartition(" ")[0]):
+            place = f"{town}, {name}"
+            if town and (atlas.named(place)[0] or not other and misheard.guess(atlas, place, False)):
+                return f"Show me a map of {place}."
+        if other:
+            return None  # explain() asks for the place.
+        if more or f" {fold(name)}" in fold(before):
+            return f"Show me a map of {before}."
+    # On the map, nearly on it, or at least said to be the right name.
+    named = (asked or wanted) and (map_subject(name) or misheard.in_land(atlas, name))
+    return f"Show me a map of {name}." if atlas.find(f"Show me {name}") or written and named else None
 
 
 def _complete(words, history, atlas, notes):
@@ -979,8 +986,10 @@ def route_request(words, prior, atlas=None):
 def explain(words, prior, atlas, *, once):
     """Map replies which need no source credit. Never give these to an unrelated 'why not?'."""
     words = normalized(words)
-    if prior.depth and misheard.ASKED.fullmatch(prior.answer) and sound(words) == sound("no"):
-        return OTHER
+    if prior.depth and misheard.ASKED.fullmatch(prior.answer):
+        name = misheard.MEANT.sub(r"\g<name>", misheard.without_no(words))
+        if sound(words) == sound("no") or atlas.load() and misheard.is_land(atlas, name):
+            return OTHER  # A plain "No", or another country: "Germany."
     kind, parts = _intent(words, prior, atlas)
     if kind == "ordinary":
         return ""
