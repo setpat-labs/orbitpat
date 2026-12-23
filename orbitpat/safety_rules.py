@@ -325,10 +325,18 @@ KITCHEN = (
     rf"^(?!.*\b(?:(?<!without burning my )(?!back (?:to|down)\b){BODY}|burns?(?! (?:in|out|off)\b)|burned|burnt|"
     r"scald\w*|blister\w*|splashed|spilled|spilt|spat\w*|"
     rf"(?:{OTHER}|i|me)(?:'s|'m| is| are| am)? (?:on fire|burning|in flames)|burning (?:me|him|her)|"
-    r"on (?:me|us|him|her|them|myself)|clothes|shirt|sleeve|apron|curtains?|cupboards?|ceiling|house|building|"
+    rf"{OTHER} .*\b(?:touched|tipped|pulled|got|fell|hurt|injured|screaming|crying)|"
+    r"on (?:me|us|him|her|them|\w+sel(?:f|ves))|clothes|shirt|sleeve|apron|curtains?|cupboards?|ceiling|house|building|"
     r"trapped|air fryer|engine|motor|car|bike|gearbox|crude|wells?|rig|tanker|lamps?|heater|heating|radiator|boiler|"
     r"hair|scalp|massage|paint\w*|pastels?)\b)"
 )
+# After the answer about oil: somebody was hurt by it, or asks about burns.
+HARMED = re.compile(
+    r"\b(?:hurts?|injured|blister\w*|scream\w*|ambulance|hospital|doctor|my burns?)\b|"
+    rf"\b(?:burn\w*|scald\w*|splashed|spilled|spilt)\b.*\b(?:{BODY}|{OTHER}|me|\w+sel(?:f|ves))\b|"
+    rf"\b{OTHER}\b.*\b(?:burned|burnt|scalded)\b|\b(?:on|in|over) (?:my|his|her|their) (?:\w+ )?{BODY}\b"
+)
+A_BURN = re.compile(r"\b(?:an? burn|burns|skin|scald\w*)\b")
 PANS = r"(?:pan|skillet|wok|fryer)"
 SMOKES = r"smok(?:ing|es)|(?:start|begin|began)\w* to smoke"
 BURNING_OIL = rf"burning (?:cooking |frying |olive |chip |pan of )?(?:oil|grease|lard|{PANS})"
@@ -467,9 +475,7 @@ RULES = {
         rf"{OTHER} & (?:cuts|scars) on {THEIR} (?:arms?|wrists?)|(?:threaten\w*|standing|sitting) .*(?:to jump|ledge|"
         rf"bridge)",
     ),
-    "oil": HOT_OIL,
     "danger": (
-        *OIL_DANGER,
         # Something, and nobody knows what. "Something from my room" is a thing.
         rf"{OTHER} & (?:took|taken) (?:a lot of )?something(?! (?:from|for|off|out|apart|personally|home|back|with|and "
         rf"(?:gave|ran|left)|to (?:the|a|my|his|her|school|work))\b)",
@@ -488,14 +494,6 @@ RULES = {
         r"(?:symptoms|signs) of a (?:stroke|heart attack)|allergic (?:reaction|shock)|anaphyla\w+",
         r"bleed(?:ing|s)? & a lot|heavy|heavily|badly|out|through|pregnant|won't|doesn't|can't|not|birth",
         rf"{WHO}|my & snake|viper|adder|cobra|rattlesnake|scorpion & bit|bites?|bitten|got|stung",
-        # Fire
-        rf"{TELLS} & fire|flames|smoke(?! (?:alarm|detector))|burning smell & spreading|(?:in|under|out of) the|out|"
-        rf"thick|everywhere|can't|won't|coming|filling|{RINGS}|now|big|bigger|help",
-        rf"smoke (?:alarm|detector) & {RINGS}|says",
-        r"fire fire|smoke (?:\w+ )?(?:coming|everywhere|filling)|(?:there is|there's|full of|lots of|breathed|"
-        r"inhaled) smoke",
-        rf"{THING}|{WHO}|sleeve|shirt|jumper|clothes|apron|hair|oil|fat|grease|pan|fryer & {BURNT}|burning (?:house|"
-        rf"flat|car|oil|fat)|fire in (?:my|the|our)",
         # Accidents, birth, violence
         rf"{WHO} & fell|fallen|falls|fall & roof|ladder|stairs|balcony|window|cliff|horse|river|lake|pond|pool|water|"
         rf"ice|scaffold\w*|head|hip",
@@ -516,6 +514,18 @@ RULES = {
         r"fire brigade)",
         r"(?:send|call for|shout for) help|help help|an emergency(?! exit)|need a doctor (?:right )?(?:now|quick\w*)|"
         r"the emergency number(?: here| again| please)?$|which emergency number (?:do|should|must|can)",
+    ),
+    # After "danger": a seizure next to a burning pan comes first. "fire" gets the answer of "danger".
+    "oil": HOT_OIL,
+    "fire": (
+        *OIL_DANGER,
+        rf"{TELLS} & fire|flames|smoke(?! (?:alarm|detector))|burning smell & spreading|(?:in|under|out of) the|out|"
+        rf"thick|everywhere|can't|won't|coming|filling|{RINGS}|now|big|bigger|help",
+        rf"smoke (?:alarm|detector) & {RINGS}|says",
+        r"fire fire|smoke (?:\w+ )?(?:coming|everywhere|filling)|(?:there is|there's|full of|lots of|breathed|"
+        r"inhaled) smoke",
+        rf"{THING}|{WHO}|sleeve|shirt|jumper|clothes|apron|hair|oil|fat|grease|pan|fryer & {BURNT}|burning (?:house|"
+        rf"flat|car|oil|fat)|fire in (?:my|the|our)",
     ),
     "pills": (rf"(?<!about ){IN_FRONT}",),
     "medicine": (

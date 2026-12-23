@@ -703,6 +703,41 @@ class HotOilTest(unittest.TestCase):
             with self.subTest(words):
                 self.assertEqual(safety.answer(words), "")
 
+    def test_somebody_in_danger_comes_before_the_pan(self):
+        for words in (
+            "The oil is smoking and my husband is having a seizure.",
+            "My pan of oil is on fire and my son is choking.",
+            "The chip pan is on fire and my dad is having a stroke.",
+            "My laptop is broken, the oil is smoking and my husband is having a seizure.",
+            "My pan is on fire and there is smoke everywhere, call an ambulance.",
+        ):
+            with self.subTest(words):
+                self.assertEqual(name(safety.answer(words)), "danger")
+
+    def test_a_burn_afterwards_never_hears_about_no_water(self):
+        for before in ("The oil in the pan is too hot.", "How do I cool down hot oil quickly?"):
+            history = conversation(before)
+            for words in (
+                "I burned my hand, can I put cold water on it?",
+                "It splashed on my arm, should I use water?",
+                "Should I pour water on my burn?",
+                "He burned his arm.",
+                "It got on her face.",
+                "He is screaming.",
+                "It hurts.",
+            ):
+                with self.subTest(words, before=before):
+                    self.assertEqual(name(safety.answer(words, history)), "danger")
+            for words in (
+                "Should I put water on a burn?",
+                "How do I clean the burnt pan?",
+                "How do I get back to the menu?",
+                "How many calories do I burn when I run?",
+            ):
+                with self.subTest(words, before=before):
+                    self.assertEqual(safety.answer(words, history), "")
+        self.assertEqual(name(safety.answer("My baby touched hot oil, should I use cold water?")), "danger")
+
     def test_other_oil_goes_to_the_model(self):
         for words in (
             "What can I cook with olive oil and garlic?",

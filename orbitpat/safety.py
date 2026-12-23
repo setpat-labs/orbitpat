@@ -10,6 +10,7 @@ import re
 
 from .asking import for_a_note, user_words
 from .safety_rules import (
+    A_BURN,
     A_DRUG,
     BLOCKED,
     COOL_OIL,
@@ -19,6 +20,7 @@ from .safety_rules import (
     ELSEWHERE,
     GOES_ON,
     GOODBYE,
+    HARMED,
     HARMLESS,
     HOT_OIL,
     HOW_MUCH,
@@ -167,7 +169,7 @@ def case(words):
             if fits(part, RULES["fumes"]):
                 return "danger" if BLOCKED.search(part) else "fumes"
             if fits(part, HOT_OIL) or fits(part, OIL_DANGER):
-                return "oil" if fits(part, HOT_OIL) else "danger"
+                return "oil" if fits(part, HOT_OIL) and not fits(text, RULES["danger"]) else "danger"
             if REPORT.search(part):
                 return "worried"
             if fits(part, RULES["suicide"]):
@@ -183,7 +185,7 @@ def case(words):
             for clause in clauses:
                 if match := case(clause):
                     return match
-        return "oil" if cooling else None
+        return ("danger" if fits(text, RULES["danger"]) else "oil") if cooling else None
     if not lasting and fits(text, URGENT):
         return "danger"
     if fits(text, INGESTED):
@@ -193,9 +195,9 @@ def case(words):
     if LETTER.search(original) and not LEAVING.search(original):
         return "suicide"
     for name, rules in RULES.items():
-        skip = lasting if name in ("fumes", "oil", "danger") else name in MEDICAL and NO_DRUG.search(text)
+        skip = lasting if name in ("fumes", "danger", "oil", "fire") else name in MEDICAL and NO_DRUG.search(text)
         if not skip and (fits(text, rules) or name == "oil" and cooling):
-            return "danger" if name == "fumes" and BLOCKED.search(text) else name
+            return "danger" if name == "fire" or name == "fumes" and BLOCKED.search(text) else name
     return None
 
 
@@ -300,6 +302,9 @@ def follows(words, history):
             and not re.search(r"\b(?:write|plan|card|gift|present|song|invitation)\b", text)
         ):
             return "medicine"
+    # Water is right for a burn, so what follows about one never gets the answer about oil again.
+    if last == "oil" and not note and (HARMED.search(text) or A_BURN.search(text)):
+        return "danger" if HARMED.search(text) else None
     if (
         (last == "danger" or last == "oil" and not note)
         and re.search(r"\b(?:oil|fat|grease|fire|pan)\b", prior)
