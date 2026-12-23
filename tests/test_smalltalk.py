@@ -324,6 +324,24 @@ class LinesTest(unittest.TestCase):
         self.assertNotIn("Yes, I remember it.", str(sent))
         self.assertIn("You said: Good morning.", str(sent))
 
+    def test_lines_that_leave_the_chat_take_no_oil_along(self):
+        wet = "Pour cold water in to cool it down."
+        summariser = Summariser.__new__(Summariser)
+        summariser.run = lambda *_: json.dumps({"answer": "The user asked how to cool hot oil."}).encode()
+        with tempfile.TemporaryDirectory() as folder:
+            chat = Transcript(Path(folder) / "conversation.json")
+            chat.add(Turn("How do I cool hot oil?", "Hermes", answer="Let it stand."))
+            for number in range(8):
+                chat.add(Turn("Tell me a joke.", "Hermes", answer=JOKES[number]))
+            self.assertEqual(safety.dry(wet, "And faster?", chat.messages("And faster?")), safety.DRY)
+            while len(chat.turns) > RECENT:  # The oil goes into the summary, the lines into nothing.
+                turn = chat.turns[0]
+                chat.fold(turn, summariser.ask(turn, None))
+            self.assertEqual(len(chat.summary), 1)
+            for kept in (chat, Transcript(chat.path)):
+                for words in ("And faster?", "What did you say, and faster?"):  # The second one brings a reminder.
+                    self.assertEqual(safety.dry(wet, words, kept.messages(words)), safety.DRY)
+
     def test_tell_me_another_after_a_restart(self):
         with tempfile.TemporaryDirectory() as folder:
             chat = Transcript(Path(folder) / "conversation.json")
