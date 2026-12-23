@@ -16,15 +16,16 @@ The installer shows the licence of each part and continues when you type `yes`. 
 
 ## The first start
 
-The first time you open it, Orbit makes sure that you hear each other. It never answers the test words.
+The first time you open it, Orbit makes sure that you hear each other, and asks how it should talk with you. It never answers the test words.
 
 1. Orbit says "Orbit is ready." If you heard it, choose **Yes, go on**.
 2. Hold **Hold to talk**, read the sentence on the screen out loud, and let go.
-3. Orbit shows what it heard. Choose **Start talking** and ask your first question.
+3. Choose a [personality](#personality): **Serious**, **Balanced** or **Funny**. Press a stop on the track or choose **Change**, then **Go on**. Balanced is chosen already.
+4. Orbit shows what it heard. Choose **Start talking** and ask your first question.
 
 **B** skips the test. To run it again, open **Settings** and choose **Test sound and microphone**.
 
-![The third step: Orbit shows the words it heard, and offers Start talking](guide/audio-check.png)
+![The last step: Orbit shows the words it heard, and offers Start talking](guide/audio-check.png)
 
 ## Talk
 
@@ -95,6 +96,24 @@ On a keyboard these are the arrow keys, Enter or Space, and Escape. The screen s
 In **Settings**, up and down choose a line, and left and right change it. The right side says what it does.
 
 Orbit opens in full screen. To use it in a window, switch off **Full screen** in **Settings**.
+
+## Personality
+
+A few things Orbit says by itself, without a model, in words written for it: how it is, good morning, thanks and goodbye, who it is and whether it is a real person, whether it is smarter than you or a toaster, its favourite game, whether it loves you, a song, what it says when you call it stupid, and nine jokes. These come at once and are the same every time, except that the jokes take turns. Everything else is answered as before: the models are not asked to be funny.
+
+Choose how these lines sound in **Settings**, **Personality**: **Serious**, **Balanced** or **Funny**. Left and right change it, or press a stop on the track. It is saved at once and counts from your next sentence. Ask “How are you?” and Orbit says:
+
+| Personality | Answer |
+|---|---|
+| Serious | “Ready when you are.” |
+| Balanced | “Running well. Fully offline and slightly proud of it.” |
+| Funny | “Great. No internet, no meetings, no complaints.” |
+
+Safety comes first. An emergency or a question about medicine gets its [fixed answer](safety-answers.md), never one of these lines. For the next few answers after one, Orbit uses the Serious lines, and a request for a joke goes to a model. [One question, one answer](#choose-a-model) has the same lines.
+
+In a conversation you start with **Start talking**, “Goodbye”, “See you later” and “Good night” end it without a spoken line, and a lone “Thank you” or “Bye” counts as noise. You hear the lines for those with [push to talk](#push-to-talk). “Thanks” and “Thank you very much” get theirs in both.
+
+To Orbit a line is an answer like any other. “Store that for me” right after one stores it.
 
 ## Go on later
 

@@ -6,6 +6,11 @@ Orbitpat has been tested only on the maintainer's own Steam Deck, in Desktop Mod
 
 ## Unreleased
 
+### Personality
+
+- Orbit says a small set of things by itself, such as how it is, who it is and nine jokes, in a Serious, Balanced or Funny wording. Choose at the first start or in **Settings**, **Personality**. No model writes them.
+- Emergency and medicine answers stay as they are, and after one Orbit does not joke.
+
 ### Maps (#135)
 
 - Follow-ups such as "How far is it from Madrid?" keep the place, its identity and the unit across clarifications, corrections and saved replays.

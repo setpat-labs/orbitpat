@@ -62,8 +62,7 @@ class Hermes(WarmModel):
     def reply(self, words, history, tier, on_part=None, wanted=lambda: True):
         """The answer: from code when that knows it, or from a model, if it is still wanted() when that is free."""
         if known := self.known(words, history):
-            if known in JOKES:  # Only here: known() is also asked before anything is answered.
-                self.joke = JOKES.index(known) + 1
+            self._told(known)  # Only here: known() is also asked before anything is answered.
             if on_part:
                 on_part(known)
             return known
@@ -85,6 +84,18 @@ class Hermes(WarmModel):
 
         answer = self.request(*process, message, 175, on_part and careful, wanted=wanted)["answer"]
         return honest(safety.dry(answer, words, history))
+
+    def own_line(self, words, history):
+        """One of Orbit's own lines for an Ask Once tab, or empty. An emergency is never answered with one."""
+        if safety.answer(words, history):
+            return ""
+        line = smalltalk.answer(words, history, self.personality, self.joke)
+        self._told(line)
+        return line
+
+    def _told(self, answer):
+        if answer in JOKES:
+            self.joke = JOKES.index(answer) + 1
 
     def known(self, words, history):
         """The answer that needs no model: a fixed one for an emergency, a sum, or one of Orbit's own lines.

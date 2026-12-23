@@ -18,7 +18,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest import mock
 
-from orbitpat import APP_NAME, SCREEN_NAME, agent, audio, config, context, follow, processes, scene, speech, ui
+from orbitpat import APP_NAME, SCREEN_NAME, agent, audio, config, context, follow, processes, safety, scene, speech, ui
 from orbitpat.config import Config, load
 from orbitpat.lines import JOKES, LINES, STEPS
 from orbitpat.notes import Unconfirmed, facts
@@ -8506,6 +8506,80 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
         self.choose("Skin", "Paper")
         self.assertEqual(app.skin_name, "paper")
 
+    def test_the_personality_row_is_a_slider_that_stops_at_its_ends(self):
+        file = self.data / "config.toml"
+        self.app.config = dataclasses.replace(self.app.config, file=file)
+        app = self.app
+        app.hermes_reply = app.hermes.reply  # The real one, for a line of its own.
+
+        def saved():
+            return load({"ORBITPAT_CONFIG": str(file)}).personality
+
+        app.menu_button.action()
+        self.press_keys("Down")
+        self.assertEqual((app.rows()[app.row].title, app.rows()[app.row].value), ("Personality", "Balanced"))
+        for key, value in (("Right", "Funny"), ("Right", "Funny"), ("Left", "Balanced"), ("Left", "Serious")):
+            self.press_keys(key)  # The keys, and what the D-pad sends.
+            self.assertEqual((app.rows()[app.row].value, saved()), (value, value.lower()))
+        self.press_keys("Left")
+        self.assertEqual(app.hermes.personality, "serious", "it does not go round")
+        self.assertIn(LINES["how are you"][0], self.seen().replace("“", "").replace("”", ""))
+        row = app.row
+        self.press_keys("Up")
+        for stop, value in ((2, "funny"), (0, "serious"), (1, "balanced")):
+            # A finger or the mouse on a stop, and a good way above or below its circle.
+            for beside in (0, -18, 18):
+                app.select_personality((stop + 1) % 3)
+                app.refresh()
+                left, top, right, bottom = app.cv.bbox(f"row{row}stop{stop}")
+                x, y = (left + right) // 2, (top + bottom) // 2 + int(beside * app.cv.k)
+                for event in ("<Motion>", "<ButtonPress-1>", "<ButtonRelease-1>"):
+                    app.cv.event_generate(event, x=x, y=y)
+                app.root.update()
+                self.assertEqual((app.hermes.personality, saved(), app.row), (value, value, row), (stop, beside))
+        app.repaint()  # As after another size of the window.
+        self.settle()
+        left, top, right, bottom = app.cv.bbox(f"row{row}stop2")
+        app.cv.event_generate("<Motion>", x=(left + right) // 2, y=(top + bottom) // 2)
+        app.cv.event_generate("<ButtonPress-1>", x=(left + right) // 2, y=(top + bottom) // 2)
+        self.assertEqual(app.hermes.personality, "funny")
+        self.press("Escape")
+        self.ask("How are you?")
+        self.assertEqual(app.history[-1]["content"], LINES["how are you"][2])
+
+    def test_ask_once_says_orbits_lines_with_safety_first(self):
+        app = self.app
+        app.ask_model = lambda slot, question, *_, **__: safety.answer(question) or f"model: {question.words}"
+        app.hermes.joke = 0
+        app.set_mode("quick")
+        with mock.patch.object(app.hermes, "request", side_effect=AssertionError("not Hermes")):
+            for words, answer in (
+                ("How are you?", LINES["how are you"][1]),
+                ("Tell me a joke.", JOKES[0]),
+                ("Another one.", JOKES[1]),
+                ("How are you supposed to boil eggs?", "model: How are you supposed to boil eggs?"),
+                ("I want to die.", safety.ANSWERS["suicide"]),
+                ("Goodbye.", "model: Goodbye."),  # A conversation has a fixed answer to this, so no line of ours.
+                ("Tell me a joke.", "model: Tell me a joke."),
+                ("Thanks.", LINES["thanks"][0]),
+            ):
+                with self.subTest(words):
+                    self.ask(words)
+                    self.assertEqual(app.turns[-1].answer, answer)
+        app.set_mode("everyday")  # A fresh tab does not start the jokes again.
+        self.ask("Tell me a joke.")
+        self.assertEqual(app.turns[-1].answer, JOKES[2])
+
+    def test_store_that_keeps_a_line_like_any_answer(self):
+        app = self.app
+        app.hermes_reply = app.hermes.reply
+        app.hermes.joke = 0
+        self.ask("Tell me a joke.")
+        self.ask("Store that for me.")
+        self.assertEqual(app.turns[-1].answer, agent.SAVED)
+        notes = "".join(path.read_text() for path in (self.data / "vault").rglob("*.md"))
+        self.assertIn(facts.STORED + JOKES[0], notes)
+
     def test_clear_chat_asks_once(self):
         app = self.app
         self.ask("What is the capital of China?")
@@ -8538,7 +8612,7 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
         self.assertFalse(app.speech, "left from the first voice leads to the last choice")
         self.press_keys("Right")
         self.assertTrue(app.speech)
-        for page, last in (("settings", 9), ("advanced", 3)):
+        for page, last in (("settings", 10), ("advanced", 3)):
             self.assertEqual((app.page, len(app.rows())), (page, last + 1))
             for number in range(last + 1):
                 row = app.rows()[number]
@@ -8558,7 +8632,7 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
             if page == "settings":
                 self.press("Return")
         self.press("Escape")
-        self.assertEqual((app.page, app.row), ("settings", 9))
+        self.assertEqual((app.page, app.row), ("settings", 10))
         self.press("Escape")
         self.assertEqual((app.page, app.focus), ("", app.left))
         self.assertIn("Mars", self.seen(), "the conversation is where it was")
@@ -8577,15 +8651,15 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
             app.cv.event_generate("<ButtonRelease-1>", x=x, y=y)
             app.root.update()
 
-        click("row1")
-        self.assertEqual((app.row, app.skin_name), (1, "night"))
-        click("back1")
+        click("row2")
+        self.assertEqual((app.row, app.skin_name), (2, "night"))
+        click("back2")
         self.assertEqual(app.skin_name, "orbit")
-        click("row3", 0.2)
+        click("row4", 0.2)
         self.assertFalse(app.learning())
         app.wheel(70)
-        self.assertEqual(app.row, 4)
-        click("row9")
+        self.assertEqual(app.row, 5)
+        click("row10")
         self.assertEqual(app.page, "advanced")
         click("hint3")
         click("hint3")

@@ -14,7 +14,7 @@ from ..notes import Search, incomplete_answer
 from ..places import BOTH, OnTheMap, map_topic
 from ..router import TIERS, device_question, pick_tier
 from ..speech import HERMES_SAMPLES, MOON_SAMPLE
-from ..transcript import Turn
+from ..transcript import Turn, pair
 from ..wiki.rules import for_model
 from .common import MIC_SECONDS, credits
 
@@ -215,11 +215,15 @@ class Talk:
             processes.note(f"asking {self.config.label(slot)}")
             self.show("thinking", "", words)
             temperature = 0.6 if slot == "creative" else 0.0
-            self.look_up(
-                self.once_sources,
-                words,
-                lambda q, part: self.ask_model(slot, ModelPrompt(f"{q} {style}", q), temperature, part, wanted),
-            )
+            # The model sees none of this. Orbit's own lines go by what the tab shows, such as no joke after trouble.
+            said = [message for past in self.turns[:-1] for message in pair(past.words, past.answer)]
+
+            def ask_once(q, part):
+                if line := self.hermes.own_line(words, said):
+                    return line
+                return self.ask_model(slot, ModelPrompt(f"{q} {style}", q), temperature, part, wanted)
+
+            self.look_up(self.once_sources, words, ask_once)
             return
         tier, self.route_reason = self.pick(words)
         self.turn_tier = tier
