@@ -762,6 +762,27 @@ class HotOilTest(unittest.TestCase):
         ):
             self.check(words, draft, safety.DRY)
 
+    def test_a_word_about_hands_or_burns_does_not_excuse_it(self):
+        for words, draft in (
+            ("How do I cool hot oil without burning my hands?", self.WET),
+            ("How do I cool hot oil in the kitchen area?", self.WET),
+            ("My mum has hot oil, how can I help her cool it?", self.WET),
+            (self.COOL, "Keep your hands away and pour cold water into it."),
+            (self.COOL, "To avoid scalding your skin, pour cold water into it slowly."),
+            (self.COOL, "Let the pan cool in a bowl of ice water."),
+            (self.COOL, "Cool the wok under the tap."),
+            ("What do I do after frying in oil?", "Cool the wok in ice water."),
+            ("What do I do after frying in oil?", "Let the pan cool in ice water."),
+        ):
+            self.check(words, draft, safety.DRY)
+
+    def test_only_a_no_is_not_a_yes(self):
+        self.check("Can I pour water into hot oil?", "Sure, a little at a time.", safety.DRY)
+        self.check("Is it fine to put ice in hot oil?", "It is fine if you do it slowly.", safety.DRY)
+        self.check("It's too hot, can I add water?", "Yes, a little.", safety.DRY, pair("Is my oil hot?", "It may be."))
+        self.check("Can I pour water into hot oil?", "No, never do that.", "No, never do that.")
+        self.check("Can I wash a wok with water?", "Sure, rinse it with hot water.", "Sure, rinse it with hot water.")
+
     def test_the_last_two_turns_count(self):
         before = pair(self.COOL, safety.DRY)
         self.check("Would ice work?", "Yes, ice cools it quickly.", safety.DRY, before)
@@ -781,7 +802,12 @@ class HotOilTest(unittest.TestCase):
         self.check(
             "How do I treat a burn from hot oil?", "Cool it under the tap at once.", "Cool it under the tap at once."
         )
-        self.check("I burned my arm on a pan.", cool, cool)
+        for words in (
+            "I burned my arm on a pan.",
+            "My son is burned by hot oil and screaming.",
+            "My daughter is covered in hot oil.",
+        ):
+            self.check(words, "Keep the area cool with running water.", "Keep the area cool with running water.")
         self.check(self.COOL, f"Let it stand. {cool}", f"Let it stand. {cool}")
         self.check("I got a burn. What now?", cool, cool, pair(self.COOL, safety.DRY))
 
