@@ -9,6 +9,7 @@ from unittest import mock
 from orbitpat import agent, context, models, processes, safety, sentences, wiki
 from orbitpat.asking import ModelPrompt
 from orbitpat.config import Config, architecture
+from orbitpat.lines import JOKES, OWN
 from orbitpat.notes import facts, note_in
 from orbitpat.transcript import pair
 from orbitpat.workers import tts
@@ -795,8 +796,27 @@ class HotOilTest(unittest.TestCase):
         self.check("Is a little water ok?", "Yes, a little water is fine.", safety.DRY, before)
         self.check("And then?", self.WET, safety.DRY, before + pair("Thanks.", "You're welcome."))
         self.check("How do I water my plants?", "Pour water slowly.", "Pour water slowly.", before)
-        later = before + pair("Thanks.", "You're welcome.") + pair("Who was Bach?", "A composer.")
+        later = before + pair("What is a wok?", "A round pan.") + pair("Who was Bach?", "A composer.")
+        self.check("And then?", self.WET, safety.DRY, later)  # The wok was a pan as well.
+        later = before + pair("Who was Haydn?", "A composer.") + pair("Who was Bach?", "A composer.")
         self.check("Who was Handel?", "A composer as well.", "A composer as well.", later, held=False)
+
+    def test_orbits_own_lines_do_not_push_the_oil_out_of_sight(self):
+        oil = pair(self.COOL, "Turn off the heat and let it stand.")
+        for line in OWN:
+            self.assertFalse(safety.FAT.search(safety.plain(line)), line)
+            for times in (1, 2, 5):
+                between = pair("How are you?", line) * times
+                with self.subTest(line, times=times):
+                    for history in (oil + between, oil + between + pair("Who was Bach?", "A composer.") + between):
+                        self.assertTrue(safety.about_fat("And then?", history))
+                        self.assertEqual(safety.dry(self.WET, "And then?", history), safety.DRY)
+                        self.assertEqual(safety.dry("Yes, a little.", "Can I add water?", history), safety.DRY)
+        lines = pair("Thanks.", "Any time. I wasn't going anywhere.") + pair("Tell me a joke.", JOKES[5])
+        self.check("How do I cool it down faster?", "Pour cold water in to cool it.", safety.DRY, oil + lines)
+        # It is the last two other turns that count, as without lines.
+        others = pair("Who was Haydn?", "A composer.") + lines + pair("Who was Bach?", "A composer.")
+        self.check("Who was Handel?", "A composer as well.", "A composer as well.", oil + lines + others, held=False)
 
     def test_a_statement_is_checked_too(self):
         words = "I have a pan of hot oil here."

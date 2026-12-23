@@ -53,6 +53,10 @@ def _said(history):
     return [message["content"] for message in history if message.get("role") == "assistant"]
 
 
+def _fixed(text):
+    return safety.given(text) or text == safety.DRY
+
+
 def match(words, history=()):
     """The question that all of these words ask, or None."""
     text = _plain(user_words(words))
@@ -73,11 +77,12 @@ def answer(words, history, step, joke, lately=()):
     if not name:
         return ""
     said = _said(history)
-    recent = (*said[-3:], *lately)
-    # Right after a fixed emergency, medicine or crisis answer, nothing light. The same when a model, in its own
-    # words, sent the user to help.
-    fixed = any(safety.given(text) for text in recent)
-    helped = any(HELP.search(text) and not safety.given(text) for text in recent)
+    # NOT_NOW does not count, or asking for a joke often enough would bring one.
+    recent = (*[text for text in said if text != NOT_NOW][-3:], *lately)
+    # Right after a fixed emergency, medicine, crisis or hot-oil answer, nothing light. The same when a model, in its
+    # own words, sent the user to help.
+    fixed = any(_fixed(text) for text in recent)
+    helped = any(HELP.search(text) and not _fixed(text) for text in recent)
     if name == "joke":
         if fixed or helped:
             return NOT_NOW

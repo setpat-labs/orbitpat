@@ -184,6 +184,33 @@ class LinesTest(unittest.TestCase):
         later = said(("Help.", safety.ANSWERS["danger"]), *[("And?", "Yes.")] * 3)
         self.assertIn(hermes.known("Tell me a joke.", later), JOKES)
 
+    def test_asking_again_and_again_does_not_bring_a_joke(self):
+        for trouble, thanks in ((safety.ANSWERS["suicide"], LINES["thanks"][0]), ("Please call 112 now.", "")):
+            hermes, history = orbit(personality="funny"), [*said(("Help.", trouble))]
+            for _ in range(5):
+                self.assertEqual(hermes.known("Tell me a joke.", history), NOT_NOW)
+                history += said(("Tell me a joke.", NOT_NOW))
+            self.assertEqual(hermes.known("Thanks.", history), thanks)
+            history += said(*[("And?", "Yes.")] * 2)
+            self.assertEqual(hermes.known("Tell me a joke.", history), NOT_NOW)
+            history += said(("And?", "Yes."))
+            self.assertIn(hermes.known("Tell me a joke.", history), JOKES)
+
+    def test_nothing_light_after_the_words_about_hot_oil(self):
+        hermes, oil = orbit(), ("How do I cool hot oil?", safety.DRY)
+        for hermes.personality in STEPS:
+            for between in ((), (("Okay.", "Good."),), (("Okay.", "Good."), ("Hm.", "I am here."))):
+                history = said(oil, *between)
+                for name, versions in LINES.items():
+                    words = next(words for words, asked in REAL if asked == name)
+                    with self.subTest(name, step=hermes.personality, between=len(between)):
+                        self.assertEqual(hermes.known(words, history), versions[0])
+                self.assertEqual(hermes.known("Tell me a joke.", history), NOT_NOW)
+            hermes.lately.append(safety.DRY)  # In another tab.
+            self.assertEqual(hermes.own_line("Tell me a joke.", []), NOT_NOW)
+            self.assertEqual(hermes.own_line("Thanks.", []), LINES["thanks"][0])
+            hermes.lately.clear()
+
     def test_jokes_go_on_after_a_restart_and_after_a_cleared_chat(self):
         hermes = orbit()
         self.assertEqual(hermes.reply("Tell me a joke.", said(("A joke?", JOKES[3])), "fast"), JOKES[4])

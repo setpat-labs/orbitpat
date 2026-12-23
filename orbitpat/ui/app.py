@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .. import APP_NAME, APP_SLUG, SCREEN_NAME, agent, audio, context, follow, models, processes
 from ..asking import RECEIPT
+from ..lines import NOT_NOW
 from ..notes import Notes
 from ..places import Atlas, OnTheMap
 from ..scene import Stage, true_size
@@ -316,7 +317,8 @@ class App(Layout, Settings, Keys, Talk, Reply, Recap, HandsFree, AudioCheck, Rem
             self.woken |= key == "answer"
             turn = self.turn
             self.write(clean(data), finished=True)
-            self.hermes.lately.append(self.turns[-1].answer)
+            if self.turns[-1].answer != NOT_NOW:  # It does not end the time without jokes, see smalltalk.answer().
+                self.hermes.lately.append(self.turns[-1].answer)
             if turn != self.turn or self.stale_reply():
                 return
             del self.turns[:-MOST_TURNS]

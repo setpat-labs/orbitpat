@@ -109,11 +109,11 @@ Choose how these lines sound in **Settings**, **Personality**: **Serious**, **Ba
 | Balanced | “Running well. Fully offline and slightly proud of it.” |
 | Funny | “Great. No internet, no meetings, no complaints.” |
 
-Safety comes first. An emergency or a question about medicine gets its [fixed answer](safety-answers.md), never one of these lines. For the next few answers after one, Orbit uses the Serious lines, and to a request for a joke it says “Not right now. I'm still here if you need help.” The same sentence comes after a model names an emergency number or tells you to get emergency help, and then the model answers your next few turns, also the other ones Orbit has lines for. [One question, one answer](#choose-a-model) has the same lines, and changing to it does not forget this.
+Safety comes first. An emergency or a question about medicine gets its [fixed answer](safety-answers.md), never one of these lines. For the next few answers after one, or after the fixed words about [hot oil](safety-answers.md#hot-oil-the-answer-of-the-model-is-checked), Orbit uses the Serious lines, and to a request for a joke it says “Not right now. I'm still here if you need help.” That sentence itself does not count as one of those answers. The same sentence comes after a model names an emergency number or tells you to get emergency help, and then the model answers your next few turns, also the other ones Orbit has lines for. [One question, one answer](#choose-a-model) has the same lines, and changing to it does not forget this.
 
 In a conversation you start with **Start talking**, “Goodbye”, “See you later” and “Good night” end it without a spoken line, and a lone “Thank you” or “Bye” counts as noise. You hear the lines for those with [push to talk](#push-to-talk). “Thanks” and “Thank you very much” get theirs in both.
 
-Orbit goes by these words alone, so in a translation exercise or a role play it can answer with its own line. “Store that for me” right after a line stores it, like any answer.
+Orbit goes by these words alone, so in a translation exercise or a role play it can answer with its own line.
 
 ## Go on later
 

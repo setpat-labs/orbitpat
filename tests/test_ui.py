@@ -8583,7 +8583,8 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
                 ("Goodbye.", "model: Goodbye."),  # A conversation has a fixed answer to this, so no line of ours.
                 ("Tell me a joke.", NOT_NOW),
                 ("Thanks.", LINES["thanks"][0]),
-            ):
+                ("How are you supposed to boil eggs?", "model: How are you supposed to boil eggs?"),
+            ):  # Three answers after the fixed one, because "Not right now" does not count.
                 with self.subTest(words):
                     self.ask(words)
                     self.assertEqual(app.turns[-1].answer, answer)
@@ -8592,18 +8593,32 @@ santarem|Santarem|PT|Santarem|39.23|-8.68|99999|
         self.assertEqual(app.turns[-1].answer, JOKES[2])
         self.ask("I want to die.")
         app.set_mode("quick")  # Nor does it forget what was just said.
+        for _ in range(4):  # However often it is asked.
+            self.ask("Tell me a joke.")
+            self.assertEqual(app.turns[-1].answer, NOT_NOW)
+        app.set_mode("everyday")
         self.ask("Tell me a joke.")
         self.assertEqual(app.turns[-1].answer, NOT_NOW)
 
-    def test_store_that_keeps_a_line_like_any_answer(self):
+    def test_lines_after_hot_oil_hide_nothing_and_are_never_light(self):
         app = self.app
-        app.hermes_reply = app.hermes.reply
-        app.hermes.joke = 0
-        self.ask("Tell me a joke.")
-        self.ask("Store that for me.")
-        self.assertEqual(app.turns[-1].answer, agent.SAVED)
-        notes = "".join(path.read_text() for path in (self.data / "vault").rglob("*.md"))
-        self.assertIn(facts.STORED + JOKES[0], notes)
+        app.hermes_reply = app.hermes.reply  # The real one, with these words of a model.
+        app.hermes.personality = "funny"
+        wet = "Pour cold water into the pan to cool it down faster."
+        for first, thanks in (("Switch it off and leave the lid on.", LINES["thanks"][2]), (wet, LINES["thanks"][0])):
+            app.transcript.clear()
+            app.turns.clear()
+            app.hermes.lately.clear()
+            with mock.patch.object(app.hermes, "_process", return_value=({}, None)):
+                with mock.patch.object(app.hermes, "request", side_effect=[{"answer": first}, {"answer": wet}]):
+                    self.ask("How long does hot oil need to cool?")
+                    for words in ("Thanks.", "Tell me a joke.", "How are you?"):
+                        self.ask(words)
+                    self.ask("How do I cool it down faster?")
+            said = [message["content"] for message in app.history[1::2]]
+            self.assertEqual((said[0], said[-1]), (safety.DRY if first == wet else first, safety.DRY))
+            self.assertEqual(said[1], thanks)
+            self.assertEqual(said[2] == NOT_NOW, first == wet)
 
     def test_clear_chat_asks_once(self):
         app = self.app

@@ -20,7 +20,7 @@ Fire and smoke get the general answer for the same reason. "Get out" is wrong fo
 
 ## Hot oil: the answer of the model is checked
 
-Asked how to cool hot oil, a small model said to use cold water, which makes the oil burst out of the pan. Many such questions are no emergency, so a model still answers them. But when a question, or one of the two turns before it, is about oil, fat, a fryer or a pan, nothing is shown, spoken or stored before the whole answer has been checked. If water, ice or something wet is there to cool the oil or to put out its fire, Orbit says this instead, in a conversation and for one question:
+Asked how to cool hot oil, a small model said to use cold water, which makes the oil burst out of the pan. Many such questions are no emergency, so a model still answers them. But when a question, or one of the two turns before it, is about oil, fat, a fryer or a pan (turns that Orbit answered with one of its [own lines](guide.md#personality) are not counted), nothing is shown, spoken or stored before the whole answer has been checked. If water, ice or something wet is there to cool the oil or to put out its fire, Orbit says this instead, in a conversation and for one question:
 
 > Never put water or ice into hot oil. Turn the heat off if that's safe, don't move the pan and let it cool. If it burns, put a lid on if that's safe, get out and call 112 or your local emergency number. Burnt skin does need cool running water.
 

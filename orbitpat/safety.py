@@ -9,6 +9,7 @@ docs/safety-answers.md has their sources and what was left out.
 import re
 
 from .asking import for_a_note, user_words
+from .lines import OWN
 from .safety_rules import (
     A_DRUG,
     BLOCKED,
@@ -375,16 +376,25 @@ DRY = (
 )
 
 
+def last_two(history):
+    """The messages of the last two turns, not counting one of Orbit's own lines.
+
+    A model that is thanked can name the oil again, a line never does. So a line must not push the oil out of sight.
+    """
+    turns = zip(history[::2], history[1::2], strict=False)
+    return [message for turn in turns if turn[1]["content"] not in OWN for message in turn][-4:]
+
+
 def about_fat(words, history=()):
     """Whether a model's answer has to wait for wet_fat(): this or one of the last two turns was about oil or a pan."""
-    said = [user_words(words), *(message["content"] for message in history[-4:])]
+    said = [user_words(words), *(message["content"] for message in last_two(history))]
     return any(FAT.search(OTHER_FAT.sub(" ", plain(text))) for text in said)
 
 
 def wet_fat(answer, words, history=()):
     """Whether this answer has water, ice or a wet cloth cool hot oil or put out its fire. It may also warn of that."""
     question = OTHER_FAT.sub(" ", user_words(words).lower())
-    before = " ".join(message["content"].lower() for message in history[-4:])
+    before = " ".join(message["content"].lower() for message in last_two(history))
 
     def burnt(text):
         return A_BURN.search(NO_BURN.sub(" ", text))

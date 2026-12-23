@@ -9,7 +9,7 @@ Orbitpat has been tested only on the maintainer's own Steam Deck, in Desktop Mod
 ### Personality
 
 - Orbit says a small set of things by itself, such as how it is, who it is and nine jokes, in a Serious, Balanced or Funny wording. Choose at the first start or in **Settings**, **Personality**. No model writes them.
-- Emergency and medicine answers stay as they are. For its next few answers after one, Orbit words its lines seriously, and to a request for a joke it says “Not right now. I'm still here if you need help.” After a model's answer that points to emergency help, a joke gets the same sentence and the model answers the rest.
+- Emergency, medicine and hot-oil answers stay as they are. For its next few answers after one, Orbit words its lines seriously, and to a request for a joke it says “Not right now. I'm still here if you need help.” After a model's answer that points to emergency help, a joke gets the same sentence and the model answers the rest.
 
 ### Maps (#135)
 
