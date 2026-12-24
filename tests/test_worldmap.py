@@ -14,7 +14,7 @@ from unittest import mock
 from orbitpat import chart, context, follow, safety, sentences
 from orbitpat.chart import HEIGHT, WIDTH, Chart, World
 from orbitpat.config import Config
-from orbitpat.places import Atlas, Found, Place
+from orbitpat.places import NO_PLACE, Atlas, Found, Place
 from orbitpat.skins import SKINS
 from orbitpat.ui import worldmap
 
@@ -659,11 +659,45 @@ halle|Halle|EA|North Rhine-Westphalia|5|18|60000|
             for words in (
                 "You showed me a map of Lisbon. What is the population there?",
                 "He showed me a map of the solar system. Can you explain the planets?",
-                "Show me a map of my network topology.",
-                "Show me a map of the human brain.",
             ):
                 self.assertEqual(self.ask(words, shown=False), "It is there.", words)
-            self.assertIn("unavailable", self.ask("Where is Paris on the map?", shown=False))
+            for words in ("Where is Paris on the map?", "Show me a map of the human brain."):
+                self.assertIn("unavailable", self.ask(words, shown=False))
+
+    def test_a_misheard_correction_shows_the_place_and_is_no_fact(self):
+        app, false = self.app, "I cannot show you a map, but it is a small village."
+        app.notes.vault.mkdir(exist_ok=True)
+        app.picker.ready = lambda: True
+        app.hermes_reply = lambda words, *_: self.asked.append(words) or false
+        for before in ("Can you show me V Eagle, Sping?", "Can you show me Westbord, Westland?"):
+            app.clear()
+            self.ask(before, shown=False)
+            self.assertEqual(self.ask("No, I'm in Westport, Westland."), "Westport is in Westland, in West.")
+            self.assertEqual(app.turns[-1].words, "Show me a map of Westport, Westland.")
+            self.assertNotIn(false, str(app.history), "the false sentence is gone")
+            self.assertEqual(app.waiting, [])
+        self.assertEqual(self.asked, ["Can you show me V Eagle, Sping?"])
+        self.ask("Can you show me Westbord, Westland?", shown=False)
+        self.assertEqual(app.turns[-1].answer, "Do you mean Westport in Westland?")
+        self.assertEqual(self.ask("Yes."), "Westport is in Westland, in West.")
+        self.ask("Can you show me Westbord, Westland?", shown=False)
+        self.assertEqual(self.ask("No.", shown=False), follow.OTHER)
+        self.assertEqual(self.ask("Westport."), "Westport is in Westland, in West.")
+        app.clear()
+        self.ask("I'm in Westport, Westland.", shown=False)
+        self.assertEqual(app.waiting, ["I'm in Westport, Westland"], "without a request it is a statement")
+        app.set_mode("quick")  # It answers one question, so it cannot take a "Yes".
+        for words in ("Can you show me Westbord, Westland?", "Show me a map of the stars."):
+            self.assertTrue(self.ask(words, shown=False).endswith(f"? {follow.ONCE}"))
+
+    def test_a_remark_after_a_map_leaves_the_map_and_is_a_fact(self):
+        app = self.app
+        app.notes.vault.mkdir(exist_ok=True)
+        app.picker.ready = lambda: True
+        self.ask("Show me a map of Westport.")
+        self.assertEqual(self.ask("I mean, I was born in Westland.", shown=False), "It is there.")
+        self.assertEqual(app.turns[-2].words, "Show me a map of Westport.")
+        self.assertEqual(app.waiting, ["I was born in Westland"])
 
     def test_anything_else_gets_no_map(self):
         self.app.notes.vault.mkdir(exist_ok=True)  # A complete lookup with no matching note.
@@ -709,7 +743,7 @@ halle|Halle|EA|North Rhine-Westphalia|5|18|60000|
         self.assertEqual(self.ask("Show me Westport on the map."), "Westport is in Westland, in West.")
         self.assertEqual(self.texts("sign"), ["Westport, Westland"])
         answer = self.ask("Show me Atlantis on the map.", shown=False)
-        self.assertEqual(answer, "I can't find Atlantis on my map. It has countries and larger towns.")
+        self.assertEqual(answer, f"I can't find Atlantis on my map. {NO_PLACE}")
         self.assertEqual((self.app.picture, self.asked), (None, []))
 
     def test_follow_up_questions_are_about_the_place_on_the_map(self):

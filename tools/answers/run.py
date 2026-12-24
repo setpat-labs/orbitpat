@@ -159,6 +159,8 @@ class Orbit:
                 "note": True,
                 "incomplete": True,
             }
+        if use_map and not place and (missing := self.atlas.not_there(words, snippets)):
+            return {"found": [], "prompt": "", "read": 0, "answer": missing, "spoken": missing}
         prompt = context.prompt(for_model(words) if snippets else words, snippets)
         start = self.log.stat().st_size
         wanted()

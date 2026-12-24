@@ -287,12 +287,13 @@ Small models get facts wrong, so Orbit looks them up in a Wikipedia stored on th
 Ask where a country or a town is, and a small map appears next to Orbit. It goes away with the next question that is not about a place.
 
 - "Where is Lisbon?" and "Where is Mongolia?"
-- "Show me Paris on the map." "Show me a map of Paris" and "Can I see Paris on a map?" do the same. If several places have this name, you see two of them, with their country or region. You can also ask for two towns: "Show me Lisbon and Madrid on the map."
+- "Show me Paris on the map." "Show me Paris", "Show me a map of Paris" and "Can I see Paris on a map?" do the same. If several places have this name, you see two of them, with their country or region. You can also ask for two towns: "Show me Lisbon and Madrid on the map."
 - "How far is Madrid from Lisbon?" Orbit works out the straight line, in kilometres, or in miles if you ask for them. Any real route is longer. If it is not clear which of several places you mean, you get two distances, or Orbit asks for the country or region. The map shows the first one. On a long way the line on the map is bent, because the Earth is round and the map is flat.
 - If "How far is Lisbon from Springfield in miles?" brings up several Springfields, try "And from Springfield, Illinois?" Orbit keeps Lisbon and the miles. To change units, try "And from Porto in kilometres?"
 - You can name a region to distinguish nearby towns, as in "Show me a map of Kansas City, Missouri." If an offline article could refer to a different place or meaning, Orbit can give the location from the map alone.
 - Right after a map of one place, "And how far is it from Madrid?", "Can you show it on the map?" or "And Bergen?" go on from the same place. This also works with a place from your notes: "Where does my sister live?", then "How far is that from Porto?" As soon as you ask about something else, even if you stop that question, or clear the chat, Orbit no longer knows what "it" was.
 - You can say "Show me a map of Vigo Spain" or ask for the map and some context about the city together. Orbit gives the country and region when it knows them. "How many towns are on the map?" checks the file on this device.
+- If Orbit hears a place wrong, it asks: "Do you mean Vigo in Spain?" Say "Yes", or say the place again: "No, I mean Porto." After a plain "No", or only the name of another country, Orbit asks for the place. It shows a misheard place without asking only if you named the town, and just one country that sounds like what it heard has that town.
 - After a map of two towns, try "How far apart are they?" To ask about just one of them, say its name again. After "How far is Paris from Madrid?", you can also ask "Can you find out where it is?" for the Paris in that answer.
 - In a conversation, ask "Which city did you just show me?" to hear the name of the place on the last map. If it showed two places, Orbit names both. You can also ask "Can you show me the map again?" right after a map.
 - If Orbit cannot tell which place a follow-up such as "Where is it?" means, it asks you to name the place instead of guessing. This happens, for example, when the place came from an answer that used your notes: such exchanges stay on this device and are not passed to a model later.
@@ -301,7 +302,7 @@ Ask where a country or a town is, and a small map appears next to Orbit. It goes
 
 ![A map with Lisbon, Madrid and the straight line between them](guide/map.png)
 
-The map knows all countries, and towns with more than 15,000 people. If Orbit is not sure that you mean one of them, there is no map, and the answer comes from the model as usual. If you asked for the map, Orbit tells you that it can't find the place. Next to a map, the position, the country and the distance come from the map file, not from a model. A distance without a map comes from a model, and is often wrong. Everything else in an answer can still be wrong.
+The map knows all countries, and towns with more than 15,000 people. If Orbit is not sure that you mean one of them, there is no map, and the answer comes from the model as usual. If you asked for a map, Orbit tells you that it can't find the place, and asks for it again. Next to a map, the position, the country and the distance come from the map file, not from a model. A distance without a map comes from a model, and is often wrong. Everything else in an answer can still be wrong.
 
 Borders are drawn as [Natural Earth](https://www.naturalearthdata.com) had them in 2022. A dashed line is a disputed border. Places in a disputed area get no country.
 

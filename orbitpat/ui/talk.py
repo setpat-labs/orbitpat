@@ -349,6 +349,8 @@ class Talk:
                 return follow.unresolved(prior, self.atlas, about, once=once, words=words)
             if not once and (notice := incomplete_answer(words, snippets)):
                 return notice
+            if use_map and not place and (missing := self.atlas.not_there(words, snippets)):
+                return f"{missing} {follow.ONCE}" if once else missing
             if once and place and place.answer.endswith(follow.CLARIFY):
                 return follow.COMPLETE
             if about and not place:
@@ -362,7 +364,8 @@ class Talk:
             if place and (place.places or place.pending is not None):
                 self.events.put((turn, "place", place))
             if place and place.answer:
-                return place.answer
+                # A one-question tab does not hear the "Yes" to "Do you mean Vigo in Spain?"
+                return f"{place.answer} {follow.ONCE}" if once and place.answer.endswith("?") else place.answer
             asked = context.prompt(ModelPrompt(for_model(words), words), snippets) if snippets else words
             if turn != self.turn or not self.delivery_current(pending):
                 raise RuntimeError("request changed")

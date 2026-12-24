@@ -137,8 +137,8 @@ SHOWN = {
     "Show me Simferopol on the map.": "Simferopol is in a disputed area.",
 }
 MISSING = {
-    "Show me Hogwarts on the map.": "I can't find Hogwarts on my map. It has countries and larger towns.",
-    "Where is Paris, Canada on the map?": "I can't find Paris, Canada on my map. It has countries and larger towns.",
+    "Show me Hogwarts on the map.": f"I can't find Hogwarts on my map. {places.NO_PLACE}",
+    "Where is Paris, Canada on the map?": "Do you mean Paris in France?",
     "Show me Florida on the map.": "My map has a town called Florida, but I'm not sure that you mean it. "
     "Please ask again with the country or the region.",
 }

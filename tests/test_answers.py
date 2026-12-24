@@ -242,6 +242,8 @@ class AnswersTest(unittest.TestCase):
             question = {"id": "x", "set": "open", "group": "facts", "before": []}
             shown = orbit.ask({**question, "say": "Show me Lisbon on the map."}, "fast")
             self.assertEqual(shown["answer"], "Lisbon is in Portugal.")
+            missing = orbit.ask({**question, "say": "Show me a map of the stars."}, "fast")
+            self.assertIn("Which place do you mean?", missing["answer"])
             orbit.hermes.reply.assert_not_called()
             then = {**question, "first": ["Show me Lisbon on the map."], "say": "How far is it from Madrid?"}
             self.assertIn("Lisbon is about 500 kilometres from Madrid", orbit.ask(then, "fast")["answer"])

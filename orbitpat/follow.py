@@ -8,17 +8,22 @@ import re
 from dataclasses import dataclass, replace
 from itertools import pairwise
 
-from . import reckon, safety
+from . import misheard, reckon, safety
 from .context import about_a_person
+from .corrections import sound
 from .places import (
+    ACK,
+    BARE,
     CLARIFY,
     LINE,
     MAP,
     PAUSED,
+    UNAVAILABLE,
     Found,
     Place,
     fold,
     joined_names,
+    looks_like_name,
     map_subject,
     map_topic,
     match,
@@ -60,7 +65,8 @@ NAME_PLACE = f"I need you to name the place. {CLARIFY}"
 ORIGIN = f"I need the starting town. {CLARIFY}"
 CHANGED = "The starting town changed. Which two towns should I measure between?"
 COMPLETE = "Please ask in one question, naming each town and its country or region."
-UNAVAILABLE = "The offline map is unavailable on this device."
+ONCE = "Please ask again in one sentence, with that place."
+OTHER = "Then please ask again, with the place and its country."
 ROUTE = re.compile(rf",? (?:by (?:road|rail|train|car|bus|bike|plane)|on foot|driving|walking|cycling){LINE}$", re.I)
 ROUTE_LIMIT = "I can only measure a straight line. For that estimate, please ask again with both towns in one question."
 # "And Bergen?", "What about Bergen?", "Now show me Bergen." Not "Thanks, Florence."
@@ -241,6 +247,8 @@ def look_up(words, history, right_after, atlas, notes, wiki, *, depth=None, turn
     intent = _intent(words, prior, atlas)
     if intent[0] == "ordinary":
         return wiki(words, history)
+    if intent[0] == "show" and "map" not in words.lower() and prior.personal(intent[1]["a"]):
+        return wiki(words, history)  # "Show me Florence", about a daughter.
     full, found = words, _geography(words, prior, atlas, notes, intent)
     if not found and right_after:
         full, found = _complete(words, prior, atlas, notes)
@@ -265,6 +273,75 @@ def complete(words, history, atlas, notes, *, depth=None):
             return f"How far is it from {one} to {two}{unit}"
         return f"How far is {one} {found.ways[1]} {two}{unit}"
     return full
+
+
+def repaired(turn, words, atlas):
+    """The request that these words put right, right after somebody asked to see a place. Otherwise None.
+
+    When there was no map, "No, I'm in Vigo, Spain" is "I mean" heard wrong. Anywhere else it is a statement.
+    """
+    request, shown = _repaired(turn, words, atlas), turn.lookup or turn.map_credit and atlas.find(turn.words)
+    if request and shown and shown.places:
+        # A map only gives way to another one: "No, I meant Porto", not "I meant the capital of Italy".
+        found = atlas.find(request)
+        return request if found and found.places else None
+    return request
+
+
+def _repaired(turn, words, atlas):
+    # After "No." to Orbit's question, a place is still asked for.
+    request = "Show me a map of somewhere." if turn.answer == OTHER else turn.words
+    kind, parts = question(request)
+    parts, asked = parts or match(BARE, request), misheard.ASKED.fullmatch(turn.answer)
+    if not parts or kind == "far" or kind == "where" and not asked or replay(request) or safety.given(turn.answer):
+        return None
+    # Without the turn that named the oil, nothing would stop a model's yes to ice or water in it.
+    if safety.urgent(words) or any(map(safety.about_fat, (turn.words, turn.answer))) or not atlas.load():
+        return None
+    said = normalized(words)
+    if asked and misheard.YES.fullmatch(said):
+        return f"Show me a map of {asked[1]}, {asked[2]}."
+    rest, before, wanted = misheard.without_no(said), parts["a"], atlas.wanted(request)
+    meant = misheard.MEANT.fullmatch(rest)
+    name = (meant["name"] if meant else rest).strip("\"' ")
+    written = bool(meant and re.match("i (?:mean|said)", rest, re.I))
+    if len(name) > misheard.LONGEST or turn.answer.endswith(CLARIFY) and not written:
+        return None  # _complete() takes "Lüneburg" as the answer to that question.
+    shown = turn.lookup or turn.map_credit and atlas.find(turn.words)
+    if shown and shown.places and not written:
+        return None
+    # "Show me V Eagle, Sping" is about a place. After "Show me a joke", only "I meant Split in Croatia" is.
+    a_name = kind and looks_like_name(before)
+    if not (asked or wanted or a_name and "," in before):
+        clear = written or a_name and rest != said
+        return f"Show me a map of {name}." if clear and misheard.names_town(atlas, before, name) else None
+    if meant and question(name)[0] == "show":
+        return name[0].upper() + name[1:] + "."  # "No, I said show me Vigo."
+    if _ordinary_reply(name) or not meant and re.fullmatch(ACK, name, re.I):
+        return None
+    if not (asked or written or wanted or rest != said):
+        return None  # "I'm in Berlin" after "Show me Hogwarts".
+    key = fold(name).removeprefix("the ")
+    other = asked and sound(key) != sound(fold(asked[2]).removeprefix("the "))
+    said_again = asked and not other or f" {key}" in fold(before)
+    a_town = key in atlas.towns and key not in atlas.country_names and not said_again  # Chennai sounds like China.
+    if turn.answer != OTHER and not a_town and misheard.is_land(atlas, name):
+        # "No, I said Spain" is about the end of "Vigo Spen". Without a town that fits, Orbit asks for the place.
+        first, *more = re.split(r",? (?:in|and) |, ", before)
+        for town in (first, atlas.town_name(before), before.rpartition(" ")[0]):
+            place = f"{town}, {name}"
+            if town and (atlas.named(place)[0] or not other and misheard.guess(atlas, place, False)):
+                return f"Show me a map of {place}."
+        if other:
+            return None  # explain() asks for the place.
+        if more or said_again:
+            return f"Show me a map of {before}."
+    # On the map, nearly on it, or at least said to be the right name.
+    _, land, _ = misheard.guess(atlas, name) or ("", "", False)
+    # "Grass in Austria" is nearly Graz. But "food in Spain", "nice places in Italy" and "to say hello" are no places.
+    nearly = land and f" {key}".endswith(f" {fold(land).removeprefix('the ')}")
+    named = (asked or wanted) and (map_subject(name) or nearly)
+    return f"Show me a map of {name}." if atlas.find(f"Show me {name}") or written and named else None
 
 
 def _complete(words, history, atlas, notes):
@@ -484,7 +561,7 @@ def local(words, prior, *, installed=True, atlas=None):
         and (installed or named_distance(kind, parts))
     ):
         return True
-    if kind == "show" and installed:
+    if kind == "show" and installed and ("map" in words.lower() or looks_like_name(parts["a"])):
         return True
     for text in phrasings(words):
         if replay(text) or match((*CITIES, *DIRECTION, *CHALLENGE), text) or APART.fullmatch(text):
@@ -924,6 +1001,10 @@ def route_request(words, prior, atlas=None):
 def explain(words, prior, atlas, *, once):
     """Map replies which need no source credit. Never give these to an unrelated 'why not?'."""
     words = normalized(words)
+    if prior.depth and misheard.ASKED.fullmatch(prior.answer):
+        name = misheard.MEANT.sub(r"\g<name>", misheard.without_no(words))
+        if sound(words) == sound("no") or atlas.load() and misheard.is_land(atlas, name):
+            return OTHER  # A plain "No", or another country: "Germany."
     kind, parts = _intent(words, prior, atlas)
     if kind == "ordinary":
         return ""
