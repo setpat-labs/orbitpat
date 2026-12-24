@@ -4,14 +4,14 @@ A voice assistant that runs on your Steam Deck. You talk, and it answers out lou
 
 - **Offline:** once installed, it works without internet, and nothing you say leaves the device.
 - **Free:** open source, with no account and no subscription.
-- **Needs** a Steam Deck in Desktop Mode and about 15 GB of free storage.
+- **Needs** a Steam Deck in Desktop Mode and about 15 GB of free storage. Another 64-bit x86 Linux computer with 16 GB of memory may work, but is untested.
 
 ![The Orbit window: a smiling planet, below it “Press A once, then just talk” with three example questions, and the button Start talking](docs/screenshot.png)
 
 ## Before you try it
 
 - There is no finished release yet. Version 0.1.0 under Releases is an early one.
-- It has been tested on one Steam Deck (LCD), in Desktop Mode. Gaming Mode, touch input, other handhelds and PCs are untested.
+- It has been tested on one Steam Deck (LCD), in Desktop Mode. Gaming Mode and touch input are untested.
 - The AI models are small and make mistakes. Check anything that matters.
 - It does not recognise every emergency, and it is no replacement for an emergency call or medical advice.
 - It understands and speaks English only.
@@ -49,7 +49,7 @@ cd orbitpat
 
 If it stops, run `./install.sh` again. Keep the folder, because Orbitpat runs from it.
 
-To remove it, run this in the same folder, then delete the folder. Your notes stay in `~/Documents/Orbitpat Vault`.
+To remove it, run this in the same folder, then delete the folder. The first line removes the menu entry, the second the models, Hermes, the saved conversation and the settings. Your notes stay in `~/Documents/Orbitpat Vault`.
 
 ```sh
 ./install.sh --uninstall

@@ -22,7 +22,9 @@ Requirements, installer options, settings and troubleshooting. The [user guide](
 - About 15 GB of free storage, for a download of 10.5 GB
 - Python 3.11 or newer with tkinter, plus `bubblewrap`, `curl`, `ffmpeg`, `git` and the PulseAudio tools (`pactl`, `parec`, `paplay`)
 
-The installer checks for the programs and names what is missing. It never asks for root.
+The installer checks for the programs and names what is missing. It refuses to run as root and never asks for your password.
+
+One part can still use `sudo`: Hermes' own installer. If the system library `libatomic.so.1` is missing, it tries to install the package with `sudo -n`. That never asks for a password, and works only if `sudo` needs none at that moment. Otherwise the setup of Hermes stops and shows the command that installs the package. After that, run `./install.sh` again.
 
 ### ARM64 Linux (not supported)
 
@@ -172,4 +174,4 @@ Start with `--log FILE` to collect the messages of every program and the time of
 rm -rf ~/.local/share/orbitpat ~/.config/orbitpat
 ```
 
-The first line removes the `orbitpat` command, the menu entry and the icon. The second deletes the models and your settings. Your notes stay in `~/Documents/Orbitpat Vault`.
+The first line removes the `orbitpat` command, the menu entry and the icon. The second deletes the models, Hermes, the saved conversation and your settings. If you set your own `data_dir`, delete that folder instead of `~/.local/share/orbitpat`. Your notes stay in `~/Documents/Orbitpat Vault`.
