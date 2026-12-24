@@ -33,9 +33,9 @@ After each answer, Orbit listens again until you say “stop”. It also remembe
 
 ## Install
 
-The download is 10.5 GB, about half an hour at 50 Mbit/s. Two of the parts also fetch packages of their own.
+The download is 10.5 GB, about half an hour at 50 Mbit/s. Two of the parts also fetch packages of their own, so the whole install takes longer.
 
-In Desktop Mode, open Konsole and run:
+Press the Steam button, choose **Power**, then **Switch to Desktop**. In the application menu, open **System**, then **Konsole**. A keyboard helps; without one, Steam + X opens the on-screen keyboard. Paste with Ctrl+Shift+V, and press Enter:
 
 ```sh
 git clone https://github.com/setpat-labs/orbitpat.git
@@ -43,13 +43,13 @@ cd orbitpat
 ./install.sh
 ```
 
-1. The installer first checks for free space and missing programs. It names what is missing and stops.
-2. It shows the licence of each of its 17 parts, and downloads the part when you type `yes`. To accept all at once, use `./install.sh --accept-licenses`.
+1. The installer first checks for missing programs and free space. If something is missing, it says what and stops.
+2. It shows the licence of each of its 17 parts, and downloads the part when you type `yes`. The next question comes after each download, so stay nearby. Only the whole word `yes` counts. To accept all at once, use `./install.sh --accept-licenses`.
 3. Open Orbitpat from the application menu. After a short sound test, choose **Start talking**.
 
-If it stops, run `./install.sh` again. Keep the folder, because Orbitpat runs from it.
+If it stops, run `./install.sh` again. In a new Konsole window, type `cd orbitpat` first. Keep the folder, because Orbitpat runs from it.
 
-To remove it, run this in the same folder, then delete the folder. The first line removes the menu entry, the second the models, Hermes, the saved conversation and the settings. Your notes stay in `~/Documents/Orbitpat Vault`.
+To remove it, close Orbit and run this in the `orbitpat` folder. The first line removes the menu entry. The second deletes the models, Hermes (the program that runs the conversation), the saved conversation and the settings. Then delete the `orbitpat` folder itself. Your notes, with the facts Orbit remembered about you, stay in `~/Documents/Orbitpat Vault`.
 
 ```sh
 ./install.sh --uninstall

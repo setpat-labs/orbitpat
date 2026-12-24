@@ -174,4 +174,4 @@ Start with `--log FILE` to collect the messages of every program and the time of
 rm -rf ~/.local/share/orbitpat ~/.config/orbitpat
 ```
 
-The first line removes the `orbitpat` command, the menu entry and the icon. The second deletes the models, Hermes, the saved conversation and your settings. If you set your own `data_dir`, delete that folder instead of `~/.local/share/orbitpat`. Your notes stay in `~/Documents/Orbitpat Vault`.
+The first line removes the `orbitpat` command, the menu entry and the icon. The second deletes the models, Hermes, the saved conversation and your settings. If you set your own `data_dir`, the second line does not touch it. The models, Hermes and the saved conversation are in that folder. Delete the whole folder only if nothing else is in it, such as your notes or other files. Your notes stay in `~/Documents/Orbitpat Vault`.
