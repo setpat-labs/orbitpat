@@ -393,6 +393,19 @@ class WindowTest(unittest.TestCase):
         self.assertEqual([turn.answer for turn in app.turns], [yes, agent.SAVED, "That is 391.", safety.DRY])
         self.assertEqual([turn.by_orbit for turn in app.turns], [False, True, True, False])
 
+    def test_hot_oil_in_a_turn_answered_with_a_note_is_checked_and_stays_private(self):
+        app, yes = self.app, "Yes, a little."
+        self.notes_worker().vault.mkdir(exist_ok=True)
+        self.answers_by_code()
+        app.hermes._process, app.hermes.request = lambda tier: ({}, None), mock.Mock(return_value={"answer": yes})
+        for words in ("Remember that the oil in my pan is hot.", "Who was Bach?", "Who was Haydn?", "My oil is hot."):
+            self.ask(words)
+        self.assertTrue(app.turns[-1].has_note_credit and app.turns[-1].withheld)
+        self.ask("Can I add water?")
+        self.assertEqual([turn.answer for turn in app.turns[-2:]], [yes, safety.DRY])
+        history = app.hermes.request.call_args.args[2]["history"]
+        self.assertEqual(json.loads(json.dumps(history)), [dict(m) for m in app.history[:6]], "without the note's turn")
+
     def test_the_first_start_lets_you_choose_a_personality(self):
         file = self.data / "config.toml"
         config = Config(data_dir=self.data, vault=self.data / "vault", file=file)

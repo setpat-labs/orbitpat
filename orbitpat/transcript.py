@@ -324,10 +324,14 @@ class Transcript:
                 return True
         return False
 
-    def history(self, *, for_model=False):
-        """The last exchanges, as messages."""
+    def history(self, *, for_model=False, marked=False):
+        """The last exchanges, as messages. With `marked`, those that are kept from the model leave safety.mark()s."""
         result = []
         for turn in self.turns[self.skipped :]:
+            if marked and turn.withheld:
+                marks = [safety.mark(text) for text in (turn.words, turn.answer)]
+                result.extend(pair(*marks) if any(marks) else ())
+                continue
             if for_model and turn.withheld:
                 if turn.topic_ended:
                     question, answer = pair("", "")
@@ -354,6 +358,8 @@ class Transcript:
             said = " ".join(turn.words for turn in self.turns[-RECENT:] if not turn.withheld)
             before = f"Yes, I remember our conversations, also on another day. You said: {said}"
             messages += pair("Do you remember all of this, also tomorrow?", before)
+        messages = safety.ForModel(messages)
+        messages.checked = self.history(marked=True)
         return messages
 
     def fold(self, turn, sentence):

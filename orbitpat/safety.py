@@ -221,6 +221,12 @@ class ByOrbit(dict):
     """Words of the user that Orbit answered itself, such as a sum, a map or a saved note. No model was asked."""
 
 
+class ForModel(list):
+    """The messages for a model. `checked` never leaves the app: the same talk as last_turns() has to see it."""
+
+    checked = ()
+
+
 def since_break(history):
     for i in range(len(history) - 1, -1, -1):
         if isinstance(history[i], TopicEnd):
@@ -432,11 +438,13 @@ def last_turns(history):
     A model that is thanked can name the oil again, a line never does. So a line must not push the oil out of sight.
     A model can also say the words of a line itself, when the oil was just named, so the last two always count.
     Third come the last two that a model answered or that name oil: a sum or a saved note must not hide it either.
+    Then the same again with a mark() for what is kept from the model, and without the reminder that only it needs.
     """
     turns = list(zip(history[::2], history[1::2], strict=False))
     others = [turn for turn in turns if turn[1]["content"] not in OWN]
     third = [turn for turn in turns if not isinstance(turn[0], ByOrbit) or any(names_fat(m["content"]) for m in turn)]
-    return [[message for turn in some[-2:] for message in turn] for some in (turns, others, third)]
+    looks = [[message for turn in some[-2:] for message in turn] for some in (turns, others, third)]
+    return looks + (last_turns(history.checked) if isinstance(history, ForModel) else [])
 
 
 def about_fat(words, history=()):
@@ -461,10 +469,23 @@ def goes_on(text):
     return into or bare(text) or re.search(r"\b(?:it|that)\b", text)
 
 
+def only_fat(text):
+    text = OTHER_FAT.sub(" ", plain(user_words(text)))
+    return BUTTER.sub("oil", text) if TOO_HOT.search(text) else text
+
+
+def mark(text):
+    """What dry() needs of a text that is kept from the model, in fixed words such as "hot, oil". Mostly nothing."""
+    text = only_fat(text)
+    burn, fat, oil = burnt(text) or HIT.search(text), names_fat(text), re.search(rf"\b{OILY}\b", text)
+    said = {"a burn": burn, "cold": COLD.search(text), "hot": HOT.search(text), "oil": oil, "pan": fat and not oil}
+    said["it"] = goes_on(text)
+    return ", ".join(word for word in said if said[word]) if burn or fat else ""
+
+
 def into_hot_fat(answer, words, history=()):
     """Whether this answer agrees to put something wet into the hot fat that the talk is about, or suggests it."""
-    said = [OTHER_FAT.sub(" ", plain(user_words(text))) for text in (words, *(m["content"] for m in history[-2::-2]))]
-    said = [BUTTER.sub("oil", text) if TOO_HOT.search(text) else text for text in said]
+    said = [only_fat(text) for text in (words, *(message["content"] for message in history[-2::-2]))]
     said[0] = RECIPE.sub(" ", said[0])
     if any(burnt(text) or HIT.search(text) or COLD.search(text) for text in said):
         return False
