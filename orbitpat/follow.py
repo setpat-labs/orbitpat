@@ -284,7 +284,7 @@ def repaired(turn, words, atlas):
     if request and shown and shown.places:
         # A map only gives way to another one: "No, I meant Porto", not "I meant the capital of Italy".
         found = atlas.find(request)
-        return request if found and found.places else None
+        return request if found and found.places and found.places != shown.places else None
     return request
 
 
@@ -345,7 +345,7 @@ def _repaired(turn, words, atlas):
                 return f"Show me a map of {place}."
         if other:
             return None  # explain() asks for the place.
-        if (more or said_again) and not (shown and atlas.named(name)[0]):
+        if (more or said_again) and not shown:
             return f"Show me a map of {before}."
     # On the map, nearly on it, or at least said to be the right name.
     _, land, _ = misheard.guess(atlas, name) or ("", "", False)

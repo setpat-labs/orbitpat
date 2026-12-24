@@ -65,7 +65,7 @@ OTHERS = {
     "MX": "Mexico",
     "PE": "Peru",
 }
-OTHERS |= {"QA": "Qatar", "TN": "Tunisia", "TR": "Turkey"}
+OTHERS |= {"GH": "Ghana", "QA": "Qatar", "TN": "Tunisia", "TR": "Turkey"}
 SHAPES = SHAPES | {"others": SHAPES["others"] | OTHERS}
 FILE = "\n".join([json.dumps(SHAPES), *TOWNS.strip().replace("|", "\t").split("\n"), "end", ""])
 
@@ -166,6 +166,11 @@ STATEMENTS = (
     ("Show me a map of Vigo, Spain.", "I meant the food in Spain."),
     ("Show me a map of Vigo, Spain.", "I meant Flamenco."),
     ("Show me a map of Vigo, Spain.", "I said show me hotels in Spain."),
+    ("Show me a map of Porto, Portugal.", "No, Texas."),
+    ("Show me a map of Porto, Portugal.", "No, I meant Texas."),
+    ("Show me a map of Porto, Portugal.", "No, enough."),  # It sounds like Ghana.
+    ("Show me a map of Porto, Portugal.", "No, Porto."),
+    ("Show me Porto.", "No, I meant Porto."),
     ("Show me a map of Vigo, Spain.", "Oh, Porto!"),
     ("Show me a map of Vigo, Spain.", "Yes, Porto."),
     ("Show me a map of Vigo, Spain.", "No, thanks."),
