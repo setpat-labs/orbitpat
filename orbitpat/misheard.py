@@ -17,7 +17,10 @@ ONLY_TOWN = 0.8  # What it counts when the town was heard right, and the country
 AGAIN = 0.7  # The same for a whole request and its correction.
 QUESTION = "Do you mean {} in {}?"
 ASKED = re.compile(r"Do you mean (.+) in (.+?)\?")
-YES = re.compile(r"(?:(?:yes|yeah|yep|yup|right|correct|exactly|sure|please|i do|that's (?:it|right))\b[,.! ]*)+", re.I)
+YES = re.compile(r"\b(?:yes|yeah|yep|yup|okay|ok|right|correct|exactly|sure|please|i do|that's it)\b[,.! ]*", re.I)
+NO = re.compile(r"\b(?:no|nope|not)\b", re.IGNORECASE)
+# What can stand next to them without saying anything new: "Yes, that's the one, thanks", "Oh, no, show me a map of it".
+EMPTY = frozenset("orbit oh well i it is that thats the one thank thanks show me a map of on".split())
 OPENING = re.compile(r"^(?:(?:no|nope|sorry|oh|well|wait|actually|orbit)\b[,.!]* )+", re.IGNORECASE)
 
 # "I mean" becomes "I'm in", "I meant" becomes "I met", and "I said" becomes "I set".
@@ -115,6 +118,29 @@ def names_town(atlas, before, name):
     if any(place.qualifier for place in atlas.named(name[:1].upper() + name[1:])[0]):
         return True
     return near(sound(before), sound(name)) >= AGAIN and guess(atlas, name) is not None
+
+
+def only(answer, asked, said):
+    """Whether this says YES or NO to Orbit's question, and besides that only what the question said: "Yes, Vigo"."""
+    from .places import fold
+
+    rest, count = answer.subn(" ", said)
+    return bool(count) and EMPTY.union(fold(asked[0]).split()).issuperset(fold(rest).split())
+
+
+def same(atlas, asked, rest):
+    """Whether a place after "Yes" was only heard wrong again: "Yes, Vico". It would bring the same question."""
+    from .places import fold, looks_like_name
+
+    town, land = asked.groups()
+    if " " not in rest or looks_like_name(rest):
+        names = (rest, f"{rest}, {land}")
+    else:
+        names = (rest,) if rest.endswith(land) else ()  # "Grass in Austria", but not "Graz is too far".
+    known = sound(fold(town + land))
+    return near(sound(rest), sound(land)) > SAME or any(
+        near(sound(fold(name)), known) >= AGAIN and (guess(atlas, name) or ())[:2] == (town, land) for name in names
+    )
 
 
 def without_no(said):

@@ -299,26 +299,34 @@ def _repaired(turn, words, atlas):
     if safety.urgent(words) or any(map(safety.about_fat, (turn.words, turn.answer))) or not atlas.load():
         return None
     said = normalized(words)
-    if asked and misheard.YES.fullmatch(said):
-        return f"Show me a map of {asked[1]}, {asked[2]}."
-    rest, before, wanted = misheard.without_no(said), parts["a"], atlas.wanted(request)
+    if asked and misheard.YES.search(said):
+        rest = misheard.YES.sub("", said).strip(" ,")
+        if misheard.only(misheard.YES, asked, said) or misheard.same(atlas, asked, rest):
+            return f"Show me a map of {asked[1]}, {asked[2]}."
+        # "Yes, Porto." But "Yes, I'm in Vigo" says where somebody is.
+        return None if re.search(r"\bi'm ", rest, re.I) else _repaired(turn, rest, atlas)
+    # "Nuh, India" is a town. Its name does not begin with "No".
+    rest = said if atlas.named(said)[0] else misheard.without_no(said)
+    before, wanted = parts["a"], atlas.wanted(request)
     meant = misheard.MEANT.fullmatch(rest)
     name = (meant["name"] if meant else rest).strip("\"' ")
     written = bool(meant and re.match("i (?:mean|said)", rest, re.I))
     if len(name) > misheard.LONGEST or turn.answer.endswith(CLARIFY) and not written:
         return None  # _complete() takes "Lüneburg" as the answer to that question.
     shown = turn.lookup or turn.map_credit and atlas.find(turn.words)
-    if shown and shown.places and not written:
+    shown = shown and shown.places
+    # After a map, "No, Lisbon" asks for another one. "Oh, Lisbon!" and "No, I'm in Lisbon" do not.
+    if shown and not written and (meant or not re.search(r"\bn", said.removesuffix(rest), re.I)):
         return None
     # "Show me V Eagle, Sping" is about a place. After "Show me a joke", only "I meant Split in Croatia" is.
     a_name = kind and looks_like_name(before)
-    if not (asked or wanted or a_name and "," in before):
+    if not (asked or wanted or shown or a_name and "," in before):
         clear = written or a_name and rest != said
         return f"Show me a map of {name}." if clear and misheard.names_town(atlas, before, name) else None
     if meant and question(name)[0] == "show":
         return name[0].upper() + name[1:] + "."  # "No, I said show me Vigo."
-    if _ordinary_reply(name) or not meant and re.fullmatch(ACK, name, re.I):
-        return None
+    if _ordinary_reply(name) or not meant and re.fullmatch(ACK, name, re.I) or re.match(r"i(?:'\w+)? ", name, re.I):
+        return None  # "I mean, I'm in Porto" says where somebody is.
     if not (asked or written or wanted or rest != said):
         return None  # "I'm in Berlin" after "Show me Hogwarts".
     key = fold(name).removeprefix("the ")
@@ -330,11 +338,14 @@ def _repaired(turn, words, atlas):
         first, *more = re.split(r",? (?:in|and) |, ", before)
         for town in (first, atlas.town_name(before), before.rpartition(" ")[0]):
             place = f"{town}, {name}"
-            if town and (atlas.named(place)[0] or not other and misheard.guess(atlas, place, False)):
+            exact = atlas.named(place)[0]
+            if exact and shown and exact[0] == shown[0]:
+                continue  # "No, Italy" after a map of Rome.
+            if town and (exact or not (other or shown) and misheard.guess(atlas, place, False)):
                 return f"Show me a map of {place}."
         if other:
             return None  # explain() asks for the place.
-        if more or said_again:
+        if (more or said_again) and not (shown and atlas.named(name)[0]):
             return f"Show me a map of {before}."
     # On the map, nearly on it, or at least said to be the right name.
     _, land, _ = misheard.guess(atlas, name) or ("", "", False)
@@ -1001,9 +1012,11 @@ def route_request(words, prior, atlas=None):
 def explain(words, prior, atlas, *, once):
     """Map replies which need no source credit. Never give these to an unrelated 'why not?'."""
     words = normalized(words)
-    if prior.depth and misheard.ASKED.fullmatch(prior.answer):
-        name = misheard.MEANT.sub(r"\g<name>", misheard.without_no(words))
-        if sound(words) == sound("no") or atlas.load() and misheard.is_land(atlas, name):
+    if prior.depth and (asked := misheard.ASKED.fullmatch(prior.answer)):
+        said = misheard.YES.sub("", words)  # "No, that's not right", or "Yes, Germany".
+        name = misheard.MEANT.sub(r"\g<name>", misheard.without_no(words)) if said == words else said
+        no = sound(words) == sound("no") or misheard.only(misheard.NO, asked, said)
+        if no or atlas.load() and misheard.is_land(atlas, name):
             return OTHER  # A plain "No", or another country: "Germany."
     kind, parts = _intent(words, prior, atlas)
     if kind == "ordinary":

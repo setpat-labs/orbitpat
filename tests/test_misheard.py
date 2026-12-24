@@ -41,6 +41,7 @@ mataram|Mataram|ID|West Nusa Tenggara|-8.5833|116.1167|441147|
 meru|Meru|KE|Meru County|0.0463|37.6559|240900|
 new york|New York|US|New York|40.7143|-74.0060|8804190|
 nice|Nice|FR|Provence-Alpes-Côte d'Azur|43.7031|7.2661|342669|
+nuh|Nūh|IN|Haryana|28.1071|77.0011|16260|
 paris|Paris|FR|Île-de-France|48.8534|2.3488|2138551|c
 porto|Porto|PT|Porto|41.1485|-8.6110|252687|
 reading|Reading|US|Massachusetts|42.5256|-71.0953|24747|?
@@ -121,6 +122,14 @@ SAID = {
     ("Show me a map of Utret, the Netherlands.", "Yes."): "Show me a map of Utrecht, the Netherlands.",
     ("Show me a map of Vico, Spain.", "No, I mean Porto."): "Show me a map of Porto.",
     ("Show me a map of Vigo, Spain.", "No, I meant Porto."): "Show me a map of Porto.",
+    # After a map, a "No" is enough. A country is that country, unless it has the same town too.
+    ("Show me Porto.", "No, Berlin."): "Show me a map of Berlin.",
+    ("Show me a map of Vigo, Spain.", "Now, Berlin."): "Show me a map of Berlin.",
+    ("Show me a map of France.", "No, I meant Portugal."): "Show me a map of Portugal.",
+    ("Show me a map of Porto, Portugal.", "No, France."): "Show me a map of France.",
+    ("Show me Paris.", "No, France."): "Show me a map of France.",
+    ("Show me a map of Carmen, Mexico.", "No, Colombia."): "Show me a map of Carmen, Colombia.",
+    ("Show me a map of Hogwarts.", "Nuh, India."): "Show me a map of Nuh, India.",
     # The first word of a name is no "No".
     ("Show me a map of Vico, Spain.", "New York."): "Show me a map of New York.",
     ("Show me a map of Hogwarts.", "No, New York."): "Show me a map of New York.",
@@ -157,6 +166,22 @@ STATEMENTS = (
     ("Show me a map of Vigo, Spain.", "I meant the food in Spain."),
     ("Show me a map of Vigo, Spain.", "I meant Flamenco."),
     ("Show me a map of Vigo, Spain.", "I said show me hotels in Spain."),
+    ("Show me a map of Vigo, Spain.", "Oh, Porto!"),
+    ("Show me a map of Vigo, Spain.", "Yes, Porto."),
+    ("Show me a map of Vigo, Spain.", "No, thanks."),
+    ("Show me a map of Vigo, Spain.", "No, nice."),
+    ("Show me a map of Vigo, Spain.", "No, Porto is too far."),
+    ("Show me a map of Vigo, Spain.", "No, Vico, Spain."),
+    ("Show me a map of Vigo, Spain.", "Nuh, India."),
+    ("Show me a map of Hogwarts.", "I mean, I'm in Porto."),
+    ("Show me a map of Hogwarts.", "Yes, Vigo."),
+    # "Yes" to the question, and something else.
+    ("Show me a map of Vico, Spain.", "Yes, I was in Vigo last year."),
+    ("Show me a map of Vico, Spain.", "Oh yes, I'm in Vigo."),
+    ("Show me a map of Vico, Spain.", "Yes, but what is the weather like in Spain?"),
+    ("Show me a map of Vico, Spain.", "Thank you."),
+    ("Show me a map of Vico, Spain.", "Yes, Vigo was full of people in Spain."),
+    ("Can you show me grass, Austria?", "Yes, Graz is too far."),
     # Without one, the words before the country have to be nearly a town in it.
     ("Show me a map of Hogwarts.", "I mean, I was born in Spain."),
     ("Show me a map of Hogwarts.", "I said I need help in Spain."),
@@ -224,6 +249,23 @@ class MisheardTest(unittest.TestCase):
                 with self.subTest(before, said=said, answer=answer):
                     self.assertEqual(follow.repaired(self.turn(before, answer), said, self.atlas), request)
 
+    def test_a_yes_can_repeat_the_question_or_name_another_place(self):
+        vigo, cali = "Show me a map of Vico, Spain.", "Can you show me Carly, Columbia?"
+        for before, replies, place in (
+            (
+                vigo,
+                "Yes, Vigo.|Yes, Vigo, Spain.|Yes, Spain.|Yes, that one.|Yes, thank you.|Oh yes.|Okay.",
+                "Vigo, Spain",
+            ),
+            (vigo, "Yes, Vico.|Yes, Vico in Spain.", "Vigo, Spain"),  # Heard wrong again.
+            (cali, "Yes, Carly.|Yes, Columbia.", "Cali, Colombia"),
+            ("Can you show me grass, Austria?", "Yes, grass in Austria.", "Graz, Austria"),
+            (vigo, "Yes, Porto.", "Porto"),
+        ):
+            for said in replies.split("|"):
+                with self.subTest(before, said=said):
+                    self.assertEqual(follow.repaired(self.turn(before), said, self.atlas), f"Show me a map of {place}.")
+
     def test_the_answer_to_a_question_of_orbit(self):
         other = self.turn("No.", follow.OTHER)
         for said, request in (
@@ -247,11 +289,13 @@ class MisheardTest(unittest.TestCase):
     def test_another_country_gets_no_odd_town(self):
         prior = follow.recent(pair("Show me a map of Vico, Spain.", "Do you mean Vigo in Spain?"))
         turn = self.turn("Show me a map of Vico, Spain.")
-        for said in ("Germany.", "New Zealand.", "No, I mean Germany.", "No."):
+        no = ("No.", "Nope.", "No, thanks.", "No, not that one.", "No, that's not right.")
+        for said in ("Germany.", "New Zealand.", "No, I mean Germany.", "Yes, Germany.", *no):
             with self.subTest(said):
                 self.assertIsNone(follow.repaired(turn, said, self.atlas))
                 self.assertEqual(follow.explain(said, prior, self.atlas, once=False), follow.OTHER)
-        self.assertEqual(follow.explain("Thanks.", prior, self.atlas, once=False), "")
+        for said in ("Thanks.", "Yes, I'm in Germany.", "No, I live in Vigo."):
+            self.assertEqual(follow.explain(said, prior, self.atlas, once=False), "", said)
 
     def test_a_turn_with_oil_or_a_fixed_answer_stays(self):
         said, request = "No, I meant Vigo, Spain.", "Show me a map of Vigo, Spain."
@@ -290,7 +334,12 @@ class MisheardTest(unittest.TestCase):
     def test_a_saved_map_was_shown(self):
         turn = self.turn("Show me a map of Vigo, Spain.")
         turn.lookup, turn.found = None, "map (GeoNames CC BY 4.0, Natural Earth)"
-        self.assertIsNone(follow.repaired(turn, "No, I'm in Berlin.", self.atlas))
+        for said, request in (
+            ("No, I'm in Berlin.", None),
+            ("I meant Flamenco.", None),
+            ("No, Berlin.", "Show me a map of Berlin."),
+        ):
+            self.assertEqual(follow.repaired(turn, said, self.atlas), request, said)
 
 
 if __name__ == "__main__":
