@@ -339,7 +339,7 @@ def _repaired(turn, words, atlas):
         for town in (first, atlas.town_name(before), before.rpartition(" ")[0]):
             place = f"{town}, {name}"
             exact = atlas.named(place)[0]
-            if exact and shown and exact[0] == shown[0]:
+            if exact and shown and tuple(exact[:2]) == shown:
                 continue  # "No, Italy" after a map of Rome.
             if town and (exact or not (other or shown) and misheard.guess(atlas, place, False)):
                 return f"Show me a map of {place}."

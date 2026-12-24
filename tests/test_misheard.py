@@ -46,6 +46,8 @@ paris|Paris|FR|Île-de-France|48.8534|2.3488|2138551|c
 porto|Porto|PT|Porto|41.1485|-8.6110|252687|
 reading|Reading|US|Massachusetts|42.5256|-71.0953|24747|?
 seymour|Seymour|US|Indiana|38.9592|-85.8903|19750|
+springfield|Springfield|US|Missouri|37.2153|-93.2982|170188|
+springfield|Springfield|US|Massachusetts|42.1015|-72.5898|155929|
 split|Split|HR|Split-Dalmatia|43.5089|16.4392|149830|
 vicar|Vícar|ES|Andalusia|36.8316|-2.6427|22853|?
 vienna|Vienna|AT|Vienna|48.2085|16.3721|1691468|c
@@ -253,6 +255,20 @@ class MisheardTest(unittest.TestCase):
                     continue
                 with self.subTest(before, said=said, answer=answer):
                     self.assertEqual(follow.repaired(self.turn(before, answer), said, self.atlas), request)
+
+    def test_a_correction_names_the_first_of_two_shown_towns(self):
+        # "Springfield" shows two towns. Naming the first one must select it, not be
+        # skipped as if the whole map already showed it.
+        turn = self.turn("Show me a map of Springfield.")
+        self.assertEqual([p.region for p in turn.lookup.places], ["Missouri", "Massachusetts"])
+        for said in ("No, I meant Missouri.", "No, Missouri.", "I said Missouri."):
+            with self.subTest(said):
+                self.assertEqual(follow.repaired(turn, said, self.atlas), "Show me a map of Springfield, Missouri.")
+        # The second town still works.
+        self.assertEqual(
+            follow.repaired(turn, "No, I meant Massachusetts.", self.atlas),
+            "Show me a map of Springfield, Massachusetts.",
+        )
 
     def test_a_yes_can_repeat_the_question_or_name_another_place(self):
         vigo, cali = "Show me a map of Vico, Spain.", "Can you show me Carly, Columbia?"
