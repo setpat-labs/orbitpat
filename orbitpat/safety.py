@@ -480,7 +480,10 @@ def mark(text):
     burn, fat, oil = burnt(text) or HIT.search(text), names_fat(text), re.search(rf"\b{OILY}\b", text)
     said = {"a burn": burn, "cold": COLD.search(text), "hot": HOT.search(text), "oil": oil, "pan": fat and not oil}
     said["it"] = goes_on(text)
-    return ", ".join(word for word in said if said[word]) if burn or fat else ""
+    # For wet_fat() alone, which looks for more than HOT. It also joins the texts, so without the full stops "oil" and
+    # the "cold" of the next mark would read as "oil cold".
+    said["overheated"] = re.search(rf"\b(?:{FIRE}|{COOLING}|{ASKED})\b", NOT_COOLED.sub(" ", text))
+    return f". {', '.join(word for word in said if said[word])}." if burn or fat else ""
 
 
 def into_hot_fat(answer, words, history=()):

@@ -46,6 +46,7 @@ Orbitpat has been tested only on the maintainer's own Steam Deck, in Desktop Mod
 - A plain “yes” to ice or water in oil that was called hot just before is replaced as well. Chip pans and deep-fat fryers count as hot oil, and butter and margarine do when they are smoking, burning or far too hot.
 - Saved notes, sums, maps and other answers that Orbit gives without a model no longer hide hot oil named before them from this check, also after a restart.
 - Hot oil named in a turn that was answered with one of your notes, or before a restart and a question such as “You said it's hot, can I add water?”, is checked as well. The model gets no more than before.
+- After a note about oil in a cold place, “Can I drink tap water?” keeps its answer. A note about smoking or overheating oil now counts as much as when you say it yourself.
 
 ### In progress
 

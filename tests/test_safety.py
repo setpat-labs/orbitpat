@@ -861,6 +861,30 @@ class HotOilTest(unittest.TestCase):
                 self.assertEqual(safety.dry(yes, words, history), safety.DRY if seen else yes)
                 self.assertNotRegex(str(history.checked), "My|good|hand|motor" if noted else "remember")
 
+    def test_a_mark_tells_the_check_what_it_needs_and_reads_as_no_phrase_with_its_neighbours(self):
+        hot, tap, dry = ("My oil is hot.", "Okay."), ("Can I drink tap water?", "Yes, it is safe."), safety.DRY
+        water, hand = ("Can I add water?", "Yes, a little."), ("Should I hold it under water?", "Yes, do that.")
+        for why, noted, (words, answer), expected in (
+            ("oil, then cold", [("Where is the olive oil?", "The oil is in the cold cellar.")], tap, tap[1]),
+            ("oil, then words", [("What do I fry with?", "Olive oil.")], ("Cold water, is it safe?", tap[1]), tap[1]),
+            ("so, then hot", [("Is it far?", "No, it is not so"), hot], tap, tap[1]),
+            ("more than hot", [("My frying oil is overheating.", "Okay.")], water, dry),
+            ("cools by itself", [("What about my chilli oil?", "Let the oil cool.")], tap, tap[1]),
+            ("the note's answer", [("What about my wok?", "The oil in it is smoking.")], water, dry),
+            ("cold", [("My oil was hot, but the pan is cold now.", "Okay.")], water, water[1]),
+            ("pan", [("Where is my wok?", "Here.")], ("What cools it?", "Put the hot oil in cold water."), dry),
+            ("a burn", [("My oil is hot, I have a blister.", "Okay.")], hand, hand[1]),
+            ("a splash", [("The hot oil splashed me.", "Okay.")], hand, hand[1]),
+            ("a body part", [("My oil is hot and my wrist is red.", "Okay.")], hand, hand[1]),
+            ("no mark", [hot, ("Who is Tom?", "A friend."), ("Who is Ana?", "A friend.")], water, dry),
+        ):
+            with self.subTest(why):
+                chat = Transcript(Path("unused"))
+                chat.turns = [Turn(said, "", answer=reply) for said, reply in noted]
+                for turn in chat.turns:
+                    turn.local_answer = turn.words != "Is it far?"  # Kept from the model, but for this one.
+                self.assertEqual(safety.dry(answer, words, chat.messages(words)), expected)
+
     def test_a_model_that_says_the_words_of_a_line_hides_no_oil(self):
         ice = "Yes, you can put ice in the fryer."
         for line in OWN:
