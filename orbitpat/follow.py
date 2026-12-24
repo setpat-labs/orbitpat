@@ -280,6 +280,15 @@ def repaired(turn, words, atlas):
 
     When there was no map, "No, I'm in Vigo, Spain" is "I mean" heard wrong. Anywhere else it is a statement.
     """
+    request, shown = _repaired(turn, words, atlas), turn.lookup or turn.map_credit and atlas.find(turn.words)
+    if request and shown and shown.places:
+        # A map only gives way to another one: "No, I meant Porto", not "I meant the capital of Italy".
+        found = atlas.find(request)
+        return request if found and found.places else None
+    return request
+
+
+def _repaired(turn, words, atlas):
     # After "No." to Orbit's question, a place is still asked for.
     request = "Show me a map of somewhere." if turn.answer == OTHER else turn.words
     kind, parts = question(request)
@@ -328,7 +337,10 @@ def repaired(turn, words, atlas):
         if more or said_again:
             return f"Show me a map of {before}."
     # On the map, nearly on it, or at least said to be the right name.
-    named = (asked or wanted) and (map_subject(name) or misheard.in_land(atlas, name))
+    _, land, _ = misheard.guess(atlas, name) or ("", "", False)
+    # "Grass in Austria" is nearly Graz. But "food in Spain", "nice places in Italy" and "to say hello" are no places.
+    nearly = land and f" {key}".endswith(f" {fold(land).removeprefix('the ')}")
+    named = (asked or wanted) and (map_subject(name) or nearly)
     return f"Show me a map of {name}." if atlas.find(f"Show me {name}") or written and named else None
 
 

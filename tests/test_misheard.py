@@ -130,6 +130,7 @@ SAID = {
     # A request that Orbit did not take for one about a place: the town and its country are said, or nearly the same.
     ("Show me a joke.", "I meant Paris in France."): "Show me a map of Paris in France.",
     ("Can you show me grouts in Austria?", "No, I meant grass in Austria."): "Show me a map of grass in Austria.",
+    ("Show me a map of Hogwarts.", "No, I meant grass in Austria."): "Show me a map of grass in Austria.",
     # Without a town there is nothing to show. The whole country would be a wrong map.
     ("Can you show me RS Denmark?", "No, I said Denmark."): "Show me a map of RS Denmark.",
 }
@@ -145,10 +146,23 @@ STATEMENTS = (
     ("Show me a map of Hogwarts.", "Thanks."),
     ("Show me a map of Hogwarts.", "No, I said Help."),
     ("Show me a map of Hogwarts.", "No, I mean call an ambulance in Spain."),
+    ("Show me a map of Hogwarts.", "No, I mean Heart Attack."),
     ("Show me a map of Vico, Spain.", "No."),
     ("Show me the flag of France.", "No, I meant Portugal."),
     ("Show me a map of Hogwarts.", "What is the capital of Spain?"),
     ("Show me a map of Hogwarts.", "No, I'm in Pain."),
+    # After a map that was shown, only another map takes its place.
+    ("Show me a map of Vigo, Spain.", "No, I said what is the capital of Spain?"),
+    ("Show me a map of Vigo, Spain.", "I mean, I was born in Spain."),
+    ("Show me a map of Vigo, Spain.", "I meant the food in Spain."),
+    ("Show me a map of Vigo, Spain.", "I meant Flamenco."),
+    ("Show me a map of Vigo, Spain.", "I said show me hotels in Spain."),
+    # Without one, the words before the country have to be nearly a town in it.
+    ("Show me a map of Hogwarts.", "I mean, I was born in Spain."),
+    ("Show me a map of Hogwarts.", "I said I need help in Spain."),
+    ("Show me a map of Hogwarts.", "I meant food in Austria."),
+    ("Show me a map of Hogwarts.", "I meant nice places in Austria."),
+    ("Show me a map of Vico, Spain.", "No, I said what is the capital of Spain?"),
     # "I meant" goes on about a recipe or a joke much more often than about a map.
     ("Show me how to make coffee.", "I meant the way they make it in Turkey."),
     ("Show me a recipe for chicken and rice.", "No, I said turkey."),

@@ -107,13 +107,6 @@ def is_land(atlas, name):
     return any(near(heard, known_sound(land)) > SAME for land in atlas.country_names)
 
 
-def in_land(atlas, name):
-    """Whether it ends with a country, as in "RS in Denmark"."""
-    from .places import fold
-
-    return any(fold(name[space.end() :]) in atlas.country_names for space in re.finditer(" ", name))
-
-
 def names_town(atlas, before, name):
     """Whether it names a town and its country, also without a capital: "split in Croatia".
 

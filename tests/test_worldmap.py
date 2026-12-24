@@ -690,6 +690,15 @@ halle|Halle|EA|North Rhine-Westphalia|5|18|60000|
         for words in ("Can you show me Westbord, Westland?", "Show me a map of the stars."):
             self.assertTrue(self.ask(words, shown=False).endswith(f"? {follow.ONCE}"))
 
+    def test_a_remark_after_a_map_leaves_the_map_and_is_a_fact(self):
+        app = self.app
+        app.notes.vault.mkdir(exist_ok=True)
+        app.picker.ready = lambda: True
+        self.ask("Show me a map of Westport.")
+        self.assertEqual(self.ask("I mean, I was born in Westland.", shown=False), "It is there.")
+        self.assertEqual(app.turns[-2].words, "Show me a map of Westport.")
+        self.assertEqual(app.waiting, ["I was born in Westland"])
+
     def test_anything_else_gets_no_map(self):
         self.app.notes.vault.mkdir(exist_ok=True)  # A complete lookup with no matching note.
         for words in (
