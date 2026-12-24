@@ -217,6 +217,10 @@ class TopicEnd(dict):
     """An ordinary message to the model. A private, substantive turn followed it."""
 
 
+class ByOrbit(dict):
+    """Words of the user that Orbit answered itself, such as a sum, a map or a saved note. No model was asked."""
+
+
 def since_break(history):
     for i in range(len(history) - 1, -1, -1):
         if isinstance(history[i], TopicEnd):
@@ -418,20 +422,27 @@ DRY = (
 )
 
 
+def names_fat(text):
+    return FAT.search(OTHER_FAT.sub(" ", plain(text))) or BUTTER.search(plain(text))
+
+
 def last_turns(history):
     """The messages of the last two turns, and of the last two that none of Orbit's own lines answered.
 
     A model that is thanked can name the oil again, a line never does. So a line must not push the oil out of sight.
     A model can also say the words of a line itself, when the oil was just named, so the last two always count.
+    Third come the last two that a model answered or that name oil: a sum or a saved note must not hide it either.
     """
-    turns = zip(history[::2], history[1::2], strict=False)
-    return history[-4:], [message for turn in turns if turn[1]["content"] not in OWN for message in turn][-4:]
+    turns = list(zip(history[::2], history[1::2], strict=False))
+    others = [turn for turn in turns if turn[1]["content"] not in OWN]
+    third = [turn for turn in turns if not isinstance(turn[0], ByOrbit) or any(names_fat(m["content"]) for m in turn)]
+    return [[message for turn in some[-2:] for message in turn] for some in (turns, others, third)]
 
 
 def about_fat(words, history=()):
     """Whether a model's answer has to wait for wet_fat(): this or one of the last two turns was about oil or a pan."""
     said = [user_words(words), *(message["content"] for turns in last_turns(history) for message in turns)]
-    return any(FAT.search(OTHER_FAT.sub(" ", plain(text))) or BUTTER.search(plain(text)) for text in said)
+    return any(map(names_fat, said))
 
 
 def burnt(text):

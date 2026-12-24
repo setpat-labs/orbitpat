@@ -150,6 +150,7 @@ class Talk:
             self.turns.pop()
         words = self.words = fixed[0] if fixed else self.words
         turn = Turn(words, self.speaker_name(), self.source == "sample")
+        turn.by_orbit = True  # Until look_up() asks a model.
         self.fixed = turn if fixed else None
         if fixed:
             self.unlearn(fixed[1], turn)
@@ -369,6 +370,7 @@ class Talk:
             asked = context.prompt(ModelPrompt(for_model(words), words), snippets) if snippets else words
             if turn != self.turn or not self.delivery_current(pending):
                 raise RuntimeError("request changed")
+            pending.by_orbit = bool(self.hermes.known(words, history))
             return ask(asked, lambda text: self.events.put((turn, "part", text)))
 
         self.work("answer", answer)

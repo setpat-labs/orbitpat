@@ -383,6 +383,16 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(said, [LINES["how are you"][1], JOKES[0], JOKES[1]])
         self.assertEqual(Transcript(app.transcript.path).turns[-1].answer, JOKES[1])
 
+    def test_a_save_and_a_sum_do_not_hide_hot_oil_from_the_check_of_an_answer(self):
+        app, yes = self.app, "Yes, a little."
+        self.notes_worker().vault.mkdir(exist_ok=True)
+        self.answers_by_code()
+        app.hermes._process, app.hermes.request = lambda tier: ({}, None), mock.Mock(return_value={"answer": yes})
+        for words in ("My oil is hot.", "Remember that Tom comes at five.", "What is 17 times 23?", "Can I add water?"):
+            self.ask(words)
+        self.assertEqual([turn.answer for turn in app.turns], [yes, agent.SAVED, "That is 391.", safety.DRY])
+        self.assertEqual([turn.by_orbit for turn in app.turns], [False, True, True, False])
+
     def test_the_first_start_lets_you_choose_a_personality(self):
         file = self.data / "config.toml"
         config = Config(data_dir=self.data, vault=self.data / "vault", file=file)

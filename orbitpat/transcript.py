@@ -70,6 +70,7 @@ class Turn:
     uncertain_map_source = False  # A saved reply that may have supplied an uncredited lookup.
     interrupted = False  # Only the gap is saved, never the abandoned question.
     note_changes = None  # Transient file revisions for a scoped removal.
+    by_orbit = False  # No model was asked, see safety.last_turns(). Saved as an index too.
 
     @property
     def has_note_credit(self):
@@ -230,6 +231,8 @@ class Transcript:
             ):
                 raise ValueError("invalid map source")
             turns[index].map_source = (source, value)
+        for index, turn in enumerate(turns):
+            turn.by_orbit = index in data.get("by_orbit", ())
         _restore_model_answers(data, turns)
         follow.restore_depths(turns)
         self.summary, self.turns = summary, turns
@@ -275,6 +278,8 @@ class Transcript:
             data["topic_breaks"] = ends
         if gaps := [i for i, turn in enumerate(self.turns) if turn.interrupted]:
             data["interruptions"] = gaps
+        if own := [i for i, turn in enumerate(self.turns) if turn.by_orbit]:
+            data["by_orbit"] = own
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             handle = os.open(self._temporary(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -329,6 +334,7 @@ class Transcript:
                     result.extend((question, safety.TopicEnd(answer)))
                 continue
             question, answer = pair(turn.words, turn.answer)
+            question = safety.ByOrbit(question) if turn.by_orbit else question
             result.extend((question, safety.TopicEnd(answer) if turn.topic_ended else answer))
         return tuple(result)
 

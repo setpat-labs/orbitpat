@@ -13,7 +13,7 @@ from orbitpat.asking import ModelPrompt
 from orbitpat.config import Config, architecture
 from orbitpat.lines import JOKES, OWN
 from orbitpat.notes import facts, note_in
-from orbitpat.transcript import pair
+from orbitpat.transcript import Transcript, Turn, pair
 from orbitpat.workers import tts
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -819,6 +819,23 @@ class HotOilTest(unittest.TestCase):
         # It is the last two other turns that count, as without lines.
         others = pair("Who was Haydn?", "A composer.") + lines + pair("Who was Bach?", "A composer.")
         self.check("Who was Handel?", "A composer as well.", "A composer as well.", oil + lines + others, held=False)
+
+    def test_what_orbit_answers_itself_does_not_push_the_oil_out_of_sight(self):
+        oil, save, bach = "My oil is hot.", "Remember that Tom comes at five.", "Who was Bach?"
+        hot, thanks, burnt = "Remember that my pan of oil is hot.", "Thanks.", "I burnt my hand."
+        by_orbit = {save: agent.SAVED, hot: agent.SAVED, thanks: "You're welcome."}
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        talks = [[oil, *[save] * times] for times in (1, 2, 3, 8)]
+        talks += [[hot, save, save, save], [burnt, oil, save, thanks], [oil, save, bach, save, bach]]  # The last: no.
+        for number, talk in enumerate(talks):
+            chat = Transcript(Path(folder) / f"{number}.json")
+            for words in talk:
+                chat.add(Turn(words, "Hermes", answer=by_orbit.get(words, "Okay.")))
+                chat.turns[-1].by_orbit = words in by_orbit
+            chat.save()
+            for kept in (chat, Transcript(chat.path)):
+                words, yes, seen = "Can I add water?", "Yes, a little.", talk is not talks[-1]
+                self.check(words, yes, safety.DRY if seen else yes, kept.messages(words), held=seen)
 
     def test_a_model_that_says_the_words_of_a_line_hides_no_oil(self):
         ice = "Yes, you can put ice in the fryer."
