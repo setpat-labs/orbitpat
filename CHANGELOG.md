@@ -45,6 +45,7 @@ Orbitpat has been tested only on the maintainer's own Steam Deck, in Desktop Mod
 - A model could advise water to cool hot oil. Answers about oil, fat, a fryer or a pan now wait until they are complete and checked. If one brings water, ice or a wet cloth to hot or burning oil, Orbit says what to do instead. These answers start a little later than others.
 - A plain “yes” to ice or water in oil that was called hot just before is replaced as well. Chip pans and deep-fat fryers count as hot oil, and butter and margarine do when they are smoking, burning or far too hot.
 - Saved notes, sums, maps and other answers that Orbit gives without a model no longer hide hot oil named before them from this check, also after a restart.
+- Hot oil named in a turn that was answered with one of your notes, or before a restart and a question such as “You said it's hot, can I add water?”, is checked as well. The model gets no more than before.
 
 ### In progress
 

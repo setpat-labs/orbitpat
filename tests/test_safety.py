@@ -1,6 +1,7 @@
 """The fixed answers for emergencies and medicine: what they say, when they come, and that no model is asked."""
 
 import itertools
+import json
 import tempfile
 import time
 import tomllib
@@ -836,6 +837,29 @@ class HotOilTest(unittest.TestCase):
             for kept in (chat, Transcript(chat.path)):
                 words, yes, seen = "Can I add water?", "Yes, a little.", talk is not talks[-1]
                 self.check(words, yes, safety.DRY if seen else yes, kept.messages(words), held=seen)
+
+    def test_hot_oil_is_seen_in_a_withheld_turn_and_before_a_reminder_but_no_model_gets_a_word_more(self):
+        oil, pan, burn, water = "My oil is hot.", "Is that the good pan?", "I burnt my hand.", "Can I add water?"
+        again, yes = "You said it's hot, can I add water?", "Yes, a little."
+        reminder = "Yes, I remember our conversations, also on another day. You said: "
+        reminded = ["Do you remember all of this, also tomorrow?", reminder]
+        chat = Transcript(Path(self.enterContext(tempfile.TemporaryDirectory())) / "chat.json")
+        for noted, talk, words, sent, seen in (
+            ([oil], [], water, [], True),
+            ([oil, pan], [], water, [], True),
+            ([], [oil], again, [oil, "Okay.", reminded[0], reminder + oil], True),
+            ([oil], [], again, reminded, True),
+            ([oil, burn], [], "Should I put it under cold water?", [], False),
+            (["My motor oil is hot."], [], water, [], False),
+        ):
+            with self.subTest(noted=noted, words=words):
+                chat.turns = [Turn(said, "", answer="Okay.", found="Note" * (said in noted)) for said in noted + talk]
+                chat.save()
+                history = Transcript(chat.path).messages(words)
+                payload = json.dumps(agent.Hermes._message(words, history, "fast"))
+                self.assertEqual([message["content"] for message in json.loads(payload)["history"]], sent)
+                self.assertEqual(safety.dry(yes, words, history), safety.DRY if seen else yes)
+                self.assertNotRegex(str(history.checked), "My|good|hand|motor" if noted else "remember")
 
     def test_a_model_that_says_the_words_of_a_line_hides_no_oil(self):
         ice = "Yes, you can put ice in the fryer."
