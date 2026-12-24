@@ -23,6 +23,7 @@ Orbitpat has been tested only on the maintainer's own Steam Deck, in Desktop Mod
 - "Show me Vigo, Spain" brings the map without the word "map", also when "you" is lost in "Can show me Vigo". Before, that only worked right after another map, and otherwise a model said that Orbit has no maps.
 - If the country is misheard and only one that sounds like it has that town, Orbit shows the town. If something else is misheard, it asks, for example "Do you mean Vigo in Spain?" "Yes", "Yes, Vigo" and "Yes, that one" show it, also when the name is heard wrong again. "No, thanks" ends the question, and Orbit asks for the place.
 - A request for a map of something that is not on it gets an answer from Orbit itself, which asks for the place again. It no longer goes to a model.
+- When a map shows two towns with the same name, "No, I meant Missouri" or "No, France" names the first town again instead of being skipped or showing the whole country.
 - Right after a request that found no map, "No, I mean Vigo, Spain" shows that place, also when it is heard as "No, I'm in Vigo, Spain". Orbit then no longer remembers that as a fact about you.
 - Other remarks stay part of the talk, such as "I meant the food in Spain". A map that was shown only gives way to another place that Orbit can show, as in "No, Lisbon" or "No, I meant Spain". After a request that found no map, Orbit also says when it can't find the name that you put right. After a request that was not about a place, only a town on the map with its country counts.
 
